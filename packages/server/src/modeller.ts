@@ -35,6 +35,9 @@ interface Question { sent: Sent; done(answer: unknown): void; fail(e: Error): vo
 let thread: Worker | undefined, going: Question | undefined, timer: NodeJS.Timeout | undefined;
 const line: Question[] = [];
 
+/** Whether the modeller is on a question, and how many wait their turn behind it. */
+export const inLine = () => ({ going: !!going, waiting: line.length });
+
 function next(): void {
   if (going) return;
   going = line.shift();

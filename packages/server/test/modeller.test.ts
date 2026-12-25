@@ -21,7 +21,7 @@ process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../src/server.ts");
 const { modelled, onlyIfBuilt, solidsOf } = await import("../src/solids.ts");
-const { Dropped } = await import("../src/modeller.ts");
+const { Dropped, inLine } = await import("../src/modeller.ts");
 const { fingerprint, keep } = await import("../src/kept.ts");
 let server: http.Server;
 before(async () => { server = await start(0); });
@@ -35,9 +35,9 @@ function box(name: string, at: [number, number, number], w: number, d: number, h
   return [sketch, { kind: "extrude", name, sketch: sketch.name, distance: h, way: "toward" }];
 }
 /** The king bed with n blocks along its side, each into it a little, so every one is tried on it. */
-function besideABed(n: number): Design {
+function besideABed(n: number, high = 12): Design {
   const bed = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/beds/king.design.json"), "utf8")) as Design;
-  return { ...bed, drawn: Array.from({ length: n }, (_, i) => box(`B${i}`, [79.9, 1 + i * 1.65, 0], 1, 1.5, 12)).flat() } as Design;
+  return { ...bed, drawn: Array.from({ length: n }, (_, i) => box(`B${i}`, [79.9, 1 + i * 1.65, 0], 1, 1.5, high)).flat() } as Design;
 }
 const post = async (to: http.Server, route: string, o: unknown) => {
   const r = await fetch(`http://127.0.0.1:${(to.address() as AddressInfo).port}/api/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(o) });
@@ -61,6 +61,24 @@ test("with 50 solids beside a king bed being checked, a plain save is answered w
   assert.equal(checked, 0, "the save was answered only after the check was");
   assert.equal((await check).solids.length, 50);
   t.diagnostic(`the check took ${(checked / 1000).toFixed(2)} s, the save sent during it ${(took / 1000).toFixed(3)} s`);
+});
+
+test("a page that hangs up takes only its own question: another page and the check before shop files are still answered", { timeout: 120_000 }, async () => {
+  const d = besideABed(30, 11); // blocks no other test has made, so the checks on them take their time
+  const ask = (signal?: AbortSignal) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/solids`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ design: d }), ...(signal ? { signal } : {}) });
+  const until = async (so: () => boolean) => { for (let i = 0; !so(); i++) { assert.ok(i < 1000, `still ${JSON.stringify(inLine())}`); await sleep(5); } };
+  const page = new AbortController(), left = assert.rejects(ask(page.signal), { name: "AbortError" });
+  await until(() => inLine().going);
+  const other = ask(), shop = onlyIfBuilt(d);
+  await until(() => inLine().waiting === 2);
+  page.abort();
+  await left;
+  const answered = await other, { ok, ...answer } = await answered.json() as Record<string, unknown>;
+  assert.deepEqual([answered.status, ok], [200, true]);
+  assert.equal((await shop).length, 30);
+  assert.deepEqual(notLooked(d), []);
+  assert.deepEqual(answer, JSON.parse(JSON.stringify(await solidsOf({ design: d }))), "the answer is the one anyone gets");
 });
 
 test("a question nobody waits for is not started, or is stopped, and takes nothing away from what was found", async () => {

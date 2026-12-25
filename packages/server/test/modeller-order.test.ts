@@ -4,11 +4,12 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import type http from "node:http";
+import type { AddressInfo } from "node:net";
 import { buildAround, GERARDEN, loadRuleSet, rememberSolids, SCHEMA, sketchTools as T, solidsWith, type Design } from "@gerarden-cad/core";
 import { useRules } from "@gerarden-cad/core/rules/active";
 import gerarden from "../../core/src/rules/gerarden.json" with { type: "json" };
 import { start } from "../src/server.ts";
-import { MODELLER } from "../src/modeller.ts";
+import { inLine, MODELLER } from "../src/modeller.ts";
 import { solidsOf } from "../src/solids.ts";
 
 MODELLER.thread = new URL("./modeller-stand-in.ts", import.meta.url);
@@ -45,4 +46,25 @@ test("shop rules that change while a question is under way: what was found under
     await asked;
   } finally { useRules(GERARDEN); }
   assert.equal(found(), null);
+});
+
+/** A page's question, over the wire as the screen asks it. */
+const page = (version: string, signal?: AbortSignal) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/solids`,
+  { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ design: design(version) }), ...(signal ? { signal } : {}) })
+  .then(async (r) => ({ status: r.status, ...(await r.json() as { refusal?: string }) }));
+async function until(so: () => boolean) {
+  for (let i = 0; !so(); i++) { assert.ok(i < 1000, `still ${JSON.stringify(inLine())}`); await new Promise((done) => setTimeout(done, 10)); }
+}
+
+test("past 20 questions waiting the next is refused in today's words, and a page that hangs up takes its question with it", { timeout: 60_000 }, async () => {
+  const pages = Array.from({ length: 22 }, () => new AbortController());
+  const asked = pages.map((p) => page("held", p.signal).then((a) => a.status, () => "hung up"));
+  try {
+    await until(() => inLine().waiting === 21); // one the modeller is on, and 21 behind it: the 22nd came with 20 waiting
+    const next = await page("v2");
+    assert.deepEqual([next.status, next.refusal], [429, "The solids are already being built on this computer: wait for them to finish, then try again."]);
+  } finally { pages.forEach((p) => p.abort()); }
+  assert.deepEqual(await Promise.all(asked), Array(22).fill("hung up"));
+  await until(() => !inLine().going); // the one the modeller was on was told, and ended
+  assert.equal((await page("v2")).status, 200);
 });
