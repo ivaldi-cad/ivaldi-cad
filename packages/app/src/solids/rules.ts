@@ -143,18 +143,28 @@ export const readUnits = (t: string, turn = false): number | null => {
   try { if (typeof typedSize(t) === "string") return t.trim() as unknown as number; } catch { return null; }
   return readAmount(t, turn);
 };
+const workedOut = (size: number | string, resolve: ResolveDrawing): number => resolve([{ kind: "extrude", name: "", sketch: "", distance: size as unknown as number }])[0]!.distance;
 /** What a size of a step comes to, a formula worked out with the design's named sizes; null for one that cannot be. */
 export const comes = (size: number | string, resolve: ResolveDrawing): number | null => {
   if (typeof size === "number") return size;
-  try { const n = resolve([{ kind: "extrude", name: "", sketch: "", distance: size as unknown as number }])[0]!.distance; return Number.isFinite(n) ? n : null; } catch { return null; }
+  try { const n = workedOut(size, resolve); return Number.isFinite(n) ? n : null; } catch { return null; }
 };
-/** In the new screen: read, the number as its box reads one, else a formula whose names the design has and that comes to more than 0. */
+/** In the new screen: read, the number as its box reads one, else a formula whose names the design has and that comes to more than 0. Too many places are none, as by command. */
 export const orNamed = <N,>(read: N | null, t: string, resolve: ResolveDrawing, turn = false): N | number | null => {
+  if (tooFine(t)) return null;
   const f = read ?? readUnits(t, turn);
   return typeof f !== "string" || f === read || (comes(f, resolve) ?? 0) > 0 ? f : null;
 };
 /** Why a number with too many places was not taken; "" for anything else. */
 export const tooFine = (t: string) => { try { inches(t); } catch (e) { if (e instanceof PrecisionRefusal) return e.message; } return ""; };
+/** The same, or what is wrong with a formula: a name the design does not have, a division by zero. "" when it is only out of its range. */
+export const whyNot = (t: string, resolve: ResolveDrawing, turn = false): string => {
+  const f: unknown = readUnits(t, turn);
+  if (typeof f !== "string") return tooFine(t);
+  try { workedOut(f, resolve); return ""; } catch (e) { return (e as Error).message.replace(/^ *distance: /, ""); }
+};
+/** The name or formula that held a size of this step as it is saved, when the step in hand has a plain number there, pulled or typed. */
+export const heldBy = (saved: object | undefined, now: object): string | undefined => ["distance", "angle", "depth", "r", "d", "thickness"].map((k) => [saved, now].map((s) => (s as Record<string, unknown> | undefined)?.[k])).find(([a, b]) => typeof a === "string" && a !== "through" && typeof b === "number")?.[0] as string | undefined;
 export const badCount = (t: string) => !/^\d+$/.test(t.trim()) || Number(t) < 2 || Number(t) > MAX_ROW;
 export const badAngle = (t: string) => tooFine(t) || TURN;
 export const angleOf = (step: DrawnRevolve) => step.angle ?? EVERY_TURN;

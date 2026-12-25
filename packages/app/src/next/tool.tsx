@@ -5,10 +5,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnRevolve } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { decimal } from "@gerarden-cad/core/units";
-import { angleOf, AXES, badAngle, badCount, badTop, combineWords, comes, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, newTop, orNamed, partName, readAmount, readTop, rowDirections, rowFields, topBox, topOf, TOPS, topSizes, topWords, WAYS as SIDES, withMirror, withRow, withTop, type SolidStep } from "../solids/rules.ts";
+import { angleOf, AXES, badAngle, badCount, badTop, combineWords, comes, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, newTop, orNamed, partName, readAmount, readTop, rowDirections, rowFields, topBox, topOf, TOPS, topSizes, topWords, WAYS as SIDES, withMirror, withRow, withTop, heldBy, whyNot, tooFine, type SolidStep } from "../solids/rules.ts";
 import { sizedStep } from "../editing.ts";
 import type { Ctx } from "../state.tsx";
-import { askSpot, circlesOf, drill, flat, FROM_BELOW, HOLE, into, madeOf, moveHole, nameOf, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, thickOf, touching, under, usersOf, type Pull } from "./draw.tsx";
+import { askSpot, circlesOf, drill, flat, FROM_BELOW, HOLE, into, madeOf, moveHole, nameOf, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, steps, stop, thickOf, touching, under, usersOf, type Pull } from "./draw.tsx";
 import { Icon } from "./icons.tsx";
 import { At, Line, path, round, ruled, Size, tabRound } from "./marks.tsx";
 import { along, at3, farOff, onFlat, pixel, type Flat, type Lens, type P2, type P3 } from "./page.ts";
@@ -25,12 +25,23 @@ const GAUGE_HINT = "or a gauge, such as 11 ga"; // CAD: an example of how a thic
 const LEAST = 1 / 16; // CAD: the thinnest a dragged arrow leaves, in inches
 const WAYS = [["new", "New part"], ["join", "Join"], ["cut", "Cut"]] as const;
 const other = { toward: "away", away: "toward", both: "both" } as const;
-const readDeep = (c: Ctx, t: string): number | "through" | null => { if (/^(through|all|all the way)$/i.test(t.trim())) return "through"; const n = readSize(t); return n === null ? orNamed(n, t, c.resolveDrawing) : n > 0 ? n : null; };
+/** A size of the design that is called "all" wins from the word. A number is kept to four places, as by command. */
+const readDeep = (c: Ctx, t: string): number | "through" | null => {
+  if (/^(through|all|all the way)$/i.test(t.trim()) && (/^through$/i.test(t.trim()) || comes(t.trim(), c.resolveDrawing) === null)) return "through";
+  const n = orNamed(readSize(t), t, c.resolveDrawing);
+  return typeof n !== "number" ? n : n > 0 ? Number(decimal(n)) : null;
+};
+/** What is said of a depth that cannot be read. */
+const notDeep = (c: Ctx, t: string | undefined) => whyNot(t ?? "", c.resolveDrawing) || notSize(t, ", or through");
 
 /** The angle as its box shows it: a formula as typed. */
 const degrees = (step: DrawnRevolve): string => { const a: number | string = angleOf(step); return typeof a === "string" ? a : decimal(a); };
-/** What the step in hand does, in one line, from the step itself. */
+/** What the step in hand does, in one line, and that keeping it lets go of the name that held its size. */
 export function toolWords(c: Ctx): { text: string; bad?: boolean } | null {
+  const does = doing(c), name = c.preview && heldBy(steps(c).find((d) => d.name === c.preview!.name), c.preview);
+  return does && !does.bad && name ? { text: `${does.text} Keeping it puts a plain size in the place of ${name}; Esc leaves ${name}.` } : does;
+}
+function doing(c: Ctx): { text: string; bad?: boolean } | null {
   const held = c.preview;
   if (!held) return null;
   const step = sizedStep(held, c.resolveDrawing) ?? held; // a named size is said as what it comes to
@@ -181,7 +192,7 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     <svg class="over pull" aria-hidden="true"><path class="stem-case" d={path([a, top])} /><path class="stem" d={path([a, top])} /><circle cx={a[0]} cy={a[1]} r={HEAD - 2} />
       <path class="head" d={path([end(STEM + HEAD), [top[0] - u[1] * HEAD, top[1] + u[0] * HEAD], [top[0] + u[1] * HEAD, top[1] - u[0] * HEAD]], true)} /><path class="hold" d={path([a, end(STEM + HEAD)])} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Extrude">
-      <At p={size} tag={op === "cut" ? "Deep" : "Thick"} off={[a, end(STEM / 2), top]}><Size label={op === "cut" ? "Deep" : "Thick"} value={thickOf(c, step)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
+      <At p={size} tag={op === "cut" ? "Deep" : "Thick"} off={[a, end(STEM / 2), top]}><Size label={op === "cut" ? "Deep" : "Thick"} value={typeof step.distance === "string" ? step.distance : thickOf(c, step)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(whyNot(text ?? "", c.resolveDrawing) || notSize(text), true) : keep())} /></At>
       <Card p={size}>
         <Makes op={op} rest={rest} into={step.into} pick={pickOp} part={(into) => { wait(); c.setPreview({ ...step, into }); }} />
         <button class="tog" aria-pressed={step.way === "both"} title="Half of it goes to each side of the sketch" onClick={both}>{SIDES.find(([v]) => v === "both")![1]}</button>
@@ -221,7 +232,7 @@ function TurnBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
       <Line class="dimline" d={path(Array.from({ length: STEPS + 1 }, (_, i) => px(angle * i / STEPS)))} /><Line class="guide" d={`${path([hub, px(0)])}${path([hub, end])}`} />
       <circle class="turngrip" cx={end[0]} cy={end[1]} r={GRIP} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Revolve">
-      <At p={box} tag="Angle" off={[end]}><Size label="Angle" value={degrees(step)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(badAngle(text), true) : keep())} /></At>
+      <At p={box} tag="Angle" off={[end]}><Size label="Angle" value={degrees(step)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(whyNot(text ?? "", c.resolveDrawing, true) || badAngle(text), true) : keep())} /></At>
       <Card p={box}>
         <span class="switch" role="group" aria-label="Axis">{AXES.map(([v, l]) => <button aria-pressed={step.axis === v} onClick={() => pickAxis(v)}>{l}</button>)}</span>
         <Makes op={op} rest={rest} into={step.into} pick={pickOp} part={(into) => put({ ...step, into })} />
@@ -242,6 +253,7 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
   const top = topOf(step), sizes = topSizes(step);
   /** What is typed in one of the two boxes of a wider top, read as every size here; null for what is none. */
   const inTop = (f: "across" | "more", t: string): number | null => {
+    if (tooFine(t)) return null;
     const which = f === "across" ? 0 : 1, plain = which && top === "countersink" ? null : readSize(t), n = top ? readTop(top, which, plain === null ? t : decimal(plain)) : null;
     return n !== null && (comes(n, c.resolveDrawing) ?? 0) > 0 ? n : null;
   };
@@ -250,10 +262,10 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
   const fault = (f: string, t: string): string => {
     if (f === "count" || f === "spacing") return row ? inRow({ [f]: t }).bad : "";
     if (f === "offset") return mirror ? inMirror({ offset: t }).bad : "";
-    if (f === "across" || f === "more") return top && inTop(f, t) === null ? badTop(top, f === "across" ? 0 : 1, t) : "";
+    if (f === "across" || f === "more") return top && inTop(f, t) === null ? whyNot(t, c.resolveDrawing, f === "more" && top === "countersink") || badTop(top, f === "across" ? 0 : 1, t) : "";
     const n = f === "deep" ? readDeep(c, t) : readSize(t);
     if (f === "deep" && n !== null && n !== "through" && flatOut) return FROM_BELOW;
-    return n === null || (f === "d" && (n as number) <= 0) ? notSize(t, f === "deep" ? ", or through" : "") : "";
+    return n === null || (f === "d" && (n as number) <= 0) ? (f === "deep" ? notDeep(c, t) : notSize(t)) : "";
   };
   const wrong = (f: string) => text[f] !== undefined && !!fault(f, text[f]!), why = Object.keys(text).find(wrong);
   /** Of what is still typed, the first that is refused is said, so that the reason a hole cannot be kept is always there to read. */
@@ -323,7 +335,7 @@ export function HoleSpot({ c, s }: { c: Ctx; s: Screen }) {
   const size = d === undefined ? HOLE : readSize(d), depth = deep === undefined ? "through" : readDeep(c, deep), bad = !size || size < 0 || !depth;
   useEffect(() => {
     if (!face) return;
-    if (bad) s.say(notSize(!size || size < 0 ? d : deep), true);
+    if (bad) s.say(!size || size < 0 ? notSize(d) : notDeep(c, deep), true);
     if (bad || !drill(c, s, face, size, depth)) askSpot(c, s);
   }, [face]);
   const point = () => s.say(HOW);

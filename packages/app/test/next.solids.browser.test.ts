@@ -56,7 +56,7 @@ test("by keyboard: a pin is spun and joined to a block, opened again, cut out of
     await size(p, "Angle").fill(bad);
     assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled(), bad);
     await p.keyboard.press("Enter");
-    await says(p, /^The angle is how far it turns, in degrees, more than 0 and at most 360\.$/);
+    await says(p, bad === "half" ? /^"half" is not a named size or a setting\. / : /^The angle is how far it turns, in degrees, more than 0 and at most 360\.$/);
   }
   await size(p, "Angle").fill("360");
   await tabTo(p, "Join"); await p.keyboard.press("Enter");
