@@ -2,7 +2,7 @@
 // They are made on this computer by the code "ivaldi shop" runs, into the data folder's shop folder.
 import { solidsNotInText } from "@gerarden-cad/core/solids";
 import { heardBackup, notRecorded } from "./still-open.ts";
-import { ask } from "./words.ts";
+import { answerOf, ask, type AsOpened } from "./words.ts";
 
 /** What cannot show a modelled solid yet: the same words as the run's own notes (packages/shop run.ts). */
 const NOT_SHOWN = "the views of the whole piece, the saw list, the cover picture or the customer's approval set";
@@ -10,13 +10,30 @@ export const LASER_SOLIDS = "The laser cuts a solid only when it is flat, of one
 /** The solids the files leave out, by name. */
 export const leftOut = (solids: readonly string[]) => `${solidsNotInText(solids, NOT_SHOWN)} ${LASER_SOLIDS}`;
 
-export interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string; recordingFailedIn?: string }
+export interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string; recordingFailedIn?: string; lost?: true; changed?: true; unsure?: true }
+const UNSURE = "Ivaldi does not know whether the files were made. Look in the folder and the job record before you make them again.";
+const AGAIN_MS = 1000, TRIES = 5; // CAD: how often the server is asked again, in milliseconds, and how many times in a row it may be silent
+
+/** What became of a run whose answer got lost: the server is asked until it has done, or it cannot say. */
+async function whatBecame(id: string, since: number, was: Made): Promise<Made> {
+  for (let silent = 0; silent < TRIES; await new Promise((go) => setTimeout(go, AGAIN_MS))) {
+    const run = await fetch(`/api/shop-run?ask=${id}`).then((r) => answerOf<{ ok: true; up: number; state: "none" | "going" | "done"; answer?: Made }>(r)).catch(() => null);
+    if (!run?.ok) { silent++; continue; }
+    silent = 0;
+    if (run.answer) return run.answer;
+    // The question never came, and the server was there all the time: nothing was made. Started since, it cannot know.
+    if (run.state === "none") return run.up * 1000 > performance.now() - since ? was : { ok: false, unsure: true, refusal: UNSURE }; // CAD: milliseconds
+  }
+  return { ok: false, unsure: true, refusal: UNSURE };
+}
 
 /** Asks for a saved version's shop files, on either screen, and keeps what the answer leaves open about its job. */
-export async function makeFiles(saved: string, job: Parameters<typeof heardBackup>[0], by: string, why: string): Promise<Made> {
-  const made: Made = await ask<Made>("/api/shop", { saved, by, why });
+export async function makeFiles({ saved, print }: AsOpened, job: Parameters<typeof heardBackup>[0], by: string, why: string): Promise<Made> {
+  const id = crypto.randomUUID(), since = performance.now();
+  let made: Made = await ask<Made>("/api/shop", { saved, print, by, why, ask: id });
+  if (made.lost) made = await whatBecame(id, since, made);
   heardBackup(job, made.backup);
-  if (made.recordingFailedIn) notRecorded(saved, made.recordingFailedIn);
+  if (made.recordingFailedIn) notRecorded(saved!, made.recordingFailedIn);
   return made;
 }
 

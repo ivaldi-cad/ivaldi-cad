@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { readout } from "../panels/tools.tsx";
 import type { Ctx } from "../state.tsx";
 import type { Viewer } from "../viewer.ts";
-import { isNews, useNews } from "./asked.ts";
+import { about, isNews, useNews } from "./asked.ts";
 import { Bar } from "./bar.tsx";
 import { Cube, type useTurn } from "./cube.tsx";
 import { comeBack, goAway, markerBack, nameOf, settle, stop } from "./draw.tsx";
@@ -84,7 +84,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   const s = useScreen(live, go, lost), root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => settle(s), [c.sketches, c.saving, s.doing]);
   const { kept, held } = s, { viewer } = c;
-  useNews(c.designs[c.pick]?.saved, s);
+  useNews(about(c.designs[c.pick]), s);
   // The short rules panel hangs at the right edge while no other window stands there; moved, it stays where it is.
   const taken = (kept.help && !kept.at.help) || (s.page && !kept.at.panel);
   const glance = !s.job && kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !taken));

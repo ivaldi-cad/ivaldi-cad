@@ -3,6 +3,7 @@
 // computer, and nothing is hosted anywhere (D4).
 import http from "node:http";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
@@ -23,7 +24,7 @@ const sample = (item: string, params: Record<string, unknown>): Design => ({
 });
 
 /** Every design the app can open: the golden bed design files, the platform bed samples, then the golden consoles (case.console@1, Dave 8 Dec 2026), then the conference table. */
-export function designs(): { name: string; design: unknown; saved?: string; cannotOpen?: true }[] {
+export function designs(): { name: string; design: unknown; saved?: string; print?: string; cannotOpen?: true }[] {
   const out = fs.readdirSync(GOLDENS).filter((f) => f.endsWith(".design.json")).sort().map((f) => {
     const d = JSON.parse(fs.readFileSync(path.join(GOLDENS, f), "utf8")) as Design;
     return { name: `${d.customer}: ${d.item} ${d.version} (picket)`, design: d };
@@ -87,14 +88,15 @@ export function designs(): { name: string; design: unknown; saved?: string; cann
 
 /**
  * The designs saved in the data folder (designs/<customer>/<job>/*.json: the app's Save and "ivaldi new" and "set"
- * write there), oldest job first and each job's versions in order. saved is the file's place in the data folder.
+ * write there), oldest job first and each job's versions in order. saved is the file's place in the data folder, and print the
+ * fingerprint of what it held: a page sends both back with a question about the file (asOpened).
  * bad: the files there that cannot be opened (damaged, or from a newer Ivaldi), by name with the reason; never touched (E18).
  */
-function savedFiles(): { good: { name: string; design: Design; saved: string }[]; bad: { name: string; design: object; saved: string; cannotOpen: true }[] } {
+function savedFiles(): { good: { name: string; design: Design; saved: string; print: string }[]; bad: { name: string; design: object; saved: string; cannotOpen: true }[] } {
   const root = path.join(dataDir(), "designs");
   const bad: ReturnType<typeof savedFiles>["bad"] = [];
   if (!fs.existsSync(root)) return { good: [], bad };
-  const out: { name: string; design: Design; saved: string; at: number }[] = [];
+  const out: { name: string; design: Design; saved: string; print: string; at: number }[] = [];
   const walk = (dir: string, depth: number) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const f = path.join(dir, e.name);
@@ -105,7 +107,7 @@ function savedFiles(): { good: { name: string; design: Design; saved: string }[]
         try {
           raw = JSON.parse(fs.readFileSync(f, "utf8"));
           const d = checkKept(raw);
-          out.push({ name: `${d.customer}: ${d.item} ${d.version} (saved)`, design: d, saved, at: fs.statSync(f).mtimeMs });
+          out.push({ name: `${d.customer}: ${d.item} ${d.version} (saved)`, design: d, saved, print: hashOf(raw), at: fs.statSync(f).mtimeMs });
         } catch (err) {
           const [customer] = path.relative(root, dir).split(path.sep);
           bad.push({ name: `${customer ? `${customer}: ` : ""}${e.name.slice(0, -".json".length)} (cannot be opened here: ${whyNot(raw, err)})`, design: {}, saved, cannotOpen: true });
@@ -117,6 +119,29 @@ function savedFiles(): { good: { name: string; design: Design; saved: string }[]
   return { good: out.sort((a, b) => a.at - b.at).map(({ at: _, ...x }) => x), bad };
 }
 const saved = () => savedFiles().good;
+
+/** The file is not the one the page has open: another program changed it, or the page did not say which one it has. */
+class Changed extends Refusal {
+  constructor(then: string) { super(`This file has changed since you opened it. Open it again, then ${then}.`); }
+}
+/** What a page says of a saved version it asks about: its place in the data folder, and the fingerprint the list gave with it. */
+interface Asked { saved?: unknown; print?: unknown }
+/** The saved version a page has open, and the file as it reads now; refused when that is not what the page has. */
+function asOpened(o: Asked, first: string, then: string): { design: Design; text: string; name: string; print: string } {
+  const entry = saved().find((d) => d.saved === o.saved);
+  if (!entry) throw typeof o.print === "string" ? new Changed(then) : new Refusal(first);
+  let text: string, print: string;
+  try { text = fs.readFileSync(path.join(dataDir(), ...entry.saved.split("/")), "utf8"); print = hashOf(JSON.parse(text)); } catch { throw new Changed(then); }
+  if (print !== o.print || print !== entry.print) throw new Changed(then);
+  return { design: entry.design, text, name: path.basename(entry.saved), print };
+}
+/** Works from a copy of the file that was looked at, so what comes out is of that one whatever happens to the file meanwhile. */
+async function fromCopy<T>(f: { text: string; name: string }, work: (file: string) => Promise<T>): Promise<T> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-open-")), file = path.join(dir, f.name);
+  try { fs.writeFileSync(file, f.text); return await work(file); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+/** A refusal, with a word for the page when the file has changed: it reads the list again. */
+const refusal = (e: Refusal) => ({ ok: false, refusal: e.message, ...(e instanceof Changed ? { changed: true } : {}) });
 
 /** Why a saved file cannot be opened, in words. */
 function whyNot(raw: unknown, err: unknown): string {
@@ -271,12 +296,21 @@ function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
     return;
   }
   if (url.pathname === "/api/picture") {
-    // A rendered picture (UI step 4): a .png in the data folder's renders folder, and nothing else.
+    // A rendered picture (UI step 4): a .png in the data folder's renders folder, and nothing else. A folder that does not say
+    // which design its pictures are of (render) is from before that, and is nobody's: two jobs may have used it.
     const renders = path.join(dataDir(), "renders");
     const f = path.resolve(dataDir(), url.searchParams.get("f") ?? "");
-    if (!f.startsWith(renders + path.sep) || path.extname(f).toLowerCase() !== ".png" || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404).end("not found"); return; }
+    if (!f.startsWith(renders + path.sep) || path.extname(f).toLowerCase() !== ".png") { res.writeHead(404).end("not found"); return; }
+    if (!/ [0-9a-f]{16}$/.test(path.dirname(f)) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("That picture is not there any more. Open its version in Ivaldi and make the pictures again."); return; } // CAD: HTTP status and PRINT_LETTERS
     res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store", "x-content-type-options": "nosniff" });
     fs.createReadStream(f).on("error", () => fail(res, 500, "That picture could not be read. Try again.")).pipe(res);
+    return;
+  }
+  if (url.pathname === "/api/shop-run") {
+    // What became of a shop run whose answer the page never got. up: how long this server has been here, in seconds, so the page
+    // can tell a question that never came from one asked of a server that was started again since.
+    const run = runs.get(url.searchParams.get("ask") ?? "");
+    json(res, 200, { ok: true, up: process.uptime(), state: run === undefined ? "none" : run ? "done" : "going", ...(run ? { answer: run } : {}) }); // CAD: HTTP status
     return;
   }
   if (url.pathname === "/api/designs") {
@@ -399,21 +433,25 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
 
 /**
  * The timeline's "what changed" (UI step 3, 12 Dec 2026): two versions in, the answer "ivaldi compare" gives out, by the
- * same code (compareDesigns). Nothing is read from or written to the data folder: both designs come in the request.
+ * same code (compareDesigns). Both designs come in the request, and nothing is written. files says which saved version each is
+ * of, or null for one that is not a file: a file that has changed since is refused, as for the shop files.
  */
 async function compare(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   try {
     if (!fromThisApp(req, res, "Comparing")) return;
-    let o: { a?: unknown; b?: unknown; names?: unknown };
+    let o: { a?: unknown; b?: unknown; names?: unknown; files?: unknown };
     try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not two versions to compare (it is not JSON)."); }
     if (!o.a || !o.b) throw new Refusal("Give two versions to compare.");
+    for (const f of Array.isArray(o.files) && o.files.length === 2 ? o.files as (Asked | null)[] : [{}]) {
+      if (f) asOpened(f, "Say which saved version each of the two is, or that it is not saved.", "compare them");
+    }
     const a = checkKept(o.a), b = checkKept(o.b);
     const names = Array.isArray(o.names) && o.names.length === 2 && o.names.every((n) => typeof n === "string") ? o.names as [string, string] : undefined;
     const cli = await import("@gerarden-cad/cli");
     const r = await cli.compareDesigns(a, b, names);
     json(res, 200, { ok: true, ...r.json, text: r.text });
   } catch (e) {
-    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    if (e instanceof Refusal) json(res, 400, refusal(e));
     else { console.error(`Ivaldi CAD server: a compare failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The compare failed on this computer. Try again; if it keeps happening, tell Dave." }); }
   }
 }
@@ -489,6 +527,10 @@ async function timelineReq(req: http.IncomingMessage, res: http.ServerResponse):
  * becomes each person's. The turn is taken after the request is read and checked, so a slow or bad request never holds it.
  */
 const busy = { shop: false, render: false, timeline: false };
+/** What was answered to the last shop runs, by the page's own number for each question; null while one is being made. */
+const runs = new Map<string, object | null>();
+const RUNS_KEPT = 50; // CAD: answers kept, far more than one page can still be waiting for
+const PRINT_LETTERS = 16; // CAD: letters of a fingerprint in a folder's name
 function refuseBusy(res: http.ServerResponse, refusal: string): void {
   json(res, 429, { ok: false, refusal });
 }
@@ -499,21 +541,26 @@ function refuseBusy(res: http.ServerResponse, refusal: string): void {
  * (its place in the data folder), and only a version the list holds is made: no path from the request is ever opened.
  */
 async function shop(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  let ask = "";
+  const answer = (status: number, said: object) => { if (ask) runs.set(ask, said); json(res, status, said); };
   try {
     if (!fromThisApp(req, res, "Making shop files")) return;
-    let o: { saved?: unknown; by?: unknown; why?: unknown };
+    let o: Asked & { ask?: unknown; by?: unknown; why?: unknown };
     try { o = JSON.parse(await body(req, 1 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a version to make shop files for (it is not JSON)."); }
-    const entry = saved().find((d) => d.saved === o.saved);
-    if (!entry) throw new Refusal("Save it first: shop files are made from a saved version, so the job record says which one they came from.");
+    if (typeof o.ask === "string" && /^[\w-]{1,64}$/.test(o.ask)) { // CAD: room for a number a page makes
+      runs.set(ask = o.ask, null);
+      if (runs.size > RUNS_KEPT) runs.delete(runs.keys().next().value!);
+    }
+    const entry = asOpened(o, "Save it first: shop files are made from a saved version, so the job record says which one they came from.", "make the files");
     const by = typeof o.by === "string" ? o.by.trim() : "", why = typeof o.why === "string" ? o.why.trim() : "";
     if (!by || !why) throw new Refusal("Say who is making the shop files (it goes in the drawings' title block as DRAWN) and why, in a few words.");
-    if (busy.shop) { refuseBusy(res, "Shop files are already being made on this computer: wait for them to finish, then try again."); return; }
+    if (busy.shop) { answer(429, { ok: false, refusal: "Shop files are already being made on this computer: wait for them to finish, then try again." }); return; } // CAD: HTTP status
     busy.shop = true;
     try {
       const cli = await import("@gerarden-cad/cli");
       const shopDir = path.join(dataDir(), "shop");
       // Made by the shop tool in its own process and waited for, so the server answers everyone else meanwhile.
-      const a = await cli.shopFilesAsync([path.join(dataDir(), ...entry.saved.split("/")), "--drawn", by, "--why", why, "--out", shopDir]);
+      const a = await fromCopy(entry, (file) => cli.shopFilesAsync([file, "--drawn", by, "--why", why, "--out", shopDir]));
       if ("recordingFailedIn" in a.json) {
         // The CLI checked the name as a single segment. Confirm it belongs to this job and is a directory on disk.
         const folder = a.json.recordingFailedIn;
@@ -523,15 +570,15 @@ async function shop(req: http.IncomingMessage, res: http.ServerResponse): Promis
             !fs.lstatSync(path.join(shopDir, folder), { throwIfNoEntry: false })?.isDirectory()) {
           throw new Error("The shop files tool did not identify a finalized run folder for this job.");
         }
-        json(res, 500, { ok: false, recordingFailedIn: `shop/${folder}` }); // CAD: HTTP status
+        answer(500, { ok: false, recordingFailedIn: `shop/${folder}` }); // CAD: HTTP status
         return;
       }
       const j = a.json as { dir: string; files: string[]; notes: string[]; backup: { ok: boolean; message: string } };
-      json(res, 200, { ok: true, dir: path.relative(dataDir(), j.dir).split(path.sep).join("/"), files: j.files, notes: j.notes, backup: j.backup, text: a.text });
+      answer(200, { ok: true, dir: path.relative(dataDir(), j.dir).split(path.sep).join("/"), files: j.files, notes: j.notes, backup: j.backup, text: a.text });
     } finally { busy.shop = false; }
   } catch (e) {
-    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
-    else { console.error(`Ivaldi CAD server: shop files failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The shop files could not be made on this computer. Try again; if it keeps happening, tell Dave." }); }
+    if (e instanceof Refusal) answer(400, refusal(e));
+    else { console.error(`Ivaldi CAD server: shop files failed: ${(e as Error)?.message ?? String(e)}`); answer(500, { ok: false, refusal: "The shop files could not be made on this computer. Try again; if it keeps happening, tell Dave." }); }
   }
 }
 
@@ -545,25 +592,24 @@ async function render(req: http.IncomingMessage, res: http.ServerResponse): Prom
   res.on("close", () => { if (!res.writableEnded) stop.abort(); });
   try {
     if (!fromThisApp(req, res, "Rendering")) return;
-    let o: { saved?: unknown; view?: unknown };
+    let o: Asked & { view?: unknown };
     try { o = JSON.parse(await body(req, 1 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a version to render (it is not JSON)."); }
-    const entry = saved().find((d) => d.saved === o.saved);
-    if (!entry) throw new Refusal("Save it first: renders are made from a saved version, so each picture says which one it shows.");
+    const entry = asOpened(o, "Save it first: renders are made from a saved version, so each picture says which one it shows.", "make the pictures");
     const view = typeof o.view === "string" && o.view ? o.view : "all";
     if (busy.render) { refuseBusy(res, "A render is already running on this computer: wait for it to finish, then try again."); return; }
     busy.render = true;
     try {
       const cli = await import("@gerarden-cad/cli");
-      const file = path.join(dataDir(), ...entry.saved.split("/"));
-      const out = path.join(dataDir(), "renders", path.basename(file).replace(/\.json$/i, ""));
-      const a = await cli.renderPictures([file, "--out", out, "--view", view], { signal: stop.signal });
+      // One folder for one design (its customer, job, piece and version are in its fingerprint): two jobs can have a file of the same name.
+      const out = path.join(dataDir(), "renders", `${entry.name.replace(/\.json$/i, "")} ${entry.print.slice(0, PRINT_LETTERS)}`);
+      const a = await fromCopy(entry, (file) => cli.renderPictures([file, "--out", out, "--view", view], { signal: stop.signal }));
       const j = a.json as { pictures: { view: string; file: string; width: number; height: number; seconds: number }[] };
       const rel = (f: string) => path.relative(dataDir(), f).split(path.sep).join("/");
       json(res, 200, { ok: true, pictures: j.pictures.map((x) => ({ view: x.view, file: rel(x.file), width: x.width, height: x.height, seconds: x.seconds })), text: a.text });
     } finally { busy.render = false; }
   } catch (e) {
     if (stop.signal.aborted) return; // the page went away: nobody to answer
-    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    if (e instanceof Refusal) json(res, 400, refusal(e));
     // Blender missing or failing is said as it is: this is the app on this computer, and the words say what to do.
     else { console.error(`Ivaldi CAD server: a render failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The render failed on this computer. Try again; if it keeps happening, tell Dave (the details are in the server window)." }); }
   }

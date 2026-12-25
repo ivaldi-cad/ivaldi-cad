@@ -3,15 +3,16 @@
 // turn), into the data folder's renders folder, and shown here as they come back.
 import { useState } from "preact/hooks";
 import { makePictures, pictureAt, PICTURES, type Rendered } from "./pictures.ts";
+import type { AsOpened } from "./words.ts";
 
-export function RenderPanel({ saved, name, onClose }: { saved: string; name: string; onClose: () => void }) {
+export function RenderPanel({ file, heard, name, onClose }: { file: AsOpened; heard: (asked: Promise<Rendered>) => Promise<Rendered>; name: string; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Rendered | null>(null);
   const go = async () => {
     setBusy(true);
     setDone(null);
     // A server that is off, or answers with a page of markup, is said in plain words (QA M19, final review).
-    try { setDone(await makePictures(saved)); } finally { setBusy(false); }
+    try { setDone(await heard(makePictures(file))); } finally { setBusy(false); }
   };
   return (
     <section class="changes renders" aria-label="Renders">

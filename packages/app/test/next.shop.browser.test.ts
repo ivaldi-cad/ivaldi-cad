@@ -272,8 +272,8 @@ for (const look of LOOKS) test(`pictures: four of a saved version, that they tak
   assert.match((await tab).url(), /\/api\/picture\?f=renders/);
 });
 
-test("pictures that are refused say why, only with their own version; a piece of the same name in another job takes the older pictures' place", { timeout: 120_000 }, async (t) => {
-  const one = put("Refused", "Alone"), here = put("Job here", "Twin name"), there = put("Job there", "Twin name", [plate("Other", [0, 0, 0.1196], 12, 6)]), p = await start(t), make = panel(p).getByRole("button", { name: "Make the pictures" });
+test("pictures that are refused say why, only with their own version", async (t) => {
+  const one = put("Refused", "Alone"), here = put("Beside", "Beside it"), p = await start(t), make = panel(p).getByRole("button", { name: "Make the pictures" });
   const late = await hold(p, "/api/render", (r) => r.fulfill({ status: 400, json: { ok: false, refusal: "Blender is not on this computer." } }));
   await openDesign(p, one);
   await show(p, "Renders"); await make.click(); await late.asked;
@@ -285,15 +285,131 @@ test("pictures that are refused say why, only with their own version; a piece of
   await openDesign(p, one);
   await show(p, "Renders");
   assert.equal(await panel(p).getByRole("alert").textContent(), "Not made: Blender is not on this computer.");
-  await p.unroute("**/api/render");
-  // The server names the pictures after the design file alone, so both jobs get the same four files. No render here: that is in the two tests above.
-  await p.route("**/api/render", (r) => r.fulfill({ json: { ok: true, pictures: ["iso-left", "front", "iso-right", "back"].map((view) => ({ view, file: `renders/Twin name v1/${view}.png`, width: 4, height: 3, seconds: 1 })) } }));
-  await p.route("**/api/picture?*", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>' }));
-  assert.equal(here, there, "two designs the list calls the same");
-  const pick = async (n: number) => { await p.locator(".doc").click(); await p.getByLabel("Find a design").fill(here); await p.locator(".line .show").nth(n).click(); await p.locator(".line").nth(n).and(p.locator(".on")).waitFor(); await p.getByRole("button", { name: "Close Open and save" }).click(); await show(p, "Renders"); };
-  for (const n of [0, 1]) { await pick(n); await make.click(); await panel(p).locator(".shots img").nth(3).waitFor(); }
-  await pick(0);
-  assert.equal(await panel(p).locator(".shots img").count(), 0, "never the other job's pictures under this one's name");
+});
+
+test("Part of E48: two jobs with a piece of the same name and version: each shows its own pictures, and a press opens the picture that was shown, also after a render on the old screen", { timeout: 120_000 }, async (t) => {
+  const north = put("Job north", "Twin name"), south = put("Job south", "Twin name", [plate("Other", [0, 0, 0.1196], 12, 6)]), p = await start(t), shots = panel(p).locator(".shots a");
+  assert.equal(north, south, "two designs the list calls the same");
+  const pick = async (n: number) => { await p.locator(".doc").click(); await p.getByLabel("Find a design").fill(north); await p.locator(".line .show").nth(n).click(); await p.locator(".line").nth(n).and(p.locator(".on")).waitFor(); await built(p); await p.getByRole("button", { name: "Close Open and save" }).click(); };
+  const links = async () => { await shots.nth(3).waitFor({ timeout: 60_000 }); return shots.evaluateAll((all) => all.map((a) => [(a as HTMLAnchorElement).href, (a.querySelector("img") as HTMLImageElement).src])); };
+  const opens = async (n: number) => { const tab = p.context().waitForEvent("page"); await shots.nth(n).click(); const q = await tab; await q.waitForLoadState(); const to = q.url(); await q.close(); return to; };
+  await pick(0); await show(p, "Renders");
+  await panel(p).getByRole("button", { name: "Make the pictures" }).click();
+  const mine = await links();
+  await pick(1);
+  await use(p, "oldscreen"); await p.getByRole("button", { name: "Approval renders" }).click();
+  await p.getByRole("region", { name: "Renders" }).getByRole("button", { name: "Render them" }).click();
+  const theirs = p.getByRole("region", { name: "Renders" }).locator("figure a");
+  await theirs.nth(3).waitFor({ timeout: 60_000 });
+  const old = await theirs.evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href));
+  await p.getByRole("button", { name: "Try the new screen" }).click();
+  await pick(0); await show(p, "Renders");
+  assert.deepEqual(await links(), mine);
+  for (const [i, [href, src]] of mine.entries()) { assert.equal(src, href); assert.ok(!old.includes(href!), "South's is another file"); if (!i) assert.equal(await opens(i), href); }
+  // Taken away since: the press says so, and never opens another one.
+  fs.rmSync(path.join(data, new URL(mine[1]![0]!).searchParams.get("f")!));
+  const gone = p.context().waitForEvent("page"); await shots.nth(1).click(); const q = await gone; await q.waitForLoadState();
+  assert.equal(await q.locator("body").textContent(), "That picture is not there any more. Open its version in Ivaldi and make the pictures again.");
+});
+
+/** Another program writes over a saved design. */
+const replace = (job: string, item: string, w: number) => { const file = path.join(data, "designs", "Synthetic", job, `${item} v1.json`), d = JSON.parse(fs.readFileSync(file, "utf8")) as { drawn: object[] }; fs.writeFileSync(file, JSON.stringify({ ...d, drawn: [plate("Shelf", [0, 0, 0.1196], w, 8)] })); };
+const HAS_CHANGED = "This file has changed since you opened it. Open it again, then ";
+
+test("Part of E48: a file changed on the disk since it was opened: no files, pictures or compare of it on either screen until it is opened again, then of what it is now", { timeout: 120_000 }, async (t) => {
+  const job = "Replaced", name = put(job, "Shelf"), v2 = put(job, "Shelf", [plate("Shelf", [0, 0, 0.1196], 30, 8)], "v2"), p = await start(t), alert = panel(p).getByRole("alert"), shopped = () => fs.existsSync(path.join(data, "shop")) ? runs(job) : [];
+  await openDesign(p, name);
+  await show(p, "Shop files");
+  await panel(p).getByLabel("Your name", { exact: true }).fill("Tester"); await panel(p).getByLabel("Why", { exact: true }).fill("Of the 24");
+  replace(job, "Shelf", 33);
+  await panel(p).getByRole("button", { name: "Make the shop files" }).click();
+  await alert.getByText(`Not made: ${HAS_CHANGED}make the files.`, { exact: true }).waitFor();
+  await fine(p, "the file has changed");
+  await picture(p, "b3-file-changed");
+  await show(p, "Renders");
+  await panel(p).getByRole("button", { name: "Make the pictures" }).click();
+  await alert.getByText(`Not made: ${HAS_CHANGED}make the pictures.`, { exact: true }).waitFor();
+  await show(p, "What changed");
+  await panel(p).getByLabel("To", { exact: true }).selectOption({ label: "v2" });
+  await alert.getByText(`The compare was refused: ${HAS_CHANGED}compare them.`, { exact: true }).waitFor();
+  // The old screen says the same of the same page.
+  await use(p, "oldscreen");
+  await p.getByRole("button", { name: "Make shop files" }).click();
+  const old = p.getByRole("region", { name: "Shop files" });
+  await old.getByLabel("Your name").fill("Tester"); await old.getByLabel("Why").fill("Of the 24"); await old.getByRole("button", { name: "Make them" }).click();
+  await old.getByRole("alert").getByText(`Not made: ${HAS_CHANGED}make the files.`, { exact: true }).waitFor();
+  assert.deepEqual(shopped(), [], "nothing was made");
+  await p.getByRole("button", { name: "Try the new screen" }).click();
+  // Opened again: the same line of the list. What was said of the older one is gone, and the files are of what is on the screen.
+  await openDesign(p, name);
+  await show(p, "Shop files");
+  assert.equal(await alert.count(), 0);
+  assert.equal(await panel(p).getByLabel("Why", { exact: true }).inputValue(), "Of the 24", "the reason typed is still there");
+  await panel(p).getByRole("button", { name: "Make the shop files" }).click();
+  await panel(p).getByRole("region", { name: "Shop results" }).waitFor({ timeout: 60_000 });
+  assert.match((await panel(p).locator(".made section").first().textContent())!, /33 x 8/);
+  assert.equal(shopped().length, 1);
+  // One that is not open is read again at once.
+  replace(job, "Shelf", 40);
+  await openDesign(p, v2); await show(p, "What changed");
+  await p.waitForFunction(() => /40.*->.*30/.test(document.querySelector('[aria-label="The changes"]')?.textContent ?? ""));
+});
+
+test("a run whose answer got lost: the page asks what became of it and says which run it was; when nobody can say, neither does Ivaldi", { timeout: 120_000 }, async (t) => {
+  const job = "Lost", name = put(job, "Lost one"), p = await start(t), UNSURE = "Ivaldi does not know whether the files were made. Look in the folder and the job record before you make them again.";
+  await openDesign(p, name);
+  await show(p, "Shop files");
+  await panel(p).getByLabel("Your name", { exact: true }).fill("Tester"); await panel(p).getByLabel("Why", { exact: true }).fill("Lost");
+  await p.route("**/api/shop", async (r) => { await r.fetch({ timeout: 60_000 }); await r.abort(); });
+  await panel(p).getByRole("button", { name: "Make the shop files" }).click();
+  await panel(p).getByRole("region", { name: "Shop results" }).getByText(`shop/Synthetic ${job} - Run 1`).waitFor({ timeout: 60_000 });
+  assert.equal(await panel(p).getByRole("alert").count(), 0);
+  assert.equal(runs(job).length, 1);
+  // The server was started again since, or it does not come back.
+  await p.unroute("**/api/shop"); await p.route("**/api/shop", (r) => r.abort());
+  const LOST: ((r: Route) => Promise<void>)[] = [(r) => r.fulfill({ json: { ok: true, up: 0.01, state: "none" } }), (r) => r.abort()];
+  for (const lost of LOST) {
+    await p.unroute("**/api/shop-run?*"); await p.route("**/api/shop-run?*", lost);
+    await panel(p).getByRole("button", { name: "Make the shop files" }).click();
+    await panel(p).getByRole("alert").getByText(UNSURE, { exact: true }).waitFor({ timeout: 20_000 });
+    await fine(p, "not known");
+  }
+  await use(p, "job");
+  assert.equal(await p.getByRole("region", { name: "Drawings", exact: true }).getByRole("alert").textContent(), UNSURE);
+  await p.getByRole("button", { name: "Model", exact: true }).click();
+  await use(p, "oldscreen"); await p.getByRole("button", { name: "Make shop files" }).click();
+  const old = p.getByRole("region", { name: "Shop files" });
+  await old.getByLabel("Why").fill("Lost"); await old.getByRole("button", { name: "Make them" }).click();
+  await old.getByRole("alert").getByText(UNSURE, { exact: true }).waitFor({ timeout: 20_000 });
+});
+
+for (const look of LOOKS) test(`the Whole job page asks who and why as Shop files does, and makes nothing without them (${look})`, async (t) => {
+  const name = put(`Asked ${look}`, `Asked ${look}`), p = await start(t, look), sent: { by: string; why: string }[] = [], key = p.keyboard;
+  await p.route("**/api/shop", (r) => { sent.push(r.request().postDataJSON() as (typeof sent)[number]); return r.fulfill({ status: 400, json: { ok: false, refusal: "Not in this test." } }); });
+  await openDesign(p, name);
+  await use(p, "job");
+  const laser = p.getByRole("region", { name: "Laser", exact: true }), drawings = p.getByRole("region", { name: "Drawings", exact: true }), make = laser.getByRole("button", { name: "Make the shop files" });
+  const press = async () => { if (look === "light") await make.click(); else { await make.focus(); await key.press("Enter"); } };
+  await press();
+  assert.equal(await laser.getByRole("alert").textContent(), "Type your name and why first: it goes in the job record.");
+  assert.equal(await focused(p), "Your name");
+  await key.type("Tester");
+  for (const blank of ["   ", ""]) {
+    await laser.getByLabel("Why", { exact: true }).fill(blank);
+    await press();
+    assert.equal(await laser.getByRole("alert").textContent(), "Type why first: it goes in the job record.");
+  }
+  const whole = (says: string) => laser.getByRole("alert").evaluate((e, says) => { const r = e.getBoundingClientRect(), b = e.closest(".scroll")!.getBoundingClientRect(); return e.textContent === says && r.top >= b.top - 1 && r.bottom <= b.bottom + 1; }, says);
+  assert.ok(await whole("Type why first: it goes in the job record."), "in sight without a scroll");
+  await fine(p, `${look}, what is still missing`);
+  await picture(p, `b3-whole-job-why-${look}`);
+  assert.deepEqual(sent, []);
+  await laser.getByLabel("Why", { exact: true }).fill("For the shop");
+  assert.equal(await drawings.getByLabel("Why", { exact: true }).inputValue(), "For the shop", "one reason, wherever it is typed");
+  await press();
+  await laser.getByText("Not made: Not in this test.").waitFor();
+  assert.ok(await whole("Not made: Not in this test."), "in sight without a scroll");
+  assert.deepEqual(sent.map(({ by, why }) => [by, why]), [["Tester", "For the shop"]]);
 });
 
 for (const look of LOOKS) test(`what changed: between any two saved versions, and to the work not saved yet, in the old screen's own words (${look})`, async (t) => {
