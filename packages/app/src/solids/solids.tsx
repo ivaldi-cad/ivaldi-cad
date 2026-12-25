@@ -10,7 +10,7 @@ import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
 import {
   angleOf, applyPreview, AXES, badAngle, badBoxSize, badCount, BOX_HELP, boxSize, COMBINE_HELP, COMBINES, combineWords, combineTargets, DEPTH, DIAGONAL, DIST, EDGE_AXES, hasCircles, HOLE_HELP, isBoxStep, isModelled, isNewPart, isReplayStep,
-  MIRROR_AXES, MIRROR_HELP, mirrorFields, newCombine, newEdges, newShell, NO_SHELL_TARGET, noResult, oneCircle, OPS, partName, placeBefore, profilesOf, readAmount, ROW_HELP, rowDirections, rowFields, SHELL_HELP, shellTargets, solidLabel, solidResult, tooFine, WAYS, withMirror, withRow,
+  MIRROR_AXES, MIRROR_HELP, mirrorFields, newCombine, newEdges, newShell, NO_SHELL_TARGET, noResult, oneCircle, OPS, partName, placeBefore, profilesOf, readAmount, readUnits, ROW_HELP, rowDirections, rowFields, SHELL_HELP, shellTargets, solidLabel, solidResult, tooFine, WAYS, withMirror, withRow,
   type EdgeStep, type Feature, type Modelled, type ReplayStep,
 } from "./rules.ts";
 export { isBoxStep, isModelled, isReplayStep, solidLabel, solidResult, solidTitle, type ReplayStep } from "./rules.ts";
@@ -48,7 +48,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
     return !!preview && (JSON.stringify(preview) !== JSON.stringify(drawn.find((d) => d.name === preview.name) ?? opened.current) || !!document.querySelector(".floats .sz.err, .solid-dialog .num.bad"));
   });
   const blocked = !!preview && preview === invalidHole;
-  const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
+  const invalidWall = preview?.kind === "shell" && typeof preview.thickness === "number" && !(preview.thickness > 0); // a named size is worked out by the server
   const request = !blocked && !invalidWall && sent && (tried || drawn.some((step, i) =>
     isReplayStep(step) || (step.kind === "bought" && !step.off) || (step.kind === "flange" && !step.off && (marker === undefined || i < marker))))
     ? JSON.stringify({ design: sent, ...(marker !== undefined && !tried ? { marker } : {}) }) : "";
@@ -311,12 +311,12 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   };
   const changeUnits = (value: string) => {
     setText(value);
-    const n = read(value);
+    const n = readUnits(value, turn); // a formula stands where its number will, as in the design file
     if (hole && value.trim().toLowerCase() === "through") {
       setBad("");
       right(/^Deep/);
       setPreview({ ...preview, depth: "through" });
-    } else if (n === null || ((box || hole) && n > FARTHEST)) {
+    } else if (n === null || ((box || hole) && n > FARTHEST)) { // never so for a formula: the server says what it comes to
       if (shell) setPreview({ ...preview, thickness: 0 });
       setBad(isBoxStep(preview) ? badBoxSize(preview.kind, value) : (turn && badAngle(value)) || tooFine(value) || (hole ? DEPTH : DIST));
     } else {
@@ -360,7 +360,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       {hole && <p id="hole-depth-help">{HOLE_HELP}</p>}
       {turn && <label>Axis <select aria-label="Axis" value={preview.axis} onChange={(e) => setPreview({ ...preview, axis: e.currentTarget.value as DrawnRevolve["axis"] })}>{AXES.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
       <label>{unitsLabel} <input disabled={row || mirror} ref={input} aria-label={unitsLabel} aria-describedby={hole ? "hole-depth-help" : box ? "solid-box-help" : undefined} aria-invalid={bad && !row && !mirror ? "true" : undefined} class={bad && !row && !mirror ? "num bad" : "num"} value={text} onInput={(e) => changeUnits(e.currentTarget.value)}
-        onBlur={(e) => { const n = read(e.currentTarget.value); if (n !== null) setText(String(n)); }} />{box && " in"}</label>
+        onBlur={(e) => { const n = readUnits(e.currentTarget.value, turn); if (n !== null) setText(String(n)); }} />{box && " in"}</label>
       {preview.kind === "extrude" && <label>Direction <select aria-label="Direction" value={preview.way ?? "away"} onChange={(e) => setPreview({ ...preview, way: e.currentTarget.value as DrawnExtrude["way"] })}>{WAYS.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
       {!box && !hole && <label>Operation <select aria-label="Operation" value={preview.op ?? "new"} onChange={(e) => { const op = e.currentTarget.value as "new" | "join" | "cut"; const { into: _, ...rest } = preview; setPreview(op === "new" ? { ...rest, op } : { ...rest, op, into: news[0]?.name }); }}>{OPS.map(([v, l]) => <option value={v} disabled={v !== "new" && !news.length}>{l}</option>)}</select></label>}
       {!box && (hole || (preview.op ?? "new") !== "new") && <label>Part <select disabled={row || (mirror && !!bad)} aria-label="Part" value={preview.into ?? ""} onChange={(e) => setPreview({ ...preview, into: e.currentTarget.value })}>{news.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>}

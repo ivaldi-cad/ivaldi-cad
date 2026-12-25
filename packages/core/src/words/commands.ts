@@ -19,7 +19,7 @@ const WHO = 'It records the new version in the job record with --by (who) and --
 
 // What every command that makes a solid says too.
 const SOLID = [
-  "Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.", // CAD: how a size is typed
+  "Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.", // CAD: how a size is typed
   "The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.",
   "The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.",
   "change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.",
@@ -192,7 +192,7 @@ export const commandEntries = {
     tool: { name: "Change a named size", line: "List the named sizes and what uses each, add or change one, or take one out." },
     usage: 'ivaldi size <design.json> list   or   ivaldi size <design.json> add|change|remove <name> [value=size] [note="..."] [name=new] --by "Name" --why "..." [--version v3] [--out file.json]',
     details: [
-      "A named size can stand in any size of a plate or a member, how far a sketch is pulled, a flange and a template's settings. Change it and everything that uses it follows, in one new version. A sketch's own sizes take plain numbers.",
+      "A named size can stand in any size of a plate or a member, any solid step (how far, how deep, a radius, an angle, a wall), a flange and a template's settings. Change it and everything that uses it follows, in one new version. A sketch's own sizes take plain numbers.",
       "<name> is letters, digits and underscores, starting with a letter. Capitals do not count, and no two named sizes may share one, nor may one have the name of a template setting.",
       'value= is inches (12, 12-1/2 or 12.5, at most four decimals) or a formula with other named sizes and settings, such as value="deck / 2 - 1", which is kept as typed. add needs it. note= is a few words about it.', // CAD: how a size is typed
       "change takes only what you give it. name= renames it, and every formula that uses it follows.",
@@ -233,7 +233,6 @@ export const commandEntries = {
       "op=intersect, with add only, keeps what the new shape and the part into= names share. It makes two steps: the new shape, and the Combine that crosses them.",
       "way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch, the other way round for one opened from a DXF, which does not say which side is out.",
       "change keeps the way it goes, unless it turns a part or a join into a cut or a cut into one of those: then the way is as for a new one, and the answer says so.",
-      "distance= is inches or a formula with the design's named sizes, which is kept as typed so the part follows the size.",
       SOLID_MATERIAL,
       ...SOLID,
     ],

@@ -5,6 +5,7 @@
  "packages/app/test/app.remove-params.browser.test.ts": 40,
  "packages/app/test/app.legacy.browser.test.ts": 9,
  "packages/app/test/typed-size.browser.test.ts": 5,
+ "packages/app/test/solid-sizes.browser.test.ts": 85,
  "packages/app/test/app.access.browser.test.ts": 196,
  "packages/app/test/app.browser.test.ts": 167,
  "packages/app/test/app.bought-part.browser.test.ts": 8,

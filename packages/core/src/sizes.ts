@@ -135,6 +135,11 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit, offToo = false): DrawnS
       list("shape", ["x", "y", "r"]);
     }
     else if (o.kind === "extrude") one(o, "distance", nm);
+    else if (o.kind === "revolve") one(o, "angle", nm);
+    else if (o.kind === "hole" && o.depth !== "through") one(o, "depth", nm); // the word for all the way, not a name
+    else if (o.kind === "fillet") one(o, "r", nm);
+    else if (o.kind === "chamfer") one(o, "d", nm);
+    else if (o.kind === "shell") one(o, "thickness", nm);
     else if (o.kind === "flange" && (offToo || o.off !== true)) {
       for (const k of ["height", "angle", "from", "to"]) one(o, k, nm);
       list("holes", ["x", "y", "d"]);
@@ -229,6 +234,7 @@ export function renameSize(design: Design, from: string, to: string): Design {
   resolveSizes(design); // the names are checked before one goes into a pattern
   const found = design.sizes?.find((s) => s.name.toLowerCase() === from.toLowerCase());
   if (!found) throw new Refusal(`There is no named size "${from}".`);
+  if (to.toLowerCase() === "through") throw new Refusal(`"through" is the word for a hole that goes all the way, so it cannot be the new name of a size.`); // a depth of that name would turn into it
   const out = rewrite(design, found.name, to);
   resolveSizes(out); // refuses a bad or repeated name before anything is kept
   return out;

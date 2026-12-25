@@ -4,8 +4,8 @@ import { shellBoxLengths, type DrawnShell } from "@gerarden-cad/core/drawn";
 import type { DrawnCombine, DrawnChamfer, DrawnExtrude, DrawnFillet, DrawnHoleStep, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
 import { FARTHEST } from "@gerarden-cad/core/drawn-common";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { fraction, PrecisionRefusal } from "@gerarden-cad/core/units";
-import { inches } from "../editing.ts";
+import { fraction, PrecisionRefusal, typedSize } from "@gerarden-cad/core/units";
+import { inches, type ResolveDrawing } from "../editing.ts";
 import type { Shown } from "../viewer.ts";
 
 export interface Modelled extends History { volume: number; box: number[]; material: string; weightLb: number | null; why?: string; made?: string; unbuilt?: string; notChecked?: string; mesh: Shown["mesh"]; consumed?: History[] }
@@ -138,6 +138,21 @@ export const readAmount = (t: string, turn = false): number | null => {
   if (turn && t.includes('"')) return null;
   try { const d = inches(t); return Number.isFinite(d) && d > 0 && (!turn || d <= EVERY_TURN) ? d : null; } catch { return null; }
 };
+/** What is typed in the size box of a step (step 2.8h): a number, or a formula with named sizes, which stands as typed where its number will, as in the design file. */
+export const readUnits = (t: string, turn = false): number | null => {
+  try { if (typeof typedSize(t) === "string") return t.trim() as unknown as number; } catch { return null; }
+  return readAmount(t, turn);
+};
+/** What a size of a step comes to, a formula worked out with the design's named sizes; null for one that cannot be. */
+export const comes = (size: number | string, resolve: ResolveDrawing): number | null => {
+  if (typeof size === "number") return size;
+  try { const n = resolve([{ kind: "extrude", name: "", sketch: "", distance: size as unknown as number }])[0]!.distance; return Number.isFinite(n) ? n : null; } catch { return null; }
+};
+/** In the new screen: read, the number as its box reads one, else a formula whose names the design has and that comes to more than 0. */
+export const orNamed = <N,>(read: N | null, t: string, resolve: ResolveDrawing, turn = false): N | number | null => {
+  const f = read ?? readUnits(t, turn);
+  return typeof f !== "string" || f === read || (comes(f, resolve) ?? 0) > 0 ? f : null;
+};
 /** Why a number with too many places was not taken; "" for anything else. */
 export const tooFine = (t: string) => { try { inches(t); } catch (e) { if (e instanceof PrecisionRefusal) return e.message; } return ""; };
 export const badCount = (t: string) => !/^\d+$/.test(t.trim()) || Number(t) < 2 || Number(t) > MAX_ROW;
@@ -190,6 +205,8 @@ export function withRow(preview: DrawnHoleStep, fields: ReturnType<typeof rowFie
 }
 
 export const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
+/** A size on the timeline: a formula as typed. */
+const inWords = (size: number | string) => typeof size === "string" ? size : `${size} in`;
 /** One line for the timeline: what a solid step comes to. */
 export const solidTitle = (d: ReplayStep): string => {
   if (d.kind === "combine") {
@@ -201,11 +218,11 @@ export const solidTitle = (d: ReplayStep): string => {
     const axis = d.edges?.straightAxis, size = d.kind === "fillet" ? d.r : d.d;
     const edges = axis === "X" || axis === "Y" || axis === "Z" ? `straight edges parallel to ${axis}` : "edges";
     const target = typeof d.into === "string" && d.into ? ` on ${d.into}` : "";
-    const amount = Number.isFinite(size) && size > 0 ? `, ${size} in ${d.kind === "fillet" ? "radius" : "distance"}` : "";
+    const amount = typeof size === "string" || Number.isFinite(size) && size > 0 ? `, ${inWords(size)} ${d.kind === "fillet" ? "radius" : "distance"}` : "";
     return `${d.kind === "fillet" ? "Rounds" : "Chamfers"} ${edges}${target}${amount}`;
   }
-  if (d.kind === "shell") return `Hollows ${d.into} inward by ${d.thickness} in, opening the ${d.open?.side} ${d.open?.axis} face`;
-  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${d.depth} in deep`}`;
+  if (d.kind === "shell") return `Hollows ${d.into} inward by ${inWords(d.thickness)}, opening the ${d.open?.side} ${d.open?.axis} face`;
+  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${inWords(d.depth)} deep`}`;
   if (d.kind === "revolve") return `Turns ${d.sketch} ${d.angle ?? 360} degrees about its ${d.axis} axis${d.op === "join" ? ", joined" : d.op === "cut" ? ", cut" : ""}${d.into ? ` into ${d.into}` : ""}`;
   return `${d.op === "join" ? "Joins" : d.op === "cut" ? "Cuts" : "Pushes out"} ${d.sketch} ${typeof d.distance === "number" ? fraction(d.distance) : d.distance} ${d.way === "toward" ? "toward you" : d.way === "both" ? "both ways" : "away from you"}${d.into ? ` into ${d.into}` : ""}`;
 };

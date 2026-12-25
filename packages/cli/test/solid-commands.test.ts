@@ -135,12 +135,36 @@ test("material of a solid by the screen's list: changed, and brass is said to be
   await no(dir, ["extrude", file, "change", "Block", "material=cheese"], /"Block": material= is "steel", .* or "brass", not "cheese"/);
 }));
 
-test("how far an extrude is pushed takes a named size and follows it; the other boxes say that a name does not work yet", () => inTemp(async (dir) => {
-  const { file } = await build(await blank(), [["size", "add", "thick", "value=1"], OUTLINE]);
-  const made = await ok(["extrude", file, "add", "Block", "sketch=Outline", "distance=thick*2"]);
-  one(made.solids, "Block", 48);
-  await no(dir, ["fillet", made.file, "add", "Round", "into=Block", "edges=Z", "r=thick"], /"Round".*r=.*named size.*does not work here yet/);
-  assert.match((await ok(["size", made.file, "change", "thick", "value=2"])).text, /parts/);
+// Step 2.8h. Each box on a part of its own, sized by the one name: the step the screen keeps, the volume worked out by hand, a
+// size it cannot be, and why.
+for (const [tool, box, typed, step, volume, wrong, why] of [
+  ["extrude", "distance", [OUTLINE], { kind: "extrude", sketch: "Outline", way: "toward" }, (s: number) => 24 * s, 2000, /pushed more than 1000 in/],
+  ["revolve", "angle", [HALF], { kind: "revolve", sketch: "Half", axis: "y" }, (s: number) => Math.PI * (9 - 1) * 3 * s / 360, 720, /at most 360/],
+  ["hole", "depth", [OUTLINE, BLOCK, BOLT], { kind: "hole", sketch: "Bolt", into: "Block" }, (s: number) => 24 - Math.PI / 4 * s, 0, /more than 0 and at most 1000 in/],
+  ["fillet", "r", [OUTLINE, BLOCK], { kind: "fillet", into: "Block", edges: { straightAxis: "Z" } }, (s: number) => 24 - (4 - Math.PI) * s ** 2, 2, /smaller than half the shortest/],
+  ["chamfer", "d", [OUTLINE, BLOCK], { kind: "chamfer", into: "Block", edges: { straightAxis: "Z" } }, (s: number) => 24 - 2 * s ** 2, -1, /more than 0 and at most 1000 in/],
+  ["shell", "thickness", [OUTLINE, BLOCK], { kind: "shell", into: "Block", open: { axis: "Z", side: "max" } }, (s: number) => 24 - (6 - 2 * s) * (4 - 2 * s) * (1 - s), 1, /thickness must/],
+] as [string, string, string[][], Record<string, unknown>, (s: number) => number, number, RegExp][]) {
+  const by = tool === "revolve" ? 360 : 2; // a share of a full turn
+  test(`${tool} ${box}= takes a named size, follows it, holds on to it, and is refused by its own name when the size makes it impossible`, () => inTemp(async (dir) => {
+    const { edges, open, kind: _, ...fields } = step, words = Object.entries({ ...fields, ...(edges ? { edges: "Z" } : {}), ...(open ? { open: "top" } : {}) }).map(([k, v]) => `${k}=${v}`);
+    const name = "Sized", made = await build(await blank(), [["size", "add", "s", "value=1/4"], ...typed, [tool, "add", name, ...words, `${box}=s * ${by}`]]);
+    assert.deepEqual(made.design.drawn!.at(-1), { ...step, name, [box]: `s * ${by}` });
+    const solid = (solids: Solid[], s: number) => { assert.equal(solids.length, 1); assert.ok(Math.abs(solids[0]!.volume! - volume(s)) < 1e-6, `${solids[0]!.volume}, not ${volume(s)}`); };
+    solid(made.solids, 0.25 * by);
+    const file = (await ok(["size", made.file, "change", "s", "value=3/8"])).file;
+    solid((await ok([tool, file, "change", name, `${box}=s*${by}`, "--version", "v50"])).solids, 0.375 * by); // the size command gives the weight alone
+    await no(dir, ["size", file, "remove", "s"], new RegExp(`s is used by ${name} ${box}; change those first`));
+    await no(dir, ["size", file, "change", "s", `value=${wrong / by}`], new RegExp(`"${name}"[^]*${why.source}`));
+    await no(dir, [tool, file, "change", name, `${box}=nothing`], new RegExp(`${name} ${box}: "nothing" is not a named size`));
+    const renamed = await ok(["size", file, "change", "s", "name=wide"]);
+    assert.equal((renamed.design.drawn!.at(-1) as unknown as Record<string, unknown>)[box], `wide * ${by}`);
+  }));
+}
+
+test("a size cannot be renamed to the word for a hole that goes all the way: a depth of that name would turn into it", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [["size", "add", "deep", "value=1/2"], OUTLINE, BLOCK, BOLT, [...DRILL, "depth=deep"]]);
+  await no(dir, ["size", file, "change", "deep", "name=through"], /"through" is the word for a hole that goes all the way/);
 }));
 
 test("what cannot be done is refused by the step's name and the place, and nothing is written", () => inTemp(async (dir) => {

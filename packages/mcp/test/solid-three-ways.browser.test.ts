@@ -30,7 +30,7 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
 const WHO = { by: "Claude test", why: "the same solids three ways" }, ARGS = ["--by", WHO.by, "--why", WHO.why];
-type Way = (file: string) => Promise<Design>;
+type Way = (file: string, steps: Step[]) => Promise<Design>;
 type Step = [tool: string, name: string, params: Record<string, string | number>];
 
 /** The sketches all three start from, by command. */
@@ -54,6 +54,10 @@ const VOLUMES = {
   "Revolve 1": Math.PI * (9 - 1) * 3 / 2,
 };
 
+/** The same steps with every size box held by one named size (step 2.8h): the shapes above, but for a hole that stops half way. */
+const NAMED: Step[] = STEPS.map(([tool, name, params]): Step => [tool, name, { ...params, ...(name === "Extrude 5" ? { distance: "quarter * 2" } : "r" in params ? { r: "quarter" } : "d" in params ? { d: "quarter" }
+  : "thickness" in params ? { thickness: "quarter" } : "depth" in params ? { depth: "quarter * 2" } : "angle" in params ? { angle: "quarter * 720" } : {}) }]);
+
 async function sketched(item: string): Promise<string> {
   const start = await run(["new", "blank@1", "--customer", "Shop Stock", "--job", "Three ways", "--item", item, ...ARGS]);
   let file = start.json.file as string;
@@ -62,18 +66,20 @@ async function sketched(item: string): Promise<string> {
     assert.equal(r.json.ok, true, r.text);
     file = r.json.file as string;
   }
-  return file;
+  const r = await run(["size", file, "add", "quarter", "value=1/4", ...ARGS]);
+  assert.equal(r.json.ok, true, r.text);
+  return r.json.file as string;
 }
 
-const byCommand: Way = async (file) => {
+const byCommand: Way = async (file, steps) => {
   let design!: Design;
   const go = async (argv: string[]) => { const r = await run([...argv, ...ARGS]); assert.equal(r.json.ok, true, r.text); file = r.json.file as string; design = r.json.design as Design; };
-  for (const [tool, name, params] of STEPS) await go([tool, file, "add", name, ...Object.entries(params).map(([k, v]) => `${k}=${v}`)]);
+  for (const [tool, name, params] of steps) await go([tool, file, "add", name, ...Object.entries(params).map(([k, v]) => `${k}=${v}`)]);
   await go(["revolve", file, "change", "Revolve 1", "material=aluminum"]);
   return design;
 };
 
-const byConnector: Way = async (file) => {
+const byConnector: Way = async (file, steps) => {
   const [a, b] = InMemoryTransport.createLinkedPair();
   await createServer({ internal: false }).connect(a);
   const client = new Client({ name: "ivaldi-test", version: "0.0.0" });
@@ -84,23 +90,23 @@ const byConnector: Way = async (file) => {
     assert.equal(r.structuredContent.ok, true, r.content[0]!.text);
     ({ file, design } = r.structuredContent);
   };
-  for (const [tool, name, params] of STEPS) await go(tool, "add", name, params);
+  for (const [tool, name, params] of steps) await go(tool, "add", name, params);
   await go("revolve", "change", "Revolve 1", { material: "aluminum" });
   await client.close();
   return design;
 };
 
-const onScreen: Way = async (file) => {
+const onScreen: Way = async (file, steps) => {
   const errors: string[] = [], item = (JSON.parse(fs.readFileSync(file, "utf8")) as Design).item;
   const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
   p.setDefaultTimeout(20000);
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
   await p.goto(url);
-  const label = await p.locator('select[aria-label="Design"] option', { hasText: `${item} v${SKETCHES.length + 1}` }).textContent();
+  const label = await p.locator('select[aria-label="Design"] option', { hasText: `${item} v${SKETCHES.length + 2}` }).textContent();
   await p.getByLabel("Design", { exact: true }).selectOption({ label: label! });
   await p.locator(".timeline [data-step=Half]").waitFor();
-  for (const [tool, name, params] of STEPS) {
+  for (const [tool, name, params] of steps) {
     await p.locator(`[data-${tool}]:enabled`).click();
     const dialog = p.locator("section.solid-dialog"), pick = (box: string, value: string) => dialog.getByLabel(box).selectOption(value);
     const { sketch, op, into, axis, way, edges } = params as Record<string, string>;
@@ -145,12 +151,16 @@ async function made(d: Design) {
   return { count: parts.json.count, weightLb: parts.json.weightLb as number, text: parts.text.split("\n").slice(1), cutList: cuts.json.cutList };
 }
 
-test("every solid tool by command, by connector and on screen: the same steps, weight and cut list", { timeout: 600000 }, async () => {
-  const command = await byCommand(await sketched("By command")), connector = await byConnector(await sketched("By connector")), screen = await onScreen(await sketched("On screen"));
-  assert.equal(command.drawn!.length, SKETCHES.length + STEPS.length);
+for (const [what, steps, volumes] of [
+  ["every solid tool", STEPS, VOLUMES],
+  ["every size box of them held by a named size", NAMED, { ...VOLUMES, "Extrude 1": VOLUMES["Extrude 1"] + Math.PI / 8 }],
+] as const) test(`${what} by command, by connector and on screen: the same steps, weight and cut list`, { timeout: 600000 }, async () => {
+  const start = (way: string) => sketched(`${way} ${steps === STEPS ? "plain" : "named"}`);
+  const command = await byCommand(await start("By command"), steps), connector = await byConnector(await start("By connector"), steps), screen = await onScreen(await start("On screen"), steps);
+  assert.equal(command.drawn!.length, SKETCHES.length + steps.length);
   assert.deepEqual(connector.drawn, command.drawn, "the connector's steps");
   assert.deepEqual(screen.drawn, command.drawn, "the screen's steps");
-  const one = await made(command), { "Revolve 1": turned, ...steel } = VOLUMES;
+  const one = await made(command), { "Revolve 1": turned, ...steel } = volumes;
   assert.equal(one.count, 4);
   assert.ok(Math.abs(one.weightLb - Object.values(steel).reduce((a, b) => a + b) * 0.2836 - turned * 0.0975) < 1e-3, String(one.weightLb));
   assert.deepEqual(await made(connector), one);

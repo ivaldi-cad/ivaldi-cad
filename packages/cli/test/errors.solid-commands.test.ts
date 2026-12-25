@@ -89,8 +89,8 @@ const BOXES: [string, string, (v: string) => string[], boolean?][] = [
 for (const [named, command, line, place] of BOXES) test(`E40: ${command} ${named} refuses 0, -1, blank, 0.0000001, 100000, 1/0 and abc in words that name the box, and writes nothing`, async () => {
   for (const v of ["0", "-1", "", "0.0000001", "100000", "1/0", "abc"]) {
     if (place && (v === "0" || v === "-1")) continue;
-    // Only how far an extrude is pushed can be a name, so there abc is a name nobody has given a size.
-    if (named === "distance=" && v === "abc") { await no(box, line(v), /New distance: "abc" is not a named size/); continue; }
+    // The size box of a solid step can hold a name, so there abc is a name nobody has given a size.
+    if (command !== "sketch" && v === "abc") { await no(box, line(v), new RegExp(`New ${named.slice(0, -1)}: "abc" is not a named size`)); continue; }
     const said = new RegExp(`"New".*(${named})`, "i");
     await no(box, line(v), said);
     await no(box, line(v), v === "0.0000001" ? /decimal|more than 0|at least|whole number/i : /more than 0|at least|from -?\d|whole number/i);

@@ -5,7 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnRevolve } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { decimal } from "@gerarden-cad/core/units";
-import { angleOf, AXES, badAngle, badCount, combineWords, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, partName, readAmount, rowDirections, rowFields, WAYS as SIDES, withMirror, withRow, type SolidStep } from "../solids/rules.ts";
+import { angleOf, AXES, badAngle, badCount, combineWords, comes, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, orNamed, partName, readAmount, rowDirections, rowFields, WAYS as SIDES, withMirror, withRow, type SolidStep } from "../solids/rules.ts";
+import { sizedStep } from "../editing.ts";
 import type { Ctx } from "../state.tsx";
 import { askSpot, circlesOf, drill, flat, FROM_BELOW, HOLE, into, madeOf, moveHole, nameOf, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, touching, under, usersOf, type Pull } from "./draw.tsx";
 import { Icon } from "./icons.tsx";
@@ -24,14 +25,17 @@ const GAUGE_HINT = "or a gauge, such as 11 ga"; // CAD: an example of how a thic
 const LEAST = 1 / 16; // CAD: the thinnest a dragged arrow leaves, in inches
 const WAYS = [["new", "New part"], ["join", "Join"], ["cut", "Cut"]] as const;
 const other = { toward: "away", away: "toward", both: "both" } as const;
-const readDeep = (t: string): number | "through" | null => { if (/^(through|all|all the way)$/i.test(t.trim())) return "through"; const n = readSize(t); return n !== null && n > 0 ? n : null; };
+const readDeep = (c: Ctx, t: string): number | "through" | null => { if (/^(through|all|all the way)$/i.test(t.trim())) return "through"; const n = readSize(t); return n === null ? orNamed(n, t, c.resolveDrawing) : n > 0 ? n : null; };
 
+/** The angle as its box shows it: a formula as typed. */
+const degrees = (step: DrawnRevolve): string => { const a: number | string = angleOf(step); return typeof a === "string" ? a : decimal(a); };
 /** What the step in hand does, in one line, from the step itself. */
 export function toolWords(c: Ctx): { text: string; bad?: boolean } | null {
-  const step = c.preview;
-  if (!step) return null;
+  const held = c.preview;
+  if (!held) return null;
+  const step = sizedStep(held, c.resolveDrawing) ?? held; // a named size is said as what it comes to
   if (step.kind === "combine" && (step.into === "" || step.tool === "")) return { text: step.into === "" ? "Click the solid that is kept." : `${step.into} is kept. Now click the solid that is used up.` };
-  const { wrong } = madeOf(c, step);
+  const { wrong } = madeOf(c, held);
   if (wrong) return { text: wrong, bad: true };
   if (step.kind === "hole") {
     const k = sketchOf(c, step.sketch), many = k ? circlesOf(k).length : 0, row = step.copies && rowFields(step);
@@ -40,7 +44,7 @@ export function toolWords(c: Ctx): { text: string; bad?: boolean } | null {
   if (step.kind === "combine") return { text: combineWords(step) };
   if (step.kind === "shell") return { text: `Hollows ${step.into}, open at the ${sideOf([0, 1, 2].map((i) => ("XYZ"[i] === step.open.axis ? (step.open.side === "max" ? 1 : -1) : 0))).toLowerCase()}, with a wall of ${exactSize(step.thickness)}.` }; // CAD: X, Y and Z
   if (step.kind === "fillet" || step.kind === "chamfer") return { text: `${step.kind === "fillet" ? "Rounds" : "Cuts off"} the four edges of ${step.into} that run along ${step.edges.straightAxis}, ${step.kind === "fillet" ? `${exactSize(step.r)} in radius` : `${exactSize(step.d)} from each side`}.` };
-  const op = step.op ?? "new", far = step.kind === "revolve" ? `turned ${decimal(angleOf(step))} degrees about ${AXES.find(([v]) => v === step.axis)?.[1].toLowerCase()}` : `${showThick(step.distance)} ${op === "cut" ? "deep" : "thick"}${step.way === "both" ? ", half each way" : ""}`;
+  const op = step.op ?? "new", far = step.kind === "revolve" ? `turned ${degrees(step)} degrees about ${AXES.find(([v]) => v === step.axis)?.[1].toLowerCase()}` : `${showThick(step.distance)} ${op === "cut" ? "deep" : "thick"}${step.way === "both" ? ", half each way" : ""}`;
   return { text: op === "new" ? `A new part, ${far}.` : `${op === "join" ? "Adds to" : "Cuts"} ${step.into}, ${far}.` };
 }
 
@@ -142,9 +146,9 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
   const op = step.op ?? "new", rest = others(c, step), usual = (op: string) => (op === "cut" ? into(k) : outOf(k));
   /** The way a plain number goes; a minus sign goes the other way. back: the way it went before both. */
   const plus = useRef(step.way === "both" ? usual(op) : step.way ?? "away"), back = useRef(plus.current), wayOf = (minus: boolean) => (minus ? other[plus.current] : plus.current);
-  const n = text === undefined ? step.distance : readSize(text), bad = !n;
-  const put = (d: number, more: Partial<DrawnExtrude> = {}) => { wait(); c.setPreview({ ...step, ...more, distance: Math.abs(d), way: step.way === "both" ? "both" : wayOf(d < 0) }); };
-  const type = (t: string) => { setText(t); s.say(null); const d = readSize(t); if (d) put(d); else wait(); };
+  const read = (t: string) => orNamed(readSize(t), t, c.resolveDrawing), n = text === undefined ? step.distance : read(text), bad = !n, long = comes(step.distance, c.resolveDrawing) ?? 1;
+  const put = (d: number, more: Partial<DrawnExtrude> = {}) => { wait(); c.setPreview({ ...step, ...more, distance: typeof d === "string" ? d : Math.abs(d), way: step.way === "both" ? "both" : wayOf(d < 0) }); };
+  const type = (t: string) => { setText(t); s.say(null); const d = read(t); if (d) put(d); else wait(); };
   const pickOp = (to: typeof op) => {
     if (to === op) return;
     plus.current = back.current = usual(to);
@@ -160,14 +164,14 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     c.setPreview({ ...step, way: step.way !== "both" ? "both" : text !== undefined && n ? wayOf(n < 0) : back.current });
   };
   const page = flat(k), places = outlines(k).flatMap((o) => o.pts), mid = [0, 1].map((i) => (Math.min(...places.map((p) => p[i]!)) + Math.max(...places.map((p) => p[i]!))) / 2) as P2;
-  const dir = page.n.map((x) => (step.way === "toward" || step.way === "both" ? x : -x)) as P3, from = at3(page, mid), reach = step.way === "both" ? step.distance / 2 : step.distance;
+  const dir = page.n.map((x) => (step.way === "toward" || step.way === "both" ? x : -x)) as P3, from = at3(page, mid), reach = step.way === "both" ? long / 2 : long;
   const tip = from.map((x, i) => x + dir[i]! * reach) as P3, a = pixel(lens, tip), b = pixel(lens, tip.map((x, i) => x + dir[i]!) as P3), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const u: P2 = l < 1 ? [0, -1] : [(b[0] - a[0]) / l, (b[1] - a[1]) / l], end = (n: number): P2 => [a[0] + u[0] * n, a[1] + u[1] * n], top = end(STEM), size = end(STEM + OVER);
   const pull = (e: PointerEvent) => {
     if (e.button) return;
     e.preventDefault(); e.stopPropagation();
     const r = c.host.current!.getBoundingClientRect(), at = (x: number, y: number): P2 => [x - r.left, y - r.top], was = along(lens, from, dir, at(e.clientX, e.clientY)), sign = step.way === plus.current ? 1 : -1, ends = step.way === "both" ? 2 : 1; // CAD: half of it goes each way
-    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const d = snap(step.distance + (along(lens, from, dir, at(e.clientX + dx, e.clientY + dy)) - was) * ends) || LEAST; setText(); put(d * sign); }, () => {});
+    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const d = snap(long + (along(lens, from, dir, at(e.clientX + dx, e.clientY + dy)) - was) * ends) || LEAST; setText(); put(d * sign); }, () => {});
   };
   return <>
     <Others c={c} lens={lens} step={step} pick={(to) => remake(to.name)} />
@@ -190,9 +194,9 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
 const around = (r: number, deg: number): P2 => [r * Math.cos(deg * Math.PI / HALF), r * Math.sin(deg * Math.PI / HALF)];
 
 function TurnBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step: DrawnRevolve; k: DrawnSketch }) {
-  const { want, made, keep, wait, drop } = useKeep(c, s, step), [{ size: text }, setTyped] = useTyped(c), setText = (size?: string) => setTyped(size === undefined ? {} : { size }), op = step.op ?? "new", rest = others(c, step), angle = angleOf(step);
-  const bad = text !== undefined && readAmount(text, true) === null, put = (now: DrawnRevolve) => { wait(); s.say(null); c.setPreview(now); };
-  const type = (t: string) => { setText(t); s.say(null); const angle = readAmount(t, true); if (angle) put({ ...step, angle }); else wait(); };
+  const { want, made, keep, wait, drop } = useKeep(c, s, step), [{ size: text }, setTyped] = useTyped(c), setText = (size?: string) => setTyped(size === undefined ? {} : { size }), op = step.op ?? "new", rest = others(c, step), angle = comes(angleOf(step), c.resolveDrawing) ?? WHOLE;
+  const read = (t: string) => orNamed(readAmount(t, true), t, c.resolveDrawing, true), bad = text !== undefined && read(text) === null, put = (now: DrawnRevolve) => { wait(); s.say(null); c.setPreview(now); };
+  const type = (t: string) => { setText(t); s.say(null); const angle = read(t); if (angle) put({ ...step, angle }); else wait(); };
   const pickOp = (to: typeof op) => { const { into: was, ...bare } = step, name = was ?? touching(c, k, rest); put(to === "new" ? { ...bare, op: to } : { ...bare, op: to, into: name! }); };
   const pickAxis = (axis: DrawnRevolve["axis"]) => put({ ...step, axis });
   const page = flat(k), places = [[0, 0] as P2, ...outlines(k).flatMap((o) => o.pts)], span = (i: number) => [Math.min(...places.map((p) => p[i]!)), Math.max(...places.map((p) => p[i]!))] as P2;
@@ -214,7 +218,7 @@ function TurnBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
       <Line class="dimline" d={path(Array.from({ length: STEPS + 1 }, (_, i) => px(angle * i / STEPS)))} /><Line class="guide" d={`${path([hub, px(0)])}${path([hub, end])}`} />
       <circle class="turngrip" cx={end[0]} cy={end[1]} r={GRIP} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Revolve">
-      <At p={box} tag="Angle" off={[end]}><Size label="Angle" value={decimal(angle)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(badAngle(text), true) : keep())} /></At>
+      <At p={box} tag="Angle" off={[end]}><Size label="Angle" value={degrees(step)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(badAngle(text), true) : keep())} /></At>
       <Card p={box}>
         <span class="switch" role="group" aria-label="Axis">{AXES.map(([v, l]) => <button aria-pressed={step.axis === v} onClick={() => pickAxis(v)}>{l}</button>)}</span>
         <Makes op={op} rest={rest} into={step.into} pick={pickOp} part={(into) => put({ ...step, into })} />
@@ -237,8 +241,8 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
   const fault = (f: string, t: string): string => {
     if (f === "count" || f === "spacing") return row ? inRow({ [f]: t }).bad : "";
     if (f === "offset") return mirror ? inMirror({ offset: t }).bad : "";
-    const n = f === "deep" ? readDeep(t) : readSize(t);
-    if (f === "deep" && typeof n === "number" && flatOut) return FROM_BELOW;
+    const n = f === "deep" ? readDeep(c, t) : readSize(t);
+    if (f === "deep" && n !== null && n !== "through" && flatOut) return FROM_BELOW;
     return n === null || (f === "d" && (n as number) <= 0) ? notSize(t, f === "deep" ? ", or through" : "") : "";
   };
   const wrong = (f: string) => text[f] !== undefined && !!fault(f, text[f]!), why = Object.keys(text).find(wrong);
@@ -255,7 +259,7 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     if (bad) return;
     if (f === "count" || f === "spacing") return put(inRow({ [f]: t }).step);
     if (f === "offset") return put(inMirror({ offset: t }).step);
-    const n = f === "deep" ? readDeep(t) : readSize(t);
+    const n = f === "deep" ? readDeep(c, t) : readSize(t);
     if (f === "deep") c.setPreview({ ...step, depth: n! }); else moveHole(c, h!, f === "x" ? [n as number, at[1]] : f === "y" ? [at[0], n as number] : at, f === "d" ? n as number : d);
   };
   const done = () => (why ? s.say(fault(why, text[why]!), true) : keep()), box = (f: string, label: string, value: number | string) => <Size label={label} value={value} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={done} />;
@@ -303,7 +307,7 @@ const HOW = "Point at a flat face to drill, or press Down to step through the fa
 /** Before the click: the size and the depth the hole will have, under the bar. */
 export function HoleSpot({ c, s }: { c: Ctx; s: Screen }) {
   const { size: d, deep, face } = s.doing as Extract<Doing, { kind: "spot" }>, put = (now: { size?: string; deep?: string }) => s.setDoing((was) => (was?.kind === "spot" ? { ...was, ...now } : was));
-  const size = d === undefined ? HOLE : readSize(d), depth = deep === undefined ? "through" : readDeep(deep), bad = !size || size < 0 || !depth;
+  const size = d === undefined ? HOLE : readSize(d), depth = deep === undefined ? "through" : readDeep(c, deep), bad = !size || size < 0 || !depth;
   useEffect(() => {
     if (!face) return;
     if (bad) s.say(notSize(!size || size < 0 ? d : deep), true);

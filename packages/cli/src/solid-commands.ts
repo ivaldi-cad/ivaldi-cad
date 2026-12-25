@@ -7,13 +7,13 @@ import { buildAround, checkKept, decimal, PrecisionRefusal, Refusal, sketchTools
 import { either, FARTHEST, SMALLEST } from "@gerarden-cad/core/drawn-common";
 import { placeShape, type Caught } from "@gerarden-cad/core/sketch-draw";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
-import { about, follow, kept, mustBeSeen, mustBuild, named, refused, SETTING, settings, size, stillBuilds, useInstead, without, type DrawnArgs } from "./drawn-commands.ts";
+import { about, follow, kept, mustBeSeen, mustBuild, named, refused, SETTING, settings, stillBuilds, useInstead, without, type DrawnArgs } from "./drawn-commands.ts";
 import { COMMANDS } from "./guide.ts";
 import { saveVersion, solvedDrawing, type Answer } from "./index.ts";
 
 type Fields = Record<string, unknown>;
 
-/** A plain number in its range, named by its box. Core works out a name only for how far an extrude is pushed (step 2.8h). */
+/** A plain number in its range, named by its box: a place, or a size of a sketch's shape. */
 function number(box: string, text: string, least: number, most: number, unit = "inches"): number {
   const must = `${box} must be ${least > 0 ? "at least 1/16" : least < 0 ? `from ${least}` : "more than 0"} ${least < 0 ? "to" : "and at most"} ${most} ${unit}, not "${text.trim()}".`; // CAD: 1/16 is core SMALLEST
   let n: number | string;
@@ -22,14 +22,12 @@ function number(box: string, text: string, least: number, most: number, unit = "
   if (n < least || n > most || (least === 0 && n === 0)) throw new Refusal(must);
   return n;
 }
-const length = (box: string, text: string) => number(box, text, 0, FARTHEST);
-/** How far an extrude is pushed: a number in its range, or a formula with named sizes, which core works out. */
-const pushed = (box: string, text: string) => {
-  try { if (typeof size(box, text) === "string") return text.trim(); } catch (e) {
-    throw e instanceof Refusal ? new Refusal(`${e.message} ${box} is more than 0 and at most ${FARTHEST} inches.`) : e;
-  }
-  return length(box, text);
+/** A size box of a solid step (step 2.8h): a number in its range, or a formula with named sizes, which core works out. */
+const sized = (box: string, text: string, most = FARTHEST, unit?: string) => {
+  try { if (typeof typedSize(text) === "string") return text.trim(); } catch { /* number() refuses it, with the range */ }
+  return number(box, text, 0, most, unit);
 };
+const length = (box: string, text: string) => sized(box, text);
 const place = (box: string, text: string) => number(box, text, -FARTHEST, FARTHEST);
 export const oneOf = <V>(box: string, text: string, all: Readonly<Record<string, V>>): V => {
   const key = Object.keys(all).find((k) => k.toLowerCase() === text.trim().toLowerCase());
@@ -51,8 +49,8 @@ const MADE = { op: (b: string, t: string) => oneOf(b, t, OPS), into: text, mater
 export interface Takes { reads: Record<string, (box: string, typed: string) => unknown>; need: Record<string, string> }
 const TAKES: Record<string, Takes> = {
   sketch: { reads: { plane: (b, t) => oneOf(b, t, PLANES), at: point }, need: { plane: "plane=top" } },
-  extrude: { reads: { sketch: text, distance: pushed, way: (b, t) => oneOf(b, t, WAYS), ...MADE }, need: { sketch: 'sketch="Outline"', distance: "distance=1" } }, // CAD: an example
-  revolve: { reads: { sketch: text, axis: (b, t) => oneOf(b, t, same("x", "y")), angle: (b, t) => number(b, t, 0, 360, "degrees"), ...MADE }, need: { sketch: 'sketch="Outline"', axis: "axis=y" } }, // CAD: once round, in degrees
+  extrude: { reads: { sketch: text, distance: length, way: (b, t) => oneOf(b, t, WAYS), ...MADE }, need: { sketch: 'sketch="Outline"', distance: "distance=1" } }, // CAD: an example
+  revolve: { reads: { sketch: text, axis: (b, t) => oneOf(b, t, same("x", "y")), angle: (b, t) => sized(b, t, 360, "degrees"), ...MADE }, need: { sketch: 'sketch="Outline"', axis: "axis=y" } }, // CAD: once round, in degrees
   hole: { reads: { sketch: text, into: text, depth: (b, t) => (/^through$/i.test(t.trim()) ? "through" : length(`${b} (or through)`, t)) }, need: { sketch: 'sketch="Bolt"', into: 'into="Block"' } },
   fillet: { reads: { into: text, edges, r: length }, need: { into: 'into="Block"', edges: "edges=Z", r: "r=1/4" } }, // CAD: an example
   chamfer: { reads: { into: text, edges, d: length }, need: { into: 'into="Block"', edges: "edges=Z", d: "d=1/8" } }, // CAD: an example
