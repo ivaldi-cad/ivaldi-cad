@@ -4,7 +4,7 @@
 import type { Design } from "@gerarden-cad/core/design";
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import { resolveSizes } from "@gerarden-cad/core/sizes";
-import { fraction, fractionWithDecimal, parseInches } from "@gerarden-cad/core/units";
+import { editableInches, fractionWithDecimal, PrecisionRefusal, typedInches, typedSize } from "@gerarden-cad/core/units";
 
 export type ResolveDrawing = <T extends DrawnStep>(steps: T[]) => T[];
 
@@ -19,24 +19,14 @@ export function sizedStep<T extends DrawnStep>(step: T, resolve: ResolveDrawing)
   try { return resolve([step])[0]; } catch { return undefined; }
 }
 
-export const drawnInches = (value: number | string): string => typeof value === "string" ? value : fraction(value);
+export const drawnInches = (value: number | string): string => typeof value === "string" ? value : fractionWithDecimal(value);
 
-/** Inches from what was typed: 4, 4.5, 4-1/2, 3/8; also a sum or difference such as 4-1/2 + 1/16. */
-export function inches(text: string): number {
-  const t = text.trim();
-  if (t === "") throw new Error("empty");
-  // A sum or difference of sizes, each read as a size ("12 - 1/2" is twelve less a half; "12-1/2" is twelve and a half).
-  const parts = t.split(/\s+([+-])\s+/);
-  let total = 0, sign = 1;
-  for (let i = 0; i < parts.length; i++) {
-    if (i % 2 === 1) { sign = parts[i] === "-" ? -1 : 1; continue; }
-    const p = parts[i]!.replace(/"$/, "");
-    const n = /^-?\d*\.\d+$|^-?\d+\.?$/.test(p) ? Number(p) : parseInches(p);
-    if (!Number.isFinite(n)) throw new Error("not a size");
-    total += sign * n;
-  }
-  return total;
-}
+export const inches = typedInches;
+
+/** Use the same refusal colours in editors outside the plate panel. */
+export const invalidSize = (bad: boolean) => bad
+  ? { "aria-invalid": "true" as const, style: { borderColor: "var(--bad)", background: "var(--badbg)" } }
+  : {};
 
 export type Texts = Record<string, string>;
 /** Text typed in a box and not read yet, by the box's key; and each box's refusal, by the same key (QA CODE-02). */
@@ -70,24 +60,26 @@ export const drop = <T extends Boxes>(b: T, keys: (k: string) => boolean): T => 
  * its refusal away until the box is read again (on Enter, or when it is left), so the button it held is free for the
  * click that reads it (QA review R10: the first click on a held button was lost).
  */
-export function sizeBox<T extends Boxes>(b: T, update: Update<T>, key: string, now: number | string, set: (x: number) => void, label: string) {
+export function sizeBox<T extends Boxes>(b: T, update: Update<T>, key: string, now: number | string, set: (x: number) => void, label: string, formula?: (text: string) => void) {
   const bad = b.bad[key];
-  const shown = typeof now === "string" ? now : fractionWithDecimal(now);
+  const shown = typeof now === "string" ? now : editableInches(now);
   return (
-    <input aria-label={label} class={bad ? "num bad" : "num"} aria-invalid={bad ? "true" : undefined} value={b.typed[key] ?? shown}
+    <input aria-label={label} class={bad ? "num bad" : "num"} {...invalidSize(!!bad)} value={b.typed[key] ?? shown}
       onInput={(e) => { const t = (e.target as HTMLInputElement).value; update((x) => ({ ...x, typed: { ...x.typed, [key]: t }, bad: without(x.bad, (k) => k === key) })); }}
       onChange={(e) => {
         const t = (e.target as HTMLInputElement).value;
-        if (typeof now === "string" && t === now) {
+        if (t === shown && (typeof now === "string" || b.typed[key] === undefined)) {
           update((x) => drop(x, (k) => k === key));
           return;
         }
-        let v: number;
-        try { v = inches(t); } catch {
-          update((x) => ({ ...x, typed: { ...x.typed, [key]: t }, bad: { ...x.bad, [key]: `${label}: "${t}" is not inches. Write 4, 4.5, 4-1/2 or 3/8; a sum such as 4-1/2 + 1/16 works too.` } }));
+        try {
+          const v = formula ? typedSize(t, key + "=") : inches(t, key === "w" || key === "h" ? key + "=" : "");
+          if (typeof v === "string") formula!(v);
+          else set(v);
+        } catch (error) {
+          update((x) => ({ ...x, typed: { ...x.typed, [key]: t }, bad: { ...x.bad, [key]: error instanceof PrecisionRefusal ? error.message : `${label}: "${t}" is not inches. Write 4, 4.5, 4-1/2 or 3/8; a sum such as 4-1/2 + 1/16 works too.` } }));
           return;
         }
-        set(v);
         update((x) => drop(x, (k) => k === key));
       }}
       onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).dispatchEvent(new Event("change", { bubbles: true })); }} />

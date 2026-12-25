@@ -58,7 +58,7 @@ export function tally(outputs, files) {
   };
 }
 
-/** Seconds one test file takes on a CI runner (tools/test-weights.json, mean of CI runs 49416847196 and 49425996553, 14 Dec 2026; heavy Blender files vary 2x between runs); a file not listed counts as UNKNOWN_WEIGHT. */
+/** Seconds one test file takes on a CI runner (tools/test-weights.json, the heavy ones the mean of CI runs 51608417274, 51619462754 and 51627166946, 24 Dec 2026; heavy Blender files vary 2x between runs); a file not listed counts as UNKNOWN_WEIGHT. */
 export const UNKNOWN_WEIGHT = 3;
 
 /**
@@ -67,7 +67,7 @@ export const UNKNOWN_WEIGHT = 3;
  * The last job also runs the type check, so it starts with `reserve` seconds already taken.
  * shortcut: weights are measured once and go stale; refresh them from a CI run's log when a job runs long.
  */
-export function shardFiles(files, index, count, weights, reserve = 60) {
+export function shardFiles(files, index, count, weights, reserve = 5) {
   const w = (f) => weights[f] ?? UNKNOWN_WEIGHT;
   const load = Array.from({ length: count }, (_, i) => (i === count - 1 ? reserve : 0));
   const bins = load.map(() => []);

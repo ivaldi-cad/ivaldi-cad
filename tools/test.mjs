@@ -188,5 +188,6 @@ try {
   const pending = pendingGoldens();
   console.log(`GOLDENS ${goldenCount()}${pending.length ? `; not yet: ${pending.map((x) => `${x.id} (${x.state})`).join(", ")}` : ""}`);
 } catch { console.log("GOLDENS: goldens/MANIFEST.json could not be read"); }
-const ok = status === 0 && failed === 0 && skipped === 0 && passed > 0;
-process.exitCode = ok ? 0 : 1; // Let queued writes, including RESULT, drain before exit.
+// 2: only the skips are wrong. GitHub's job lets that pass when each is for the design agent folder (.github/workflows/test.yml).
+const ran = status === 0 && failed === 0 && passed > 0;
+process.exitCode = !ran ? 1 : skipped === 0 ? 0 : 2; // Let queued writes, including RESULT, drain before exit.
