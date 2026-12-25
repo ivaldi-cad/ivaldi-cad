@@ -1,9 +1,9 @@
 name: Windows desktop
-# A draft and a pull request that changes documents only start no Windows machine (tools/changed.mjs, step GP3); a run on
-# main, in the merge queue or by hand always does everything.
+# A draft and a pull request that changes nothing these jobs can feel start no Windows machine (tools/changed.mjs, steps GP3
+# and GP3c); a run on main, in the merge queue, by hand or with the label `full` always does everything.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   push:
     branches: [main]
   merge_group:
@@ -20,18 +20,20 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.pick.outputs.run }}
+      windows: ${{ steps.pick.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
       - id: pick
-        name: Everything, or nothing for documents and drafts
+        name: Everything, or nothing for a draft or a change Windows cannot feel
         env:
           DRAFT: ${{ github.event.pull_request.draft }}
+          FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full') }}
         run: node tools/changed.mjs
   package:
     needs: pick
-    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -75,7 +77,7 @@ jobs:
   # have, and every later run finds it there; what a merge run saves only that run can see.
   update-build:
     needs: pick
-    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' }}
     runs-on: windows-latest
     timeout-minutes: 15
     env:
