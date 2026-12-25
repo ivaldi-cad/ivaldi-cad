@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { backupAll, backupJob, history, journalFile, readJournal, record, recordDesign, recording, verify, versions } from "../src/journal.ts";
+import { backupAll, backupJob, history, journalFile, oneAtATime, readJournal, record, recordDesign, recording, verify, versions } from "../src/journal.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-shared-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -235,7 +235,7 @@ test("E22: a program stopped halfway through its first or last line: the line is
   fs.writeFileSync(own, '{"at":"2026-12');
   assert.equal(readJournal(JOB, a.dir).bad.length, 1);
   add(a, "three");
-  assert.equal(on(a, () => journalFile(JOB, a.dir)), own);
+  assert.equal(fs.readFileSync(own, "utf8"), '{"at":"2026-12', "what was cut stays as it is");
   assert.deepEqual(whys(a.dir), ["start", "three"]);
   assert.equal(readJournal(JOB, a.dir).bad.length, 1);
 });
@@ -280,4 +280,202 @@ test("E18: a record folder that is read only or gone: the save says so, and what
   fs.writeFileSync(a.dir, "x"); // the drive is away: nothing can be made there
   assert.throws(() => add(a, "two"), /EEXIST|ENOTDIR|ENOENT/);
   assert.deepEqual(whys(a.dir), []);
+});
+
+// ---- the same computer after a restore, or after a sync that put an older file back
+
+/** A folder's records taken away and put back from a backup, as step 2.47 says. */
+function restore(pc: Computer, backup: string) {
+  fs.rmSync(records(pc.dir), { recursive: true });
+  fs.cpSync(backup, records(pc.dir), { recursive: true });
+}
+const own = (pc: Computer) => on(pc, () => journalFile(JOB, pc.dir));
+/** What was put back, on a computer with A1 and A2 (the backup may have A1 only), beside one with B1 that has seen both. */
+const PUT_BACK: Record<string, (a: Computer, b: Computer, backups: { a: string; b: string; behind: string }) => void> = {
+  "the whole folder from its own backup": (a, _b, k) => restore(a, k.a),
+  "the whole folder from a backup that is one entry behind": (a, _b, k) => restore(a, k.behind),
+  "the whole folder from the other computer's backup": (a, _b, k) => restore(a, k.b),
+  "nothing yet": (a) => fs.rmSync(records(a.dir), { recursive: true }),
+  "one file, by an older one": (a, _b, k) => fs.copyFileSync(path.join(k.behind, path.basename(own(a))), own(a)),
+  "one file by the sync, which kept the newer one beside it": (a, _b, k) => {
+    const file = own(a);
+    fs.copyFileSync(file, file.replace(".jsonl", " (1).jsonl"));
+    fs.copyFileSync(path.join(k.behind, path.basename(file)), file);
+  },
+};
+for (const [what, putBack] of Object.entries(PUT_BACK)) for (const last of ["A", "B"]) for (const shared of [false, true]) {
+  test(`E18, E22: put back on the same computer: ${what}; the sync keeps ${last}'s files last; ${shared ? "one backup folder" : "a backup folder each"}`, () => {
+    const a = computer(), b = computer(), k = { a: temp(), b: temp(), behind: temp() };
+    if (shared) k.b = k.a;
+    add(a, "A1", "v1", k.a);
+    fs.cpSync(k.a, k.behind, { recursive: true });
+    add(a, "A2", "v1", k.a);
+    add(b, "B1", "v1", k.b);
+    sync(a.dir, b.dir);
+    assert.deepEqual(on(b, () => backupAll(b.dir, k.b)).failed, []);
+    putBack(a, b, k);
+    const wrote = on(a, () => recording(() => { add(a, "A3", "v1", k.a); add(a, "A4", "v1", k.a); }));
+    assert.ok(wrote.backup.ok, wrote.backup.message);
+    add(b, "B2", "v1", k.b);
+    const meet = () => last === "A" ? sync(b.dir, a.dir) : sync(a.dir, b.dir);
+    meet();
+    add(a, "A5", "v1", k.a);
+    meet();
+    for (const pc of [a, b]) {
+      assert.deepEqual(whys(pc.dir).sort(), ["A1", "A2", "A3", "A4", "A5", "B1", "B2"]);
+      sound(pc.dir);
+      for (let i = 0; i < 2; i++) assert.deepEqual(on(pc, () => backupAll(pc.dir, pc === a ? k.a : k.b)).failed, []);
+    }
+    assert.deepEqual(history(JOB, a.dir), history(JOB, b.dir));
+    for (const backup of [k.a, k.b]) {
+      const fresh = computer();
+      fs.cpSync(backup, records(fresh.dir), { recursive: true });
+      assert.deepEqual(whys(fresh.dir).sort(), ["A1", "A2", "A3", "A4", "A5", "B1", "B2"]);
+    }
+  });
+}
+
+test("E22: a save that failed, or stopped between its note and its entry, loses nothing and starts at most one more file", (t) => {
+  const a = computer();
+  add(a, "one");
+  const first = own(a), real = fs.appendFileSync;
+  const full = t.mock.method(fs, "appendFileSync", () => { throw new Error("ENOSPC: put in by the test"); });
+  assert.throws(() => add(a, "never"), /ENOSPC/);
+  full.mock.restore();
+  assert.equal(own(a), first, "a save that says it failed changes nothing");
+  // Stopped dead: the note is there, the entry is not.
+  const notes = path.join(a.home, ".ivaldi", "last"), [note] = fs.readdirSync(notes);
+  fs.writeFileSync(path.join(notes, note!), `1 ${"0".repeat(64)}`);
+  add(a, "two"); add(a, "three");
+  assert.equal(fs.appendFileSync, real);
+  assert.deepEqual(names(records(a.dir)).length, 2);
+  assert.deepEqual(whys(a.dir), ["one", "two", "three"]);
+  // Notes that cannot be kept any more: a writer of its own, and nothing is added to a file it cannot be sure of.
+  const before = names(records(a.dir)).map((n) => fs.readFileSync(path.join(records(a.dir), n), "utf8"));
+  fs.rmSync(notes, { recursive: true });
+  fs.writeFileSync(notes, "x");
+  add(a, "four"); add(a, "five");
+  assert.deepEqual(whys(a.dir), ["one", "two", "three", "four", "five"]);
+  assert.equal(names(records(a.dir)).length, 3);
+  for (const text of before) assert.ok(names(records(a.dir)).some((n) => fs.readFileSync(path.join(records(a.dir), n), "utf8") === text));
+  sound(a.dir);
+});
+
+test("E22: the lock of an older Ivaldi is held too while adding to the file it would choose, and only then", (t) => {
+  const a = computer(), held: boolean[] = [], append = fs.appendFileSync;
+  add(a, "one");
+  t.mock.method(fs, "appendFileSync", (...args: Parameters<typeof append>) => {
+    if (String(args[0]).includes("~")) held.push(fs.existsSync(`${String(args[0])}.lock`));
+    return append(...args);
+  });
+  add(a, "two");
+  older(a.dir, "by the older one"); // from here on that is the file it chooses
+  add(a, "three");
+  assert.deepEqual(held, [true, false]);
+  assert.deepEqual(fs.readdirSync(records(a.dir)).filter((n) => n.includes(".lock")), []);
+  assert.deepEqual(whys(a.dir).length, 4);
+  sound(a.dir);
+});
+
+for (const [whose, host] of [["another computer", "some-other-computer"], ["this computer, its number in use again", os.hostname()]] as const) {
+  test(`E22: a lock left by ${whose}, with a time an hour ahead, is taken over once it stood still for 10 seconds`, (t) => {
+    const a = computer(), now = performance.now.bind(performance), t0 = now();
+    add(a, "one");
+    const lock = path.join(records(a.dir), sha(JOB.toLowerCase()) + ".lock"), ahead = Date.now() / 1000 + 3600;
+    fs.writeFileSync(lock, `${host}\n${process.pid}\nmark`);
+    fs.utimesSync(lock, ahead, ahead);
+    let first: number | undefined, taken = 0;
+    t.mock.method(performance, "now", () => t0 + (now() - t0) * 50); // 50 times as fast as the clock on the wall
+    const open = fs.openSync;
+    t.mock.method(fs, "openSync", (...args: Parameters<typeof open>) => { if (String(args[0]) === lock) { first ??= performance.now(); taken = performance.now(); } return open(...args); });
+    add(a, "two");
+    assert.ok(taken - first! >= 10000 && taken - first! < 15000, `${taken - first!} ms`);
+    assert.deepEqual(whys(a.dir), ["one", "two"]);
+  });
+}
+
+test("E22: a cut first line is named in every copy of a job's file, and in one spelled with other capitals", () => {
+  const a = computer();
+  add(a, "one");
+  const stem = own(a).slice(0, -".jsonl".length), CUT = '{"at":"2026-12';
+  const cut = [`${stem} (1).jsonl`, `${stem}-PC2.jsonl`, `${stem} (PC2's conflicted copy 2026-12-25).jsonl`, path.join(records(a.dir), `${JOB} (1).jsonl`), path.join(records(a.dir), `${JOB}-PC2.jsonl`),
+    path.join(records(a.dir), `qa room~${"0".repeat(16)}.jsonl`), path.join(records(a.dir), `${JOB}~${"1".repeat(16)}.2.jsonl`)];
+  for (const f of cut) fs.writeFileSync(f, CUT);
+  fs.writeFileSync(path.join(records(a.dir), "QA Roomy.jsonl"), CUT); // another job's
+  const said = readJournal(JOB, a.dir).bad.map((b) => b.message);
+  assert.equal(said.length, cut.length);
+  for (const f of cut) assert.ok(said.some((m) => m.includes(f)), f);
+  assert.deepEqual(whys(a.dir), ["one"]);
+  // Cut in the first save of the job, with other capitals: named, and gone on with in the same file.
+  const b = computer(), first = path.basename(own(b)).replace(JOB, "qa room");
+  fs.mkdirSync(records(b.dir), { recursive: true });
+  fs.writeFileSync(path.join(records(b.dir), first), CUT);
+  assert.equal(on(b, () => readJournal(JOB, b.dir)).bad.length, 1);
+  add(b, "one");
+  assert.deepEqual(names(records(b.dir)), [first]);
+  assert.equal(readJournal(JOB, b.dir).bad.length, 1);
+  assert.deepEqual(whys(b.dir), ["one"]);
+});
+
+test("E18: a conflict copy that is only half here is no alarm in a shared backup folder, and a real loss still is", () => {
+  const backup = temp(), a = computer(), b = computer();
+  add(a, "one"); add(a, "two");
+  const whole = fs.readFileSync(own(a), "utf8"), old = path.basename(older(a.dir, "old", "older"));
+  for (const n of [path.basename(own(a)).replace(".jsonl", " (1).jsonl"), path.basename(own(a)).replace(".jsonl", "-PC2.jsonl")]) fs.writeFileSync(path.join(records(a.dir), n), whole);
+  fs.copyFileSync(path.join(records(a.dir), old), path.join(records(a.dir), `${JOB} (1).jsonl`));
+  assert.deepEqual(on(a, () => backupAll(a.dir, backup)).failed, []);
+  fs.cpSync(records(a.dir), records(b.dir), { recursive: true });
+  for (const n of names(records(b.dir)).filter((n) => / \(|-PC2/.test(n))) fs.writeFileSync(path.join(records(b.dir), n), fs.readFileSync(path.join(records(b.dir), n), "utf8").slice(0, 60));
+  assert.deepEqual(on(b, () => backupAll(b.dir, backup)).failed, []);
+  assert.equal(fs.readFileSync(path.join(backup, path.basename(own(a)).replace(".jsonl", " (1).jsonl")), "utf8"), whole);
+  // The one record of a computer that lost its last line, with nothing that explains it.
+  const c = computer(), kept = temp();
+  older(c.dir, "old", "older");
+  assert.deepEqual(on(c, () => backupAll(c.dir, kept)).failed, []);
+  const file = path.join(records(c.dir), old);
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").split("\n")[0] + "\n");
+  assert.match(on(c, () => backupAll(c.dir, kept)).failed.join(), /is longer than this PC's copy/);
+});
+
+test("E22: one folder reached by a link is one writer, before and after it is made, and inside a lock taken by the other path", () => {
+  const a = computer(), real = path.join(a.dir, "real"), link = path.join(a.dir, "link");
+  fs.mkdirSync(real);
+  fs.symlinkSync(real, link, "junction"); // on Windows a junction needs no rights
+  const by = (way: string) => ({ home: a.home, dir: path.join(way, "data") }), before = path.basename(own(by(link)));
+  assert.equal(path.basename(own(by(real))), before);
+  add(by(link), "one");
+  assert.equal(path.basename(own(by(link))), before);
+  const t0 = performance.now();
+  on(a, () => oneAtATime(JOB, () => add(by(real), "two"), by(link).dir));
+  assert.ok(performance.now() - t0 < 5000, "it did not wait for itself");
+  assert.deepEqual(names(records(by(real).dir)), [before]);
+  assert.deepEqual(whys(by(real).dir), ["one", "two"]);
+});
+
+test("E22: first starts at the same moment agree on one number, and leave nothing behind", { timeout: 60000 }, async () => {
+  const src = new URL("../src/journal.ts", import.meta.url).href, dir = temp();
+  // Each program waits for the same moment, once it is loaded.
+  const code = `import { journalFile } from ${JSON.stringify(src)}; process.stdout.write("ready\\n"); process.stdin.once("data", (d) => { while (Date.now() < Number(d)); process.stdout.write(journalFile(${JSON.stringify(JOB)}, ${JSON.stringify(dir)})); process.exit(); });`;
+  for (let round = 0; round < 3; round++) {
+    const home = temp(), all = [0, 1, 2, 3].map(() => {
+      const p = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, HOME: home, USERPROFILE: home } });
+      let out = "", ready = () => {};
+      const loaded = new Promise<void>((ok) => { ready = ok; });
+      p.stdout.on("data", (d) => { out += d; ready(); });
+      return { p, loaded, done: new Promise<string>((ok) => p.on("close", () => ok(out))) };
+    });
+    await Promise.all(all.map((x) => x.loaded));
+    const at = Date.now() + 100;
+    for (const x of all) x.p.stdin.write(String(at));
+    const said = await Promise.all(all.map((x) => x.done));
+    assert.equal(new Set(said).size, 1, said.join("\n"));
+    assert.deepEqual(fs.readdirSync(path.join(home, ".ivaldi")), ["writer"]);
+  }
+  // One that was damaged is made new.
+  const a = computer();
+  fs.mkdirSync(path.join(a.home, ".ivaldi"));
+  fs.writeFileSync(path.join(a.home, ".ivaldi", "writer"), "damaged");
+  add(a, "one"); add(a, "two");
+  assert.match(fs.readFileSync(path.join(a.home, ".ivaldi", "writer"), "utf8"), /^[0-9a-f-]{36}\n$/);
+  assert.equal(names(records(a.dir)).length, 1);
 });

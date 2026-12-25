@@ -5,7 +5,7 @@
 - **Added:** 2026-12-25
 - **Finished:** 2026-12-25
 - **When done:** Sharing job records preserves both computers' entries even when the sync program keeps only the last file for each name.
-- **Proof:** Temporary folders and separate home folders stand for the computers. Two with the same start add one entry each while apart. Whichever file the sync keeps last, both histories show the start once and both entries in one order, and each file verifies. The same after a restore of either backup, with one backup folder for both, with a data folder copied whole, with a new computer after a loss, and with a sync program's conflict copies. 12 of the 15 tests failed on the program before. The other three hold what already worked.
+- **Proof:** Temporary folders and separate home folders stand for the computers. Two with the same start add one entry each while apart. Whichever file the sync keeps last, both histories show the start once and both entries in one order, and each file verifies. The same with a data folder copied whole, a new computer after a loss and a sync program's conflict copies. The same again after six ways to put older records back on the same computer, with both orders of sync, and with one backup folder or two. Each cure has a test that failed on the program before it.
 - **Size:** medium
 - **Waits for:** L2, 2.47
 - **Lane:** Engine
@@ -17,7 +17,8 @@
   - [x] Give each writer its own append-only file for each shared job. Keep the writer identity outside the synced folder. Keep earlier files where they are and continue reading every chain.
   - [x] Preserve both sets of files through backup and restore. Test a cloned data folder and a new computer taking over after a loss.
   - [x] The file is `<job>~<mark>.jsonl` in the data folder's `journal` folder. The mark comes from a number in `.ivaldi/writer` in the person's own folder, the computer's name and the place of the data folder. `<job>.jsonl`, from before, is read and never added to.
+  - [x] Before each entry this computer notes in `.ivaldi/last` which file it goes in and what its line is. If its file is gone, or no longer holds that line, it was put back from an older one. It then goes on in a new file, `<job>~<mark>.2.jsonl` and so on. Nothing noted counts as nothing wrong.
   - [x] An entry made with a clock that is behind keeps the time of that clock and also says what it comes after. So the newest version stays the newest.
   - [x] The backup of another computer's file has this computer's mark in brackets: `<job>~<theirs> (<ours>).jsonl`. Restore as step 2.47 says: copy every file into `journal`, and leave what is there in place.
-  - [x] Update every computer that shares the folder before sharing the records. An older Ivaldi reads the new files, but still adds to a file that others may add to.
-  - [x] Reading a job with 500 entries, middle of 390 on the server: 12.4 ms before, 12.5 now in one old file; 13.1 before, 13.1 now in two files. One job of 500: 0.35 ms before, 0.35 now.
+  - [x] Update every computer that shares the folder before sharing the records. An older Ivaldi reads the new files, but adds to a file that others may add to, and shows an entry made with a clock that is behind in the wrong order. It cannot be changed any more. On one computer the two wait for each other when they add to the same file.
+  - [x] Reading a job with 500 entries, middle of 390 on the server: 14.0 ms before, 13.9 now in one old file; 13.4 before, 14.0 now in two files. One job of 500: 0.40 ms before, 0.40 now.

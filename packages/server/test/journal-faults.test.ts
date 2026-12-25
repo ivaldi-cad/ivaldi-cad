@@ -78,17 +78,19 @@ function oldRecord(dir: string, stem: string, ...entries: ReturnType<typeof desi
 
 test("E22: a case variant written while waiting for the first lock is the same job", (t) => {
   const dir = temp(), open = fs.openSync;
+  const who = /~[0-9a-f]{16}(?=[.]jsonl$)/.exec(journalFile("Room", dir))![0];
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let waiting = true;
   t.mock.method(fs, "openSync", (...args: Parameters<typeof open>) => {
     if (waiting && String(args[0]).endsWith(".lock")) {
       waiting = false;
-      oldRecord(dir, "Room", design("Room", "v1"));
+      oldRecord(dir, "Room" + who, design("Room", "v1")); // the same writer, by another program
     }
     return open(...args);
   });
   record(design("room", "v2"), dir, false);
   assert.equal(journalFile("room", dir), journalFile("Room", dir));
+  assert.deepEqual(lines(dir, "Room").map((l) => JSON.parse(l).job), ["Room", "room"]);
   assert.deepEqual(history("Room", dir).map((e) => e.job), ["Room", "room"]);
 });
 
@@ -169,6 +171,7 @@ test("E18, E37: back up both jobs, restore to an empty folder and go on beside e
   assert.equal(path.basename(journalFile(b, dir)), `${b} ${mark(b, 32)}${who}.jsonl`);
   assert.ok(backupJob(b, dir, backup).ok);
   fs.unlinkSync(occupied); // The shorter spelling is now free. The job must still find its longer mark.
+  assert.equal(path.basename(journalFile(b, dir)), `${b} ${mark(b, 32)}${who}.jsonl`);
   assert.deepEqual(backupAll(dir, backup), { copied: 2, files: 0, failed: [] });
   fs.cpSync(backup, path.join(restored, "journal"), { recursive: true });
   for (const [job, version] of [[a, "v1"], [b, "v2"]] as const) {
@@ -180,6 +183,9 @@ test("E18, E37: back up both jobs, restore to an empty folder and go on beside e
     assert.deepEqual(fs.readFileSync(path.join(backup, path.basename(file))), fs.readFileSync(file));
   }
   assert.equal(fs.readdirSync(path.join(restored, "journal")).length, 4);
+  record(design(b, "v3"), dir, false);
+  assert.equal(path.basename(journalFile(b, dir)), `${b} ${mark(b, 32)}${who}.jsonl`);
+  assert.deepEqual(lines(dir, b).map((l) => JSON.parse(l).version), ["v2", "v3"]);
 });
 
 test("M2: a half-written last line does not lock the record: the next entry is still taken, and history reads every good entry and names the bad line", () => {
@@ -253,6 +259,14 @@ test("M3: entries written before the chain existed still read, and the chain sta
   record(entry("new"), dir, false);
   assert.deepEqual(history(base.job, dir).map((x) => x.why), ["old 1", "old 2", "new"]);
   assert.equal(JSON.parse(lines(dir)[0]!).prev, sha(""));
+  // The older Ivaldi went on in that same file: its chain starts at its first entry that has one, after the last that has none.
+  const chained = JSON.stringify({ at: "2026-12-10T00:00:00.000Z", kind: "correction", job: base.job, item: base.item, version: "v1", by: "Dave", why: "chained", data: {}, prev: sha(old[1]!) });
+  fs.appendFileSync(file, chained + "\n");
+  assert.deepEqual(history(base.job, dir).map((x) => x.why), ["old 1", "old 2", "chained", "new"]);
+  assert.equal(verify(base.job, dir).ok, true);
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("old 2", "OLD 2"));
+  assert.equal(verify(base.job, dir).line, 2, "the last one before the chain is held by it");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("OLD 2", "old 2"));
   assert.equal(verify(base.job, dir).ok, true);
 });
 

@@ -7,7 +7,8 @@
 // the repo (git ignores it: customer designs never go in the repo). Each
 // writer (this computer, for this data folder) adds to a file of its own,
 // <job>~<writer>.jsonl, so a sync program that keeps one file of each name
-// loses nothing (step L2a). <job>.jsonl, from before that, is only read. A
+// loses nothing (step L2a). After a restore it goes on in a new one,
+// <job>~<writer>.2.jsonl and so on. <job>.jsonl, from before that, is only read. A
 // job's history is all its files. One JSON object per line, append only: a line is
 // never rewritten or deleted. Each entry carries the sha256 of the line
 // before it (prev), so a line changed or taken out after the fact is found
@@ -110,7 +111,7 @@ const NO_BACKUP = "No backup folder for this data folder (IVALDI_BACKUP is off, 
  */
 function backupFile(file: string, backup: string): Backup {
   const own = path.basename(file), me = writer(path.dirname(path.dirname(file)));
-  const name = WRITTEN.test(own) && !own.endsWith(`~${me}.jsonl`) ? own.replace(/\.jsonl$/, ` (${me}).jsonl`) : own;
+  const name = WRITTEN.test(own) && !turnOf(own, me) ? own.replace(/\.jsonl$/, ` (${me}).jsonl`) : own;
   const copy = path.join(backup, name);
   let tmp: string | undefined;
   try {
@@ -118,8 +119,9 @@ function backupFile(file: string, backup: string): Backup {
     const local = fs.readFileSync(file);
     if (fs.existsSync(copy)) {
       const there = fs.readFileSync(copy);
-      // The sync may be behind the backup with another writer's file. That is no loss here.
-      if (COPIED.test(name) && there.subarray(0, local.length).equals(local)) return { ok: true, message: `The backup at ${copy} already holds it.` };
+      if (there.length > local.length && there.subarray(0, local.length).equals(local) && othersHold(file, local, me)) {
+        return { ok: true, message: `The backup at ${copy} already holds all of this PC's copy, and more. It stays as it is.` };
+      }
       if (there.length > local.length) {
         return { ok: false, message: `The backup of ${name} is longer than this PC's copy, so it was not overwritten. It may hold entries this PC lost: tell Dave.` };
       }
@@ -168,10 +170,44 @@ export function journalFile(job: string, dir = dataDir()): string {
   return journalFiles(job, dir).own;
 }
 
-/** A file one writer adds to, and the backup of another writer's file. */
-const WRITTEN = /~[0-9a-f]{16}\.jsonl$/, COPIED = /~[0-9a-f]{16} \([0-9a-f]{16}\)\.jsonl$/; // CAD: the length of a writer's mark
+/**
+ * Whether a backup that is longer than this PC's copy is no sign of a loss that has to be said each time: the copy is the
+ * sync's or another writer's, still on its way, or this writer has seen that its file is an older one and went on in a new one.
+ */
+function othersHold(file: string, local: Buffer, me: string): boolean {
+  const own = path.basename(file), folder = path.dirname(file);
+  if (/ \(.*\)\.jsonl$/.test(own) || (/~[0-9a-f]{16}/.test(own) && !turnOf(own, me))) return true; // CAD: the letters in a mark
+  const start = own.replace(/(~[0-9a-f]{16}(\.\d+)?)?\.jsonl$/, ""), first = local.toString("utf8").split("\n")[0]!; // CAD: as above
+  return fs.readdirSync(folder).some((n) => n !== own && n.endsWith(".jsonl") &&
+    ((n.startsWith(start + "~") && turnOf(n, me) > turnOf(own, me)) || fs.readFileSync(path.join(folder, n), "utf8").startsWith(first)));
+}
 
-let known: { file: string; id: string } | undefined;
+/** The real place of a folder that may not be there: the nearest one above it that is, then the rest. */
+export function realOf(p: string): string {
+  let at = path.resolve(p);
+  const rest: string[] = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(at), ...rest); } catch { /* look one up */ }
+    const up = path.dirname(at);
+    if (up === at) return path.resolve(p);
+    rest.unshift(path.basename(at));
+    at = up;
+  }
+}
+/** The same words for a folder however it is reached. */
+const placeKey = (dir: string) => { const r = realOf(dir); return process.platform === "win32" ? r.toLowerCase() : r; };
+
+/** A file one writer adds to. */
+const WRITTEN = /~[0-9a-f]{16}(\.\d+)?\.jsonl$/; // CAD: the length of a writer's mark
+/** Which of this writer's files for a job it is, from 1, or 0 for a file that is not this writer's. */
+function turnOf(name: string, me: string): number {
+  const m = /~([0-9a-f]{16})(?:\.(\d+))?\.jsonl$/.exec(name); // CAD: as above
+  return m?.[1] === me ? Number(m[2] ?? 1) : 0;
+}
+
+/** Who writes. notes: only where the person's own folder takes no file, and then for as long as this program runs. */
+let known: { file: string; id: string; notes?: Map<string, string> } | undefined;
+const passing = (file: string) => ({ file, id: crypto.randomUUID(), notes: new Map<string, string>() });
 /**
  * The mark of who writes in this data folder. It comes from a number kept in the person's own folder, never in the data
  * folder, with the computer's name and the folder's place, so a copy of either folder is another writer.
@@ -179,22 +215,41 @@ let known: { file: string; id: string } | undefined;
  */
 function writer(dir: string): string {
   const file = path.join(os.homedir(), ".ivaldi", "writer");
-  if (known?.file !== file) known = { file, id: writerId(file) };
-  let real = path.resolve(dir);
-  try { real = fs.realpathSync.native(real); } catch { /* not made yet */ }
-  return sha256(JSON.stringify([known.id, os.hostname(), real])).slice(0, 16); // CAD: as long as the mark of a job name
+  if (known?.file !== file) { const id = writerId(file); known = id ? { file, id } : passing(file); }
+  return sha256(JSON.stringify([known.id, os.hostname(), placeKey(dir)])).slice(0, 16); // CAD: as long as the mark of a job name
 }
 
-function writerId(file: string): string {
+/** The number, made once: of two first starts at the same moment one makes it and the other reads it. */
+function writerId(file: string): string | undefined {
   const read = () => { try { return /^[0-9a-f-]{36}$/.exec(fs.readFileSync(file, "utf8").trim())?.[0]; } catch { return undefined; } }; // CAD: the letters in a UUID
-  const there = read(), id = crypto.randomUUID();
-  if (there) return there;
+  const make = () => fs.writeFileSync(file, crypto.randomUUID() + "\n", { flag: "wx" });
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(`${file}.${id}`, id + "\n", { flag: "wx" });
-    fs.renameSync(`${file}.${id}`, file);
+    for (let n = 0; n < 50; n++) { // CAD: 50 tries, about a quarter of a second, for another one to finish writing it
+      const there = read();
+      if (there) return there;
+      try { make(); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; nap(); }
+    }
+    fs.rmSync(file); // damaged: a new number is a new writer, which loses nothing
+    make();
   } catch { /* It cannot be kept: this program is then a writer of its own, which loses nothing. */ }
-  return read() ?? id;
+  return read();
+}
+
+// The last line this writer wrote for a job, and in which of its files, kept beside its number. A file that no longer holds
+// that line is an older one, put back by a restore or a sync. To add to it would make two different files of one name.
+const noteFile = (me: string, job: string) => path.join(path.dirname(known!.file), "last", sha256(JSON.stringify([me, job.toLowerCase()])));
+function noteOf(me: string, job: string): string | undefined {
+  const file = noteFile(me, job);
+  if (known!.notes) return known!.notes.get(file);
+  try { return fs.readFileSync(file, "utf8"); } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? undefined : ""; }
+}
+function setNote(me: string, job: string, note: string | undefined): void {
+  const file = noteFile(me, job);
+  if (known!.notes) { if (note === undefined) known!.notes.delete(file); else known!.notes.set(file, note); return; }
+  if (note === undefined) { fs.rmSync(file, { force: true }); return; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, note);
 }
 
 function markedName(job: string, mark: string, end: string): string {
@@ -272,27 +327,31 @@ function journalFiles(job: string, dir: string, reading = false): { own: string;
   if (!warm && watch) checked = Date.now();
   matches.sort();
   if (reading && matches.length && !cut.length) return { own: "", files: matches }; // a read adds nothing, so it needs no name to add to
-  const end = `~${writer(dir)}.jsonl`, own = matches.find((f) => f.endsWith(end)) ?? path.join(folder, newName(job, names, end));
-  // The name of a cut file says whose it is, so it is read and reported.
-  const start = path.basename(own).slice(0, -end.length);
+  const me = writer(dir), note = noteOf(me, job), mine = (n: number) => matches.find((f) => turnOf(f, me) === n);
+  const [, noted, hash] = /^(\d+) ([0-9a-f]{64})$/.exec(note ?? "") ?? []; // CAD: the letters in a sha256
+  let turn = Number(noted ?? Math.max(1, ...matches.map((f) => turnOf(f, me))));
+  if (note !== undefined && !(mine(turn) && linesOf(fs.readFileSync(mine(turn)!, "utf8")).findLast(({ l }) => sha256(l) === hash))) turn++;
+  const end = `~${me}${turn > 1 ? `.${turn}` : ""}.jsonl`, own = mine(turn) ?? path.join(folder, newName(job, names, end));
+  // The name of a cut file says whose it is, also of a copy the sync made, so it is read and reported.
+  const start = fold(path.basename(own).slice(0, -end.length));
   for (const name of cut) {
-    if (name === start + ".jsonl" || (name.startsWith(start + "~") && WRITTEN.test(name))) matches.push(path.join(folder, name));
+    if (fold(name).startsWith(start) && /^(\.jsonl$|~[0-9a-f]{16}| \(|-)/.test(fold(name).slice(start.length))) matches.push(path.join(folder, name)); // CAD: the letters in a mark
   }
   return { own, files: matches.length ? matches : [own] };
 }
 
+const fold = (s: string) => s.normalize().toLowerCase();
 /** The name of a new record: none that another job has. */
 function newName(job: string, names: string[], end: string): string {
   if (!/[^ .]/.test(job)) throw new Refusal(`"${job}" cannot be used as a job name: give it some letters or numbers.`);
   const plain = job.length <= 120 && /^[A-Za-z0-9 ._-]+$/.test(job) && safeName(job) === job;
   const hash = crypto.hash("sha512", JSON.stringify(job));
-  const fold = (s: string) => s.normalize().toLowerCase();
   for (const n of [0, 16, 32, 64, 128]) { // CAD: double the number of hex digits through the full hash
     if (!n && !plain) continue;
     const name = n ? markedName(job, hash.slice(0, n), end) : job + end;
     // A cut first line has no owner yet. Preserve it and report it on retry.
-    const folded = fold(name);
-    if (!names.some(other => fold(other) === folded) || owners.get(name)?.jobs.size === 0) return name;
+    const folded = fold(name), there = names.find(other => fold(other) === folded);
+    if (!there || owners.get(there)?.jobs.size === 0) return there ?? name;
   }
   throw new Refusal(`Every record name for "${job}" is already taken by another job. Nothing was written.`);
 }
@@ -369,8 +428,8 @@ function backupHeld(files: Map<string, string | false>): Backup {
 /** The non-blank lines of a journal file's text, each with its line number (from 1). */
 const linesOf = (text: string) => text.split("\n").map((l, n) => ({ l, n: n + 1 })).filter((x) => x.l.trim());
 
-/** The lock this process holds now, if any. The work done under one never waits, so there is never more than one. */
-let inside: { job: string; file: string; mine: () => boolean } | undefined;
+/** The job lock this process holds now, if any. The work done under one never waits, so there is never more than one. */
+let inside: { job: string; place: string; mine: () => boolean } | undefined;
 
 /**
  * One piece of work on a job's record, done by one program at a time: another one waits until fn is done, and what fn
@@ -384,7 +443,7 @@ export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir =
   const lock = lockJournal(path.join(folder, sha256(job.toLowerCase())), job);
   const outer = inside;
   try {
-    inside = { job: job.toLowerCase(), file: journalFile(job, dir), mine: lock.mine };
+    inside = { job: job.toLowerCase(), place: placeKey(dir), mine: lock.mine };
     return fn(lock.mine);
   } finally { inside = outer; lock.unlock(); }
 }
@@ -392,15 +451,17 @@ export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir =
 /**
  * Whether a lock was left behind. It says the computer, the process number and a mark of its own. shortcut: Windows uses
  * process numbers again, so a lock is taken over after 2 minutes even when its number is in use; upgrade if a save ever
- * takes that long. One from another computer, or an old one with no number, goes by its age.
+ * takes that long. One from another computer, or an old one with no number, goes by its age. stood: how long it has been
+ * seen here with no change, in ms. That is what counts for a lock with a time still to come, from another clock.
  */
-function leftBehind(lock: string, text: string): boolean {
+function leftBehind(lock: string, text: string, stood: number): boolean {
   let age: number;
   try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { return false; } // gone already
   const [host, pid] = text.split("\n");
-  if (host !== os.hostname() || !Number(pid)) return age > 10000; // CAD: a lock with no process to ask about is stale after 10 s
-  if (age > 120000) return true; // CAD: 2 minutes, see above
-  try { process.kill(Number(pid), 0); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === "ESRCH"; } // signal 0 only asks
+  const here = host === os.hostname() && Number(pid);
+  if (here) try { process.kill(Number(pid), 0); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ESRCH") return true; } // signal 0 only asks
+  if (!here || age < 0) return Math.max(age, stood) > 10000; // CAD: a lock with no process to ask about is stale after 10 s
+  return age > 120000; // CAD: 2 minutes, see above
 }
 
 /**
@@ -422,7 +483,9 @@ function lockJournal(file: string, job: string): { mine: () => boolean; unlock: 
   const read = (f: string) => patient(() => fs.readFileSync(f, "utf8"));
   const remove = (f: string) => patient(() => fs.unlinkSync(f));
   const mine = () => read(lock) === text;
-  const t0 = Date.now();
+  const t0 = performance.now(); // never set back, as the computer's clock can be
+  let seen = "", since = t0;
+  const stamp = () => { try { return fs.statSync(lock).mtimeMs; } catch { return 0; } };
   let denied: number | undefined;
   for (;;) {
     try {
@@ -437,16 +500,18 @@ function lockJournal(file: string, job: string): { mine: () => boolean; unlock: 
       if (code !== "EEXIST" && !(denied !== undefined && Date.now() - denied < 1000)) throw err; // CAD: 1 s of "not permitted" is a real no
     }
     const was = read(lock);
-    if (was !== undefined && leftBehind(lock, was)) {
+    if (seen !== `${was} ${stamp()}`) { seen = `${was} ${stamp()}`; since = performance.now(); }
+    const stood = performance.now() - since;
+    if (was !== undefined && leftBehind(lock, was, stood)) {
       // Two can see the same dead lock. It is moved aside and read again: a new one, moved by mistake, is put back.
       const aside = `${lock}.${crypto.randomUUID()}`;
       try {
         fs.renameSync(lock, aside);
-        if (read(aside) !== was || !leftBehind(aside, was)) fs.copyFileSync(aside, lock, fs.constants.COPYFILE_EXCL);
+        if (read(aside) !== was || !leftBehind(aside, was, stood)) fs.copyFileSync(aside, lock, fs.constants.COPYFILE_EXCL);
       } catch { /* another one moved it first, or has the lock by now */ }
       remove(aside);
     }
-    if (Date.now() - t0 > 15000) throw new Refusal(`Another save for "${job}" is still running. Nothing was written. Try again in a moment.`); // CAD: 15 s, half of what the app waits for an answer
+    if (performance.now() - t0 > 15000) throw new Refusal(`Another save for "${job}" is still running. Nothing was written. Try again in a moment.`); // CAD: 15 s, half of what the app waits for an answer
     nap();
   }
 }
@@ -481,20 +546,35 @@ function recordLine(e: Omit<Entry, "at" | "prev">, at: string, prev: string, aft
  */
 export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: string | false | undefined = backupDir(dir)): Entry {
   validateRecord(e);
-  if (inside?.job !== e.job.toLowerCase() || path.dirname(inside.file) !== path.join(dir, "journal")) {
+  if (inside?.job !== e.job.toLowerCase() || inside.place !== placeKey(dir)) {
     return oneAtATime(e.job, () => record(e, dir, backup), dir);
   }
-  const file = inside.file;
   if (!inside.mine()) throw new Error(`Another save for "${e.job}" took over the job record while this one was stopped.`);
-  const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  const { files } = journalFiles(e.job, dir), at = new Date();
-  const last = (list: string[]) => Math.max(0, ...list.map((f) => owners.get(path.basename(f))?.jobs.get(inside!.job) ?? 0));
-  const others = last(files.filter((f) => f !== file)), after = others >= Math.max(at.getTime(), last([file])) ? new Date(others + 1).toISOString() : undefined;
-  const { entry, line } = recordLine(e, at.toISOString(), sha256(linesOf(before).at(-1)?.l ?? ""), after);
-  // Close a cut line first so the new entry stands on its own.
-  const guard = before && !before.endsWith("\n") ? "\n" : "";
-  owners.delete(path.basename(file));
-  fs.appendFileSync(file, guard + line + "\n", { encoding: "utf8", flag: "a" });
+  const { own: file, files } = journalFiles(e.job, dir), me = writer(dir), was = noteOf(me, e.job);
+  // An older Ivaldi adds to the first file of the job, under that file's own lock. Always taken after the job's lock.
+  const older = files[0] === file && fs.existsSync(file) ? lockJournal(file, e.job) : undefined;
+  let entry: Entry;
+  try {
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "", at = new Date();
+    const last = (list: string[]) => Math.max(0, ...list.map((f) => owners.get(path.basename(f))?.jobs.get(inside!.job) ?? 0));
+    const others = last(files.filter((f) => f !== file)), after = others >= Math.max(at.getTime(), last([file])) ? new Date(others + 1).toISOString() : undefined;
+    const made = recordLine(e, at.toISOString(), sha256(linesOf(before).at(-1)?.l ?? ""), after);
+    entry = made.entry;
+    // The note goes first: stopped between the two, the next entry starts one more file, which loses nothing.
+    let noted = true;
+    try { setNote(me, e.job, `${turnOf(file, me)} ${sha256(made.line)}`); } catch { noted = false; }
+    if (!noted) {
+      known = passing(known!.file); // no note can be kept: a writer of its own from here on
+      return record(e, dir, backup);
+    }
+    // Close a cut line first so the new entry stands on its own.
+    const guard = before && !before.endsWith("\n") ? "\n" : "";
+    owners.delete(path.basename(file));
+    try { fs.appendFileSync(file, guard + made.line + "\n", { encoding: "utf8", flag: "a" }); } catch (err) {
+      try { setNote(me, e.job, was); } catch { /* one more file, as above */ }
+      throw err;
+    }
+  } finally { older?.unlock(); }
   if (held) {
     for (const part of backup ? new Set([...files, file]) : [file]) {
       if (!held.has(part) || backup) held.set(part, backup || false);

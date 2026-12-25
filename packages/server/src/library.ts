@@ -7,7 +7,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { buildDesign, checkKept, Refusal, safeName, SCHEMA, type Design } from "@gerarden-cad/core";
-import { backupJob, dataDir, designRecord, hashOf, history, jobName, oneAtATime, preflightVersionRecords, record, recording, type Backup, type Kind, type Who } from "./journal.ts";
+import { backupJob, dataDir, designRecord, hashOf, history, jobName, oneAtATime, preflightVersionRecords, realOf, record, recording, type Backup, type Kind, type Who } from "./journal.ts";
 
 const WINDOWS = process.platform === "win32";
 /** Larger than any design by far (they are thousands of bytes), and small enough to read without a wait. */
@@ -30,18 +30,6 @@ export interface Folder {
 }
 
 const key = (p: string) => { const r = path.resolve(p); return WINDOWS ? r.toLowerCase() : r; };
-/** The real place of a folder that may not be there: the nearest one above it that is, then the rest. */
-function realOf(p: string): string {
-  let at = path.resolve(p);
-  const rest: string[] = [];
-  for (;;) {
-    try { return path.join(fs.realpathSync.native(at), ...rest); } catch { /* look one up */ }
-    const up = path.dirname(at);
-    if (up === at) return path.resolve(p);
-    rest.unshift(path.basename(at));
-    at = up;
-  }
-}
 const within = (p: string, root: string) => p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 
 /** Why a file or a folder could not be read, or written, in words. */
