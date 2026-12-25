@@ -34,3 +34,5 @@
 .app.next:has(.over.aiming) .word { pointer-events: none; }
 /* Its name on two lines, so the row fits at 1366. shortcut: a short word for it in core words/tools.ts takes this away. */
 .app.next .bar .tool[data-tool=frame] > span { width: 6ch; white-space: normal; line-height: 1.05; }
+/* Every tool that works here is wider than one that comes later: the row still fits at 1366, also with the longest marks. */
+@media (max-width: 1499px) { .app.next .bar .tools .tool { min-width: 50px; padding: 0 3px; } }
