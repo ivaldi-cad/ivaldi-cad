@@ -6,7 +6,7 @@ import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
 import { BOX_CLEARANCE, Refusal, fraction, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 import { agrees, hollow, mitred, once, outlineOf, sweepWork, workedOut } from "./sweep.ts";
-import { checkFeature, fromStart } from "./read.ts";
+import { checkFeature, coneDepth, fromStart } from "./read.ts";
 import { measureVolume } from "./volume.ts";
 
 type Pt = [number, number];
@@ -157,7 +157,6 @@ function largestFit(body: Shape3D, size: number, dress: (d: number) => Shape3D):
 
 function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
   if (selector === "all" || !("straightAxis" in selector)) {
-    if (!(size > 0)) throw new Refusal(`a ${op} needs a size above 0.`);
     const dress = (d: number) => checked(body, body[op](d, edgesOf(selector)), { op, r: d, d, edges: selector });
     try { return dress(size); } catch (e) {
       if (e instanceof Error && !(e instanceof Refusal)) throw e;
@@ -175,8 +174,8 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
   // Dressing both ends of each transverse edge needs room for two setbacks.
   const transverse = edges.filter((edge) => !selected.includes(edge));
   const maxSize = Math.min(...transverse.map((edge) => edge.length)) / 2;
-  if (!Number.isFinite(size) || size <= distanceTolerance || size >= maxSize - distanceTolerance) {
-    throw new Error(`Use a positive size above ${distanceTolerance} inches and smaller than half the shortest transverse edge (${maxSize} inches before tolerance).`);
+  if (size >= maxSize - distanceTolerance) {
+    throw new Error(`Use a size smaller than half the shortest transverse edge (${maxSize} inches before tolerance).`);
   }
 
   // Save each supporting line before the finder takes ownership of the selected edges.
@@ -676,9 +675,24 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, soun
   }
 }
 
+const ONE_LONG = 1e-12; // CAD: far over the rounding of a direction worked out, far under one typed
+/** A plane whose x and normal are one inch long and square, since distances are measured along them. One that is so already is left as it is, to the last digit. */
+function trued(p: PlaneSpec): PlaneSpec {
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit = (a: Vec3): Vec3 => { const long = Math.hypot(...a); return Math.abs(long - 1) <= ONE_LONG ? a : a.map((v) => v / long) as unknown as Vec3; };
+  const normal = unit(p.normal), x = unit(p.x), lean = dot(x, normal);
+  return { ...p, normal, x: Math.abs(lean) <= ONE_LONG ? x : unit(x.map((v, k) => v - lean * normal[k]!) as unknown as Vec3) };
+}
+/** The step with every plane in it made true: the one place they come from. */
+function onTruePlane<F extends Feature>(f: F): F {
+  if ("sections" in f) return { ...f, sections: f.sections.map((s) => ({ ...s, plane: trued(s.plane) })) };
+  return "plane" in f ? { ...f, plane: trued(f.plane) } : f;
+}
+
 /** Applies one feature to the part so far (null before the first). A refusal names the step and says what to change. */
-function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D, base?: Feature): Shape3D {
-  checkFeature(f, i);
+function applyStep(prior: Shape3D | null, given: Feature, i: number, tool?: Shape3D, first?: Feature): Shape3D {
+  checkFeature(given, i);
+  const f = onTruePlane(given), base = first && onTruePlane(first);
   const name = `Step ${i + 1} (${f.op})`;
   const toolName = f.op === "combine" ? f.tool : f.op === "hole" ? "the hole" : "the new shape";
   let body = prior;
@@ -726,7 +740,7 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
         if (f.bore) t = t.fuse(holeTool(need, f.plane, f.x, f.y, f.bore.d, f.bore.depth));
         if (f.sink) {
           // A cone as wide as the sink at the face, narrowing to the hole at the depth its angle gives.
-          const run = (f.sink.d - f.d) / 2 / Math.tan((f.sink.angle * Math.PI) / 360);
+          const run = coneDepth(f.sink.d, f.d, f.sink.angle);
           if (!(f.sink.d > f.d)) throw new Error(`${name}: a countersink must be wider than the hole (${f.sink.d} against ${f.d}).`);
           const ring = (k: number, d: number) => holeCircle(f.plane, f.x, f.y, d, k);
           t = t.fuse(ring(0, f.sink.d).loftWith([ring(-run, f.d)], { ruled: true }) as Shape3D);
@@ -784,7 +798,6 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
       case "shell": {
         const o = f.open;
         if ("axis" in o) { body = shellBox(need(), o, f.thickness); break; }
-        if (!(f.thickness > 0)) throw new Refusal("a wall needs a thickness above 0.");
         if (!new FaceFinder().inPlane(o.plane, o.at).find(need()).length) throw new Refusal(`the part has no flat face at ${o.at} in to open (${o.plane} plane).`);
         body = need().shell(f.thickness, (fc) => fc.inPlane(o.plane, o.at));
         break;

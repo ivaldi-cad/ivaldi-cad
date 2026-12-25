@@ -7,6 +7,7 @@ import type http from "node:http";
 import { buildDesign, checkDesign } from "@gerarden-cad/core";
 import { isSolid } from "@gerarden-cad/geom";
 import { start, designs } from "../src/server.ts";
+import { timeline } from "../src/timeline.ts";
 
 let server: http.Server;
 let base = "";
@@ -88,4 +89,9 @@ test("a step or a marker that cannot be used is refused before anything is built
   // "1", null, [] and true were all read as a number.
   const opened = (await (await ask({ design: coffee, part: first })).json()) as Answer;
   for (const upTo of ["0", null, [], true]) assert.match(await refusal({ features: opened.features, upTo }), /^The roll-back marker, upTo, is .*\. Give the number of the step to stop at, from 0 for the first\.$/);
+});
+
+test("an empty place in the list of steps is refused, not stepped over", async () => {
+  const step = { op: "extrude", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [0, 0, 1, 1] } }, depth: 1, mode: "new" };
+  await assert.rejects(timeline({ features: [step, , step] }), /^.*Step 2: this is not a step this program knows: op is \(nothing\)/);
 });

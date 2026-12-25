@@ -40,8 +40,9 @@ export function stepWords(f: Feature): string {
 function checkList(list: unknown, checkFeature: (step: unknown, i: number) => void): Feature[] {
   if (!Array.isArray(list)) throw new Refusal("Give a list of steps to build.");
   if (list.length > MOST_STEPS) throw new Refusal(`That list has ${list.length} steps; the most this builds is ${MOST_STEPS}.`);
-  list.forEach(checkFeature);
-  return list as Feature[];
+  const steps = Array.from(list); // an empty place too, which forEach alone would step over
+  steps.forEach(checkFeature);
+  return steps as Feature[];
 }
 
 /** Opens a part of a design up into its steps, or replays a list given; `upTo` is the roll-back marker. */

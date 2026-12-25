@@ -2,8 +2,8 @@
 // screen, and a step read carelessly builds a wrong shape without a word: a missing number read as 0, a spare one dropped,
 // "4" counted as 4, a misspelt field skipped. So every field of a step is read here before the modeller sees it, and a value
 // it cannot use is refused in words that name the step, the place and what was read, and say what to give.
-import { BOX_CLEARANCE, Refusal } from "@gerarden-cad/core";
-import { either, isObject, knownKeys, listed } from "@gerarden-cad/core/drawn-common";
+import { BOX_CLEARANCE, DRILL_ROW, Refusal } from "@gerarden-cad/core";
+import { FARTHEST, either, isObject, knownKeys, listed } from "@gerarden-cad/core/drawn-common";
 import type { Feature, PathStep } from "./features.ts";
 
 type Pt = readonly [number, number];
@@ -20,8 +20,19 @@ function numbers(v: unknown, count: number, what: string, give: string): number[
   return Array.isArray(v) && v.length === count && Array.from(v).every((x) => Number.isFinite(x)) ? v : no(`${what} ${seen(v)}. ${give}`);
 }
 /** One number, or refused. "4" is not 4, and a size left out is not 0. */
-function number(v: unknown, what: string, give = "Give one number, in inches.") {
+function finite(v: unknown, what: string, give: string) {
   if (!Number.isFinite(v)) no(`${what} ${seen(v)}. ${give}`);
+}
+const FAR = `at most ${FARTHEST} in, the farthest anything here may be`;
+/** A distance or a place: one number of inches, no farther than a design may reach. A shape far bigger holds the modeller for ever. */
+function number(v: unknown, what: string, give = "Give one number, in inches.") {
+  finite(v, what, give);
+  if (Math.abs(v as number) > FARTHEST) no(`${what} ${seen(v)}. ${give} It must be ${FAR}.`);
+}
+/** A point or a step in inches: `numbers`, each no farther than a design may reach. */
+function places(v: unknown, count: number, what: string, give: string): number[] {
+  const at = numbers(v, count, what, give);
+  return at.every((x) => Math.abs(x) <= FARTHEST) ? at : no(`${what} ${seen(v)}. ${give} Each must be ${FAR}.`);
 }
 const NONE = `${BOX_CLEARANCE.toFixed(7)} or less counts as 0`; // CAD: the places it takes to write that number
 /** A size: one number above 0. One of 0, or a hair from it, can hold the modeller for ever, and one below 0 is built as if it were above. */
@@ -31,7 +42,7 @@ function size(v: unknown, what: string, give = "Give one number, in inches.") {
 }
 /** Degrees to turn by, below 0 the other way. Past a full turn the modeller starts again, so 361 would build a sliver of 1 degree. */
 function turn(v: unknown, what: string) {
-  number(v, what, DEGREES);
+  finite(v, what, DEGREES);
   const by = Math.abs(v as number);
   if (!(by > BOX_CLEARANCE && by <= FULL_TURN)) no(`${what} ${seen(v)}. ${DEGREES} It must be at most ${FULL_TURN} either way, and not 0; ${NONE}.`);
 }
@@ -45,11 +56,14 @@ function list(v: unknown, what: string, least: number, give: string): unknown[] 
 /** A thing with named fields, none this does not read: a misspelt one skipped would change the shape. */
 function fields(v: unknown, place: string, keys: readonly string[], give = `Give it with ${quoted(keys)}.`): Fields {
   if (!isObject(v)) no(`${place} is ${seen(v)}. ${give}`);
+  known(v, place, keys);
+  return v;
+}
+/** Only fields that are read, each with something in it: the steps are built by which are there, so an empty one would be taken for a real one. */
+function known(v: Fields, place: string, keys: readonly string[]) {
   knownKeys("unknown field", place, v, keys);
-  // The steps are built by which fields are there, so one that is there with nothing in it would be taken for a real one.
   const empty = Object.keys(v).find((k) => v[k] === undefined);
   if (empty !== undefined) no(`${place}'s ${empty} is ${seen(undefined)}. Give it a value, or take the field out.`);
-  return v;
 }
 
 const XYZ = "Give three numbers: X, Y and Z.";
@@ -59,13 +73,14 @@ const FULL_TURN = 360; // CAD: degrees
 const FLAT = 180; // CAD: degrees; a countersink this wide is no cone
 /** Most copies one step may make, the first included. The Hole tool's own row stops at 32, and on the shop's server 100 holes took 27 s to cut and 200 took over 40 s. */
 const MOST_COPIES = 100; // CAD: a count
+const SQUARE = 1e-5; // CAD: how far off square two directions typed to six places can be
 const MODES = ["new", "join", "cut", "intersect"];
 const AXES = ["X", "Y", "Z"];
 const PLANES = ["XY", "XZ", "YZ"];
 
-/** A point, a direction or a step in space. */
-const space = (v: unknown, what: string) => numbers(v, 3, what, XYZ); // CAD: X, Y and Z
-/** Which way, or how far on: numbers that are not all 0. */
+/** A point or a step in space. */
+const space = (v: unknown, what: string) => places(v, 3, what, XYZ); // CAD: X, Y and Z
+/** Which way, or how far on: numbers that are not all 0. How long a direction is does not count. */
 function way(v: unknown, what: string, count = 3, give = XYZ) { // CAD: X, Y and Z
   if (!(Math.hypot(...numbers(v, count, what, give)) > BOX_CLEARANCE)) no(`${what} ${seen(v)}. ${give} They must not all be 0; ${NONE}.`);
 }
@@ -75,6 +90,9 @@ function plane(v: unknown, place: string) {
   space(p.origin, `${place}'s origin is`);
   way(p.x, `${place}'s x direction is`);
   way(p.normal, `${place}'s normal is`);
+  const [x, n] = [p.x, p.normal] as [number[], number[]];
+  const lean = x.reduce((sum, c, k) => sum + (c / Math.hypot(...x)) * (1 / Math.hypot(...n)) * n[k]!, 0);
+  if (!(Math.abs(lean) <= SQUARE)) no(`${place}'s x direction is ${seen(x)}, which is not square to its normal ${seen(n)}. Give an x that lies in the plane.`);
 }
 
 const SHAPES = ["rect", "circle", "polygon", "loop", "slot"];
@@ -84,24 +102,35 @@ function outline(v: unknown, place: string) {
   const kind = given[0]!, at = `${place}'s ${kind}`;
   if (kind === "rect") {
     const what = `${place}'s rectangle is`, give = "Give four numbers: left, bottom, right and top (x0, y0, x1, y1).";
-    const [x0, y0, x1, y1] = numbers(o.rect, 4, what, give) as [number, number, number, number]; // CAD: two corners, two numbers each
+    const [x0, y0, x1, y1] = places(o.rect, 4, what, give) as [number, number, number, number]; // CAD: two corners, two numbers each
     if (!(Math.min(Math.abs(x1 - x0), Math.abs(y1 - y0)) > BOX_CLEARANCE)) no(`${what} ${seen(o.rect)}. ${give} Its width and its height must not be 0; ${NONE}.`);
   }
-  else if (kind === "polygon") list(o.polygon, `${at} is`, 3, "Give at least 3 corners.").forEach((c, j) => numbers(c, 2, `${place}'s corner ${j + 1} is`, UV)); // CAD: the fewest corners that close
+  else if (kind === "polygon") list(o.polygon, `${at} is`, 3, "Give at least 3 corners.").forEach((c, j) => places(c, 2, `${place}'s corner ${j + 1} is`, UV)); // CAD: the fewest corners that close
   else if (kind === "loop") list(o.loop, `${at} is`, 1, "Give its lines and arcs.").forEach((g, j) => segment(g, `${place}'s piece ${j + 1}`));
   else {
     const keys = kind === "circle" ? ["x", "y", "r"] : ["x", "y", "w", "h", "r"], s = fields(o[kind], at, keys);
     for (const k of keys) (k === "x" || k === "y" || (k === "r" && kind === "slot") ? number : size)(s[k], `${at} ${k} is`);
-    if (kind === "slot" && (s.r as number) < 0) no(`${at} r is ${seen(s.r)}. Give one number, in inches: 0 for square corners, or more.`);
+    if (kind !== "slot") return;
+    const r = s.r as number, half = Math.min(s.w as number, s.h as number) / 2;
+    if (r !== 0 && !(r > BOX_CLEARANCE && r <= half + BOX_CLEARANCE)) no(`${at} r is ${seen(r)}. Give one number, in inches: 0 for square corners, or more, up to half the smaller side (${half}); above 0, ${NONE}.`);
   }
+}
+/** The radius an arc's points give it, which can be far more than any of them. */
+function bend(r: number, what: string) {
+  if (!Number.isFinite(r)) no(`${what} does not bend: its points lie in one line, or two of them are the same. Give a line, or points that bend.`);
+  if (r > FARTHEST) no(`${what} has a radius of (${r}) in. Give points that bend more, or a line. A radius must be ${FAR}.`);
 }
 function segment(v: unknown, place: string) {
   if (!isObject(v)) no(`${place} is ${seen(v)}. Give a line (kind, a, b) or an arc (kind, a, b, c, ccw).`);
   word(v.kind, `${place}'s kind is`, ["line", "arc"]);
   const points = v.kind === "arc" ? ["a", "b", "c"] : ["a", "b"];
   fields(v, place, ["kind", ...points, ...(v.kind === "arc" ? ["ccw"] : [])]);
-  for (const k of points) numbers(v[k], 2, `${place}'s ${k} is`, UV);
-  if (v.kind === "arc" && typeof v.ccw !== "boolean") no(`${place}'s ccw is ${seen(v.ccw)}. Give true or false.`);
+  for (const k of points) places(v[k], 2, `${place}'s ${k} is`, UV);
+  if (v.kind !== "arc") return;
+  if (typeof v.ccw !== "boolean") no(`${place}'s ccw is ${seen(v.ccw)}. Give true or false.`);
+  const [a, c] = [v.a, v.c] as [Pt, Pt];
+  if (!(Math.hypot(a[0] - c[0], a[1] - c[1]) > BOX_CLEARANCE)) no(`${place} is an arc of no radius: its a and its c are both ${seen(c)}. Give its middle as c, away from its ends.`);
+  bend(Math.hypot(a[0] - c[0], a[1] - c[1]), `${place}, an arc,`);
 }
 /** An outline with holes. `of` names the loft section it belongs to, and `what` it is called in the step. */
 function region(v: unknown, what: string, of = "") {
@@ -111,14 +140,14 @@ function region(v: unknown, what: string, of = "") {
   if (r.holes !== undefined) list(r.holes, `${of}holes is`, 0, "Give a list of outlines, or leave it out.").forEach((h, k) => outline(h, `${of}hole ${k + 1}`));
 }
 
-/** `ways` is what the step takes: a drilled hole takes a row alone, and has a most of its own (core checkDrillRow). */
-function copies(v: unknown, ways: readonly string[] = ["row", "circle"], most = MOST_COPIES) {
+/** `ways` is what the step takes: a drilled hole takes a row alone, with a count of its own. */
+function copies(v: unknown, ways: readonly string[] = ["row", "circle"], { least, most }: { least: number; most: number } = { least: 1, most: MOST_COPIES }) {
   const give = `Give a ${ways.join(" or a ")}.`, c = fields(v, "copies", ways, give), given = Object.keys(c);
   if (given.length !== 1) no(`copies has ${quoted(given) || "nothing"}. ${give}`);
   const row = given[0] === "row", place = row ? "the row" : "the circle of copies";
   const o = fields(row ? c.row : c.circle, place, row ? ["n", "step"] : ["n", "origin", "axis", "angle"]);
-  if (!(Number.isInteger(o.n) && (o.n as number) >= 1 && (o.n as number) <= most)) no(`${place}'s n is ${seen(o.n)}. Give how many copies: a whole number, 1 ${most === Infinity ? "or more" : `to ${most}`}.`);
-  if (row) return way(o.step, "the row's step is");
+  if (!(Number.isInteger(o.n) && (o.n as number) >= least && (o.n as number) <= most)) no(`${place}'s n is ${seen(o.n)}. Give how many copies: a whole number, ${least} to ${most}.`);
+  if (row) { space(o.step, "the row's step is"); return way(o.step, "the row's step is"); }
   space(o.origin, `${place}'s origin is`);
   way(o.axis, `${place}'s axis is`);
   if (o.angle !== undefined) turn(o.angle, `${place}'s angle is`);
@@ -154,21 +183,30 @@ function opening(v: unknown) {
 
 const FINEST = 1e-12; // CAD: inches; two paths this close are one path, moved
 /** A point of a path as given. A third number dropped would leave a rising path flat. */
-const pointOf = (p: unknown, what: string) => numbers(p, 2, what, "A sweep's path lies on its plane, so each point of it is two numbers, across that plane and up it. Give two for each, and tilt the plane if the path must climb.") as unknown as Pt; // CAD: a count, across and up
+const pointOf = (p: unknown, what: string) => places(p, 2, what, "A sweep's path lies on its plane, so each point of it is two numbers, across that plane and up it. Give two for each, and tilt the plane if the path must climb.") as unknown as Pt; // CAD: a count, across and up
 /** The path from its own start, so the same path anywhere on the plane reads the same. */
 export const fromStart = (path: readonly PathStep[], from: Pt): PathStep[] => {
   const [x, y] = pointOf(from, "the path starts at");
   const by = (p: unknown, what: string) => { const [a, b] = pointOf(p, what); return [a - x, b - y].map((v) => Math.round(v / FINEST) * FINEST) as [number, number]; };
   if (Array.isArray(path) && !path.length) no("the path is empty. Give it at least one line or arc.");
+  let at: Pt = [0, 0];
   return list(path, "the path is", 1, "Give a list of lines and arcs.").map((v, i) => {
     const piece = `piece ${i + 1} of the path`, given = isObject(v) ? ["line", "arc"].filter((k) => v[k] !== undefined) : [];
     if (given.length !== 1 || (v as Fields)[given[0]!] === null) no(`${piece} is not one line or one arc: ${seen(v)} was read. Give each piece of the path as one or the other.`);
     const s = fields(v, piece, ["line", "arc"]);
-    if (given[0] === "line") return { line: by(s.line, `${piece}, a line, ends at`) };
+    const start = at;
+    if (given[0] === "line") return { line: at = by(s.line, `${piece}, a line, ends at`) };
     const arc = fields(s.arc, `${piece}'s arc`, ["via", "to"]);
-    return { arc: { via: by(arc.via, `${piece}, an arc, passes through`), to: by(arc.to, `${piece}, an arc, ends at`) } };
+    const via = by(arc.via, `${piece}, an arc, passes through`), to = at = by(arc.to, `${piece}, an arc, ends at`);
+    const [p, q] = [via, to].map(([u, w]) => [u - start[0], w - start[1]] as const) as [Pt, Pt];
+    // The circle through three points: the three sides multiplied, over four times the triangle's area. In one line, it has no end.
+    bend(Math.hypot(...p) * Math.hypot(...q) * Math.hypot(q[0] - p[0], q[1] - p[1]) / Math.abs(2 * (p[0] * q[1] - p[1] * q[0])), `${piece}, an arc,`);
+    return { arc: { via, to } };
   });
 };
+
+/** How deep a countersink goes to narrow from its own width to the hole's. */
+export const coneDepth = (wide: number, hole: number, angle: number) => (wide - hole) / 2 / Math.tan((angle * Math.PI) / 360); // CAD: half the angle, in radians
 
 /** What each step is made of, beside "op". */
 const STEPS: Record<Feature["op"], readonly string[]> = {
@@ -188,7 +226,7 @@ function readStep(step: unknown) {
   const op = isObject(step) ? step.op : undefined;
   if (typeof op !== "string" || !Object.hasOwn(STEPS, op)) no(`this is not a step this program knows: op is ${seen(op)}. Give ${either(Object.keys(STEPS))}.`);
   const { op: _, sourceName: __, ...f } = step as Fields; // sourceName: the drawn list's own name for the step (extrude.ts)
-  knownKeys("unknown field", "this step", f, STEPS[op as Feature["op"]]);
+  known(f, "this step", STEPS[op as Feature["op"]]);
   const mode = () => word(f.mode, "the mode is", MODES);
   const depth = () => { if (f.depth !== "through") size(f.depth, "the depth is", `Give one number, in inches, or "through".`); };
   switch (op as Feature["op"]) {
@@ -202,7 +240,7 @@ function readStep(step: unknown) {
     case "revolve": {
       plane(f.plane, "the plane"); region(f.region, "region");
       const axis = fields(f.axis, "the axis", ["origin", "dir"]);
-      numbers(axis.origin, 2, "the axis's origin is", UV);
+      places(axis.origin, 2, "the axis's origin is", UV);
       way(axis.dir, "the axis's direction is", 2, UV);
       if (f.angle !== undefined) turn(f.angle, "the angle is");
       mode();
@@ -218,8 +256,10 @@ function readStep(step: unknown) {
       }
       if (f.sink !== undefined) {
         const sink = fields(f.sink, "the countersink", ["d", "angle"]);
-        size(sink.d, "the countersink's d is"); size(sink.angle, "the countersink's angle is", DEGREES);
-        if ((sink.angle as number) >= FLAT) no(`the countersink's angle is ${seen(sink.angle)}. ${DEGREES} It must be under ${FLAT}.`);
+        size(sink.d, "the countersink's d is"); finite(sink.angle, "the countersink's angle is", DEGREES);
+        const angle = sink.angle as number, said = `the countersink's angle is ${seen(angle)}. ${DEGREES} It must be`;
+        if (!(angle > BOX_CLEARANCE && angle < FLAT)) no(`${said} above 0 and under ${FLAT}; ${NONE}.`);
+        if (coneDepth(sink.d as number, f.d as number, angle) > FARTHEST) no(`${said} wide enough that the cone goes ${FAR}.`);
       }
       return pattern(f);
     }
@@ -232,7 +272,7 @@ function readStep(step: unknown) {
         size(c.d, `circle ${c.id}'s d is`, "Give its diameter: one number, in inches.");
       });
       // A row and a mirror of a drawn hole have rules of their own (core checkDrillRow and checkHoleMirror), which come after.
-      if (f.copies !== undefined) copies(f.copies, ["row"], Infinity);
+      if (f.copies !== undefined) copies(f.copies, ["row"], DRILL_ROW);
       if (f.mirror !== undefined) {
         const m = fields(f.mirror, "the mirror", ["axis", "at"]);
         word(m.axis, "the mirror's axis is", ["x", "y"]); number(m.at, "the mirror's at is");
@@ -249,11 +289,11 @@ function readStep(step: unknown) {
     case "sweep":
       plane(f.plane, "the plane"); fromStart(f.path as PathStep[], f.from as Pt); region(f.profile, "profile");
       return mode();
-    case "fillet": case "chamfer": // one of 0 or less is refused where it is built (features.ts dressEdges), and so is a wall
-      number(f[op === "fillet" ? "r" : "d"], `the ${op}'s ${op === "fillet" ? "r" : "d"} is`);
+    case "fillet": case "chamfer":
+      size(f[op === "fillet" ? "r" : "d"], `the ${op}'s ${op === "fillet" ? "r" : "d"} is`);
       return edges(f.edges);
     case "shell":
-      number(f.thickness, "the thickness is");
+      size(f.thickness, "the thickness is");
       return opening(f.open);
   }
 }

@@ -498,6 +498,8 @@ function checkHoleStep(what: string, d: Record<string, unknown>, before: readonl
   }
 }
 
+/** How many holes a drilled row may have, the first included: a bound on the through cuts of one step. */
+export const DRILL_ROW = { least: 2, most: 32 } as const; // CAD: a count
 /** Both saved Hole steps and direct drill replay use the same bounded row on a principal sketch plane. */
 export function checkDrillRow(what: string, copies: unknown, circleCount: number, depth: unknown, normal: Vec3): void {
   if (circleCount !== 1 || depth !== "through") throw new Refusal(`${what}: a row requires one non-construction circle and "through" depth.`);
@@ -505,9 +507,8 @@ export function checkDrillRow(what: string, copies: unknown, circleCount: number
   knownKeys(what, "copies", copies, ["row"]);
   knownKeys(what, "a row", copies.row, ["n", "step"]);
   const { n, step } = copies.row;
-  const max = 32; // CAD: bound the number of through cuts per row
-  if (typeof n !== "number" || !Number.isInteger(n) || n < 2 || n > max) {
-    throw new Refusal(`${what}: row count "n" must be a whole number from 2 to ${max}, including the original hole.`);
+  if (typeof n !== "number" || !Number.isInteger(n) || n < DRILL_ROW.least || n > DRILL_ROW.most) {
+    throw new Refusal(`${what}: row count "n" must be a whole number from ${DRILL_ROW.least} to ${DRILL_ROW.most}, including the original hole.`);
   }
   const axis = Array.isArray(normal) ? normal.findIndex((v) => v === 1 || v === -1) : -1;
   if (axis < 0 || normal.length !== 3 || [...normal].some((v, i) => i !== axis && v !== 0)) { // CAD: three world coordinates
