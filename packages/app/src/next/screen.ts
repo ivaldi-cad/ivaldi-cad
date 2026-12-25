@@ -1,10 +1,9 @@
 // What the new screen holds besides the design itself (step S3): what it remembers (keep.ts), and what is open right now.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import type { At } from "@gerarden-cad/core/sketch-tools";
 import type { FaceHit } from "../viewer.ts";
-import { change } from "./draw.tsx";
 import type { P2 } from "./page.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
 import type { Shape } from "./shapes.ts";
@@ -109,9 +108,6 @@ export function useScreen(live: Live, go: Go, lost: boolean) {
   const look = kept.look === "auto" ? (dark ? "dark" : "light") : kept.look;
   /** Room for the short rules panel beside the part. */
   const roomy = useMedia("(min-width: 1500px) and (min-height: 820px)");
-  const s = { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, live, go, dark, look, roomy };
-  // Undo took a size back before the solver had answered, or another sketch was opened: once the design holds it again and no tool is open, it is asked again (step S12).
-  useLayoutEffect(() => { const k = doing ? undefined : live.c.sketches.find((k) => live.owed.has(k) && good.current?.of !== k); if (k) void change(live.c, s, k, k); }, [live.c.sketches, doing]);
-  return s;
+  return { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, live, go, dark, look, roomy };
 }
 export type Screen = ReturnType<typeof useScreen>;
