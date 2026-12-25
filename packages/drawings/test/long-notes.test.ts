@@ -96,7 +96,7 @@ test("the supplied 77 x 24 x 36 console gets its whole shop set from the command
     const saved = "designs/House/Console/v1.json";
     fs.mkdirSync(path.join(process.env.IVALDI_DATA!, path.dirname(saved)), { recursive: true });
     fs.copyFileSync(file, path.join(process.env.IVALDI_DATA!, saved));
-    const a = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/shop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, by: "Test", why: "long notes" }) });
+    const a = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/shop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, print: designs().find((d) => d.saved === saved)!.print, by: "Test", why: "long notes" }) });
     const answer = await a.json() as { dir: string; refusal?: string };
     assert.equal(a.status, 200, answer.refusal);
     const byServer = pdfIn(path.join(process.env.IVALDI_DATA!, answer.dir));

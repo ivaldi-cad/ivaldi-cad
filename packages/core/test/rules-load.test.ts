@@ -5,7 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import gerarden from "../src/rules/gerarden.json" with { type: "json" };
 import sources from "../src/rules/gerarden.sources.json" with { type: "json" };
-import { ALWAYS_RUN, CHECK_IDS, loadRuleSet, NUMBER_SCHEMA, Refusal } from "../src/index.ts";
+import { ALWAYS_RUN, CHECK_IDS, GERARDEN, loadRuleSet, NUMBER_SCHEMA, Refusal, STOCK } from "../src/index.ts";
+import { useRules } from "../src/rules/active.ts";
+import { Waiting } from "../src/rules/load.ts";
+import { STOCK_NUMBERS } from "../src/rules/schema.ts";
 
 const EM = String.fromCharCode(0x2014);
 type J = Record<string, any>;
@@ -82,8 +85,22 @@ test("values out of range or not numbers", () => {
 });
 test("status", () => {
   bad((s) => { s.numbers.TOE.status = "maybe"; }, "numbers.TOE", /estimate, stand-in, to-confirm or waiting/);
-  bad((s) => { s.numbers.TOE.status = "waiting"; }, "numbers.TOE", /the engine reads it, so it needs a value/);
+  bad((s) => { s.numbers.TOE.status = "waiting"; }, "numbers.TOE", /is waiting and has a value/);
   bad((s) => { s.numbers.TOE.rule = 3; }, "numbers.TOE", /rule code or ""/);
+});
+test("a number still waiting loads, and asking for it says so and names it (step AI3)", () => {
+  const wait = (k: string) => (s: J) => { const e = s.numbers[k] ?? s.machines.saw[k]; delete e.value; e.status = "waiting"; };
+  const g = loads(wait("TOE"));
+  assert.equal(g.entry("TOE").status, "waiting");
+  for (const ask of [() => g.num("TOE"), () => g.entry("TOE").value]) assert.throws(ask, (e: unknown) => e instanceof Waiting && e instanceof Refusal && e.key === "TOE" && /Gerarden Fabrication has not given TOE yet/.test(e.message));
+  assert.notEqual(g.key, loadRuleSet(gerarden).key);
+});
+test("the numbers the stock list and the weights are worked out from cannot wait, and the engine's list of them is the true one", () => {
+  const seen = new Set(["STEEL_DENSITY"]), g = loadRuleSet(gerarden); // steel is weighed when a part is, not in the list
+  useRules({ ...g, num: (k) => { seen.add(k); return g.num(k); } });
+  try { assert.ok(STOCK.size); } finally { useRules(GERARDEN); }
+  assert.deepEqual([...STOCK_NUMBERS].sort(), [...seen].sort());
+  bad((s) => { delete s.numbers.WALL_16GA.value; s.numbers.WALL_16GA.status = "waiting"; }, "numbers.WALL_16GA", /every part is made from the stock list/);
 });
 test("money in a key, a unit, a name or a code; not inside a word", () => {
   bad((s) => { s.numbers.STEEL_PRICE = { value: 1, unit: "in", rule: "" }; }, "STEEL_PRICE", /reads as money/);

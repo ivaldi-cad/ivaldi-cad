@@ -138,6 +138,15 @@ export const TOOLS: ToolDef[] = [
     argv: (i) => ["templates", ...word(i, "template")],
   },
   {
+    // Reads, checks and drafts. Load, built-in and approve are not here: a person does those at a terminal (step AI3).
+    name: "ivaldi_rules", command: "rules", internal: false,
+    inputSchema: obj({
+      action: { enum: ["on", "check", "draft", "drafts", "show", "history"], description: "on: whose rules are on; check: a rule file; draft: ask for one change; drafts: those not approved; show: a draft or a rule; history: every change" },
+      what: str("the file for check, TOE=3 or door.catch=off for draft, a draft's number or a rule for show, a rule for history"), by: BY, why: WHY,
+    }, ["action"]),
+    argv: (i) => ["rules", ...word(i, "action"), ...word(i, "what"), ...opt(i, "by"), ...opt(i, "why")],
+  },
+  {
     name: "ivaldi_precedents", command: "precedents", internal: false,
     inputSchema: obj({
       type: str("a furniture type, as console or bed"), text: str("words every match must have"), size: length("overall size in inches, nearest first"),
@@ -196,7 +205,7 @@ export const TOOLS: ToolDef[] = [
     height: length("the leg's outside height: inches as a number or a text, or a formula with named sizes, kept as typed"), angle: length("degrees from flat, 90 when left out"),
     way: { enum: ["up", "down"], description: "up, toward you as you look at the plate's plane, when left out" },
     from: length("how far it stops short of the start of its edge, going round the plate the way a clock does not"), to: length("how far it stops short of the end of its edge"), name: NAMES.name,
-  }),
+  }, { holes: rowsOf(HOLE, 0, "x along the original edge as for from, y up the outside leg, d across. [] clears holes"), slots: rowsOf(SLOT, 1, "same centre as a hole, w along the edge, h up the lip, optional corner radius r. [] clears slots") }, i => [...cuts(i, "holes", "--hole", HOLE), ...cuts(i, "slots", "--slot", SLOT)]),
   {
     name: "ivaldi_step", command: "step", internal: false,
     inputSchema: obj({

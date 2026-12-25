@@ -292,9 +292,9 @@ export function build(params: Record<string, unknown>): Build {
       [x0, x0 + FRAME, ys, ye, RZ, RZ + FRAME], "y", AX.z, "Side rail L + R (7ga std side rail plate welded on both ends)");
     const zc = RZ + FRAME / 2;
     for (const [end, y0] of [["head", FRAME], ["foot", ye]] as const) {
-      sheet(`side-plate.${side}.${end}`, RAILS, `7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side ${side} ${end}`, "Std Bed Plate Side Rail", "sheet 7ga",
+      sheet(`side-plate.${side}.${end}`, RAILS, `7ga Std Bed Plate - Side Rail ${decimal(sw)}x${decimal(sh)} (4 holes ${asSize(v("BED_PLATE_HOLE_D"))}) - Side ${side} ${end}`, "Std Bed Plate Side Rail", "sheet 7ga",
         [x0, x0 + sw, y0, y0 + T7, zc - sh / 2, zc + sh / 2], AX.x, AX.z, sw, sh, CR, sideHoles, sideNotches,
-        "STD side rail plate (shop file), 4 x 5/16 holes");
+        `STD side rail plate (shop file), 4 x ${asSize(v("BED_PLATE_HOLE_D"))} holes`);
     }
     // 1x1x1/8 angle: corner on the rail's inside face, flange top at the rail centre (z 7 on a 6" rail), leg down
     const ax0 = inX > 0 ? x0 + FRAME : x0;
@@ -313,11 +313,11 @@ export function build(params: Record<string, unknown>): Build {
     [W / 2 - 1, W / 2 + 1, ys, ye, RZ, RZ + 1], "y", AX.x, "Center spine, laid flat (2\" wide), 7ga std spine plate welded on both ends");
   const pw = v("BED_PLATE_SPINE_W"), ph = v("BED_PLATE_SPINE_H");
   for (const [end, y0] of [["head", FRAME], ["foot", ye]] as const) {
-    sheet(`spine-plate.${end}`, SPINE, `7ga Std Bed Plate - Center Spine 4.5x1 (2 holes 5/16) - ${end}`, "Std Bed Plate Center Spine", "sheet 7ga",
+    sheet(`spine-plate.${end}`, SPINE, `7ga Std Bed Plate - Center Spine ${decimal(v("BED_PLATE_SPINE_W"))}x${decimal(v("BED_PLATE_SPINE_H"))} (2 holes ${asSize(v("BED_PLATE_HOLE_D"))}) - ${end}`, "Std Bed Plate Center Spine", "sheet 7ga",
       [W / 2 - pw / 2, W / 2 + pw / 2, y0, y0 + T7, RZ, RZ + ph], AX.x, AX.z, pw, ph, CR,
       [-1.75, 1.75].map((dx) => ({ x: pw / 2 + dx, y: ph / 2, d: HD })),
       [-1, 1].flatMap((dx) => [0, ph].map((y) => ({ x: pw / 2 + dx, y, r: NR }))),
-      "STD center spine plate (shop file), 2 x 5/16 holes");
+      `STD center spine plate (shop file), 2 x ${asSize(v("BED_PLATE_HOLE_D"))} holes`);
   }
 
   // ---- pine slats between the side rails (beds.md: 74 on a king), loose on the ledgers, flush with the rail tops

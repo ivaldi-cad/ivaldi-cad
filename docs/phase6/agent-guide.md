@@ -23,6 +23,7 @@ Answers
 Commands
   help        Lists the keys and the mouse on screen, or the commands on the command line. Type ivaldi help followed by a command to read about that command.
   templates   List the templates and their settings. See the kind, default and allowed values for each setting.
+  rules       Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history.
   precedents  What Gerarden has already built of a type: name, type, size, date, status and where its files are. Run it before designing anything new.
   new         Starts a new design. By command, choose a template. Ivaldi saves the first version as v1 unless you name it. On screen, the design starts empty.
   set         Change settings of a design and write the result as the next version, beside the old one.
@@ -67,7 +68,7 @@ Plates and tubes by typing them
   ivaldi new blank@1 --customer "Test" --job "Stand" --item "Stand" --by Claude --why "From scratch" --out "Stand v1.json"   nothing built yet
   ivaldi member "Stand v1.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Claude --why "A side"   a mitred frame; writes Stand v2.json
   ivaldi plate "Stand v2.json" add "Top" stock="sheet 11ga" plane=top at=0,0,30 w=18 h=12 --hole 2,2,3/8 --by Claude --why "The top"
-  ivaldi flange "Stand v3.json" add "Lip" plate="Top" edge=bottom height=2 --by Claude --why "A lip at the front"   an edge bent up (the plate has no holes); the answer gives the flat, the fold lines and the weight
+  ivaldi flange "Stand v3.json" add "Lip" plate="Top" edge=bottom height=2 --by Claude --why "A lip at the front"   an edge bent up; the answer gives the flat, the fold lines and the weight
   ivaldi step "Stand v3.json" list                   the drawn steps; ivaldi step moves, turns off or takes out one
   ivaldi open "Stand v3.json" "caster.step" at=0,0,0 --by Claude --why "The caster we buy"   a supplier's STEP as a bought part, or a DXF as a sketch
 
@@ -112,6 +113,37 @@ Examples:
 ```text
 ivaldi templates
 ivaldi templates bed.platform@1 --json
+```
+
+## ivaldi rules
+
+Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history.
+
+```text
+ivaldi rules [check <file> | load <file> | built-in | draft TOE=3 | drafts | show <draft, number or rule> | approve <draft> | history [number or rule]] [--by "Name"] [--why "..."]
+```
+
+- ivaldi rules                                       whose rules are on
+- ivaldi rules check <file>                          what is wrong with a rule file and on which line, or what it would change
+- ivaldi rules load <file> --by --why                put a shop's file on (asks you to type its id)
+- ivaldi rules built-in --by --why                   go back to the built-in rules (asks you to type built-in)
+- ivaldi rules draft <NUMBER>=<value> --by --why     ask for a change of one number; =waiting when it is not known yet
+- ivaldi rules draft <rule>=on|off --by --why        ask for a rule to be turned on or off
+- ivaldi rules drafts                                the changes asked for and not approved
+- ivaldi rules show <draft number, NUMBER or rule>   a draft beside what is on now, or what a rule is now
+- ivaldi rules approve <draft number> --by           put a draft on (asks you to type the rule's code)
+- ivaldi rules history [NUMBER or rule]              every change: from, to, who, when, why
+- A draft does nothing until a person approves it. Only a person puts rules on: load, built-in and approve need someone typing at a terminal, and the AI connector has none of the three.
+- This does not stop an AI that can run commands on this computer as you. It can open a terminal or change the files itself, so give such an AI its own login if that matters.
+- While a shop's own rules are on, every answer of the ivaldi command ends with whose they are; with the built-in ones it says nothing more. The screen builds by the built-in rules until step AI3b, and the connector builds nothing until then.
+- Money never goes in a rule file.
+
+Examples:
+
+```text
+ivaldi rules
+ivaldi rules draft TOE=3 --by Dave --why "The floor is not level"
+ivaldi rules approve 1 --by Dave
 ```
 
 ## ivaldi precedents
@@ -254,11 +286,12 @@ ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h
 Folds an edge of the sheet up or down. The bend line marks where the fold starts.
 
 ```text
-ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] --by "Name" --why "..." [--version v3] [--out file.json]
+ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]
 ```
 
-- add needs plate= (a plain rectangular steel plate drawn earlier, with square corners and no holes, slots or notches), edge= and height=. An edge holds one flange.
+- add needs plate= (a rectangular steel plate drawn earlier, with square corners and any notches on free edges), edge= and height=. An edge holds one flange.
 - edge= is as you look at the plate on its plane, with its lower left corner at at=. up bends toward you as you look at that plane (up on top, to the front on front, to the right on side) and down away from you.
+- On a flange --hole and --slot use x along the edge from its original start (the direction of from=), y up the outside leg from the virtual sharp. Slot length runs along the edge. Each list replaces that kind of cut. Before removing the flange, clear its cuts. Use holes=none or slots=none on the command line. In the connector send an empty list for holes or slots.
 - height= is the outside size of the leg, from the plate's face on the outside of the bend to the leg's end. The plate's own w= and h= are its outside size with the edges bent square.
 - angle= is degrees from flat: 90 is square (unless given), less is short of it, more leans back over the plate, from 1 to 135.
 - from= and to= stop the flange short of the start and the end of its edge, going round the plate the way a clock does not: left to right along the bottom, up the right, right to left along the top, down the left. Left out or 0, it runs to the corner.

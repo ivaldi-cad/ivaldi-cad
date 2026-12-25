@@ -25,6 +25,7 @@ import { FINISH_WORDS, placement, type Box, type ItemBody, type EndCut, type Fin
 import { isButcherBlock, slabRefusal, stock, TOP_WOODS as ALL_TOPS } from "../stock.ts";
 import { band } from "../band.ts";
 import { v } from "../constants.ts";
+import { asSize } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
 import { checkOutline, type Outline, type Seg } from "../outlines.ts";
 import {
@@ -146,6 +147,8 @@ const outlineOf = (id: string, source: string, raw: { w: number; h: number; oute
 
 export function build(params: Record<string, unknown>): Build {
   const P = readParams(params);
+  // The pedestals stand on bought feet, so no rule can lift them: a shop that wants more is told, not given a table its own check fails.
+  if (PED_Z < v("SHEET_OFF_FLOOR") - 1e-9) throw new Refusal(`The conference table's pedestals stand ${asSize(PED_Z)}" off the floor on their hex feet, and the shop's rule keeps a sheet part ${asSize(v("SHEET_OFF_FLOOR"))}" up (SHEET_OFF_FLOOR, R67), so this table cannot be built by it.`); // CAD: how close two sizes must be to be one
   const L = P.top_l, sub = P.sub_l, W = P.top_w, SUB_W = P.sub_w;
   const custom = L !== SIZES[P.size].L || W !== W_STD || sub !== SIZES[P.size].sub || SUB_W !== 26;
   const ARCH = P.size === "8ft" ? ARCHWAY_8 : ARCHWAY_10;

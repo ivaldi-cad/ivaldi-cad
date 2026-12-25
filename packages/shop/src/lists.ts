@@ -5,10 +5,11 @@
 import { csvCell } from "./csvcell.ts";
 import { modelledOf, solidSizes, type ShopSolid } from "./solids.ts";
 import {
-  CUT_ORDER, cutList, fraction, fractionWithDecimal, howMade, nearestStep, planeFrame, planSticks, SOLID_MATERIALS, walk, sawnLength as sawn, STOCK, stickLength, toSixteenths, v,
+  CUT_ORDER, cutList, feet, fraction, fractionWithDecimal, howMade, nearestStep, planeFrame, planSticks, SOLID_MATERIALS, walk, sawnLength as sawn, STOCK, stickLength, toSixteenths, v,
   type CutList, type Design, type Part, type SteelLine,
   stockWeight, weightText,
 } from "@gerarden-cad/core";
+import { asSize } from "@gerarden-cad/core/rules/words";
 
 // The stick plan lives in core, so the price buys the sticks this list pulls (QA M11).
 export { planSticks };
@@ -100,10 +101,13 @@ export function sawList(pieces: Piece[]): SawList {
     // Each member on the stick its stock is bought in (channel on 20 ft, tube and angle on 24 ft, straps on the blank).
     const st = [...STOCK.values()].find((x) => x.label === m.member);
     const stick = st ? stickLength(st) : m.kind === 1 ? v("STRAP_BLANK") : v("STICK_LENGTH");
-    return { member: m.member, pcs: cuts.length, rows, stick, stickLabel: m.kind === 1 ? `${fraction(stick)}" strap blank` : `${stick / 12}' stick`, sticks: planSticks(cuts, stick) };
+    return { member: m.member, pcs: cuts.length, rows, stick, stickLabel: m.kind === 1 ? `${fraction(stick)}" strap blank` : `${feet(stick)}' stick`, sticks: planSticks(cuts, stick) };
   });
   return { members: out, total: out.reduce((n, m) => n + m.pcs, 0), notHere };
 }
+
+/** The heading over the stock to pull: the shop's own stick and kerf. */
+export const stockHeading = (): string => `${feet(v("STICK_LENGTH"))}' sticks unless noted, ${asSize(v("SAW_KERF"))}" kerf, longest cuts first`;
 
 /** What the printed list says of its solids: none when it has none. */
 export const sawSolidWords = (s: SawList): string[] => [

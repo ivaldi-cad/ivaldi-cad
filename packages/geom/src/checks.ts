@@ -4,6 +4,9 @@
 // N/A means the piece has nothing the rule is about (a bed has no wood top for
 // R31), and says why.
 //
+// Under another shop's rules (step AI3) a check that is no rule of theirs, or is turned off, is N/A, and one whose number
+// they have not given yet is SKIP. Both start "not covered:" and say whose rule it is, so neither reads as a pass.
+//
 // Not here yet, by design: laser cuttability (needs Kyle's minimum hole and
 // hole-to-edge per gauge; Phase 3 with the laser files) and R78 (drawings,
 // Phase 3). The interior of chunk 5d (R42 floor, dividers and shelves, R57
@@ -16,11 +19,18 @@
 // R13, R38, R12, R34, R36 strap edges, R48a boards, mesh diamonds tall) are real.
 // A wall panel (wall.*) has its own two (the angle frame 1 behind the face, the
 // keyhole plates 16 o.c. with their pads); the carcass rules are N/A on it.
+import { bendClearanceNotes } from "@gerarden-cad/core/flange-part";
 import { cutCode, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type PanelPart, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";
 import { stepWords } from "@gerarden-cad/core/words/steps";
-import { decimal, fraction as fmtInches, IN_PER_FT } from "@gerarden-cad/core/units";
+import { decimal, feet, fraction as fmtInches, IN_PER_FT } from "@gerarden-cad/core/units";
 import type { StepInfo } from "@gerarden-cad/core/steps";
-import { SLIDE_BLANKS, v } from "@gerarden-cad/core/constants";
+import { SLIDE_BLANKS } from "@gerarden-cad/core/constants";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { GERARDEN, type GerardenKey } from "@gerarden-cad/core/rules/gerarden";
+import { Waiting, type RuleSet } from "@gerarden-cad/core/rules/load";
+import { CHECK_IDS } from "@gerarden-cad/core/rules/schema";
+import { asSize } from "@gerarden-cad/core/rules/words";
+import { ruleName } from "@gerarden-cad/core/words/sizes-checks";
 import { templateKind } from "@gerarden-cad/core/kind";
 import { solidsNotChecked, solidsNotCheckedNamed, solidsWith, type SolidPart } from "@gerarden-cad/core/solids";
 import { stickLength, stock } from "@gerarden-cad/core/stock";
@@ -36,6 +46,24 @@ export interface Check { rule: string; name: string; state: State; measured: str
 export interface Subject { template: string; wallHung?: boolean; expects?: string[]; choices?: string[]; kitchen?: "base" | "upper" }
 
 const n3 = (x: number) => x.toFixed(3);
+/** The numbers asked for since the last row that the shop has not given yet: that row is no answer. */
+let missing = new Set<string>();
+/** Something worked out from the rules that are on, or undefined, noted as missing, when a number it needs is waiting. */
+function ask<T>(make: () => T): T | undefined {
+  try { return make(); } catch (e) { if (!(e instanceof Waiting)) throw e; missing.add(e.key); return undefined; }
+}
+/** A shop number. One that is waiting is noted, and the built-in one stands in only so the row can be made and then marked not covered. */
+const v = (k: GerardenKey): number => ask(() => activeRules().num(k)) ?? GERARDEN.num(k);
+/** The rows made since the last call, marked not covered when a number they were made with is waiting. */
+function judged(rows: Check[]): Check[] {
+  const keys = [...missing];
+  missing = new Set();
+  return keys.length ? rows.map((c) => ({ rule: c.rule, name: c.name, state: "SKIP", measured: `${NOT_COVERED} ${activeRules().name} has not given ${keys.join(", ")} yet`, expected: "" })) : rows;
+}
+const NOT_COVERED = "not covered:";
+/** One answer in three words for every row: what is not covered says why in measured, and only SKIP holds up a release. */
+export const verdict = (c: Check): "pass" | "fail" | "not covered" => c.state === "PASS" ? "pass" : c.state === "FAIL" ? "fail" : "not covered";
+
 const isBed = (p: Subject) => templateKind(p.template) === "bed";
 const isWall = (p: Subject) => templateKind(p.template) === "wall";
 const isTable = (p: Subject) => templateKind(p.template) === "table";
@@ -48,7 +76,29 @@ const SLIDE_PLATE = "slide plate 1/8x1-5/8";
 
 /** solids: the design's modelled solids with what the solid modeller found of each, which has to be asked first (server solidsLeftOut). */
 export function runChecks(parts: Part[], piece: Subject, solids: readonly SolidPart[] = solidsWith(parts)): Check[] {
-  return templateKind(piece.template) === "blank" ? scratchChecks(parts, piece, solids) : pieceChecks(parts, piece, solids);
+  missing = new Set(); // a check that stopped part way leaves nothing for this one
+  const rows = templateKind(piece.template) === "blank" ? scratchChecks(parts, piece, solids) : pieceChecks(parts, piece, solids);
+  const set = activeRules();
+  return set === GERARDEN ? rows : rows.map((c) => asShopSays(c, set, piece));
+}
+
+/** Which check a row is. The rows are written with the built-in code and name; a leg table's top and gussets are checks of their own. */
+export function checkOf(c: Check, piece: Subject): string | undefined {
+  const id = CHECK_BY_NAME.get(`${c.rule} ${c.name}`);
+  return isLegTable(piece) ? { "top.overhang": "legtable.overhang", "top.gussets": "legtable.gussets" }[id ?? ""] ?? id : id;
+}
+const CHECK_BY_NAME: ReadonlyMap<string, string> = new Map([["R43 Panel = angle OD - 5/8", "panel.fit"], // the short name it has with no framed panel
+  ...CHECK_IDS.filter((id) => !id.startsWith("legtable.o") && id !== "legtable.gussets").map((id): [string, string] => { const r = GERARDEN.rule(id)!; return [`${r.code} ${r.name}`, id]; })]);
+
+/** A row under another shop's rules: their code and name for it, or why it is not covered. */
+function asShopSays(c: Check, set: RuleSet, piece: Subject): Check {
+  const id = checkOf(c, piece);
+  if (!id) return c; // the solid modeller's own check, which is no shop's rule
+  const r = set.rule(id);
+  if (!r) return { rule: id, name: c.name, state: "N/A", measured: `${NOT_COVERED} this is not one of ${set.name}'s rules`, expected: "" };
+  const name = ruleName(r, set);
+  if (!r.on) return { rule: r.code, name, state: "N/A", measured: `${NOT_COVERED} ${set.name} has this rule turned off`, expected: "" };
+  return { ...c, rule: r.code, name, ...(c.state === "SKIP" || c.state === "N/A" ? { expected: "" } : {}) }; // nothing was measured, so no number to expect
 }
 
 /**
@@ -64,7 +114,7 @@ function scratchChecks(parts: Part[], piece: Subject, modelled: readonly SolidPa
   if (!parts.some(isSolid) && !modelled.some((s) => s.box)) return [{ rule: "R83", name: "Z up, base at Z = 0", state: "N/A", measured: modelled.length ? "no solid is measured yet" : "nothing is drawn yet", expected: "base at z 0.000" }];
   const why = "drawn from scratch: there is no furniture of this kind to check";
   return pieceChecks(parts, piece, modelled).map((c) => c.rule === "R67" ? { ...c, state: "N/A", measured: "drawn from scratch: a part on its own, not a sheet inside floor-standing furniture", expected: "" }
-    : c.state === "SKIP" && SCRATCH_NA.has(`${c.rule} ${c.name}`) ? { ...c, state: "N/A", measured: why, expected: "" } : c);
+    : c.state === "SKIP" && !c.measured.startsWith(NOT_COVERED) && SCRATCH_NA.has(`${c.rule} ${c.name}`) ? { ...c, state: "N/A", measured: why, expected: "" } : c);
 }
 /** The furniture rules a design from scratch has nothing to check for, by rule and name: a case's legs, face frame, back frame and top. */
 const SCRATCH_NA: ReadonlySet<string> = new Set(["R32 Legs to the floor", "R6 Face frame recessed 1 behind the legs", "CG 1 Back frame recessed 1 in from the back legs",
@@ -73,7 +123,7 @@ const SCRATCH_NA: ReadonlySet<string> = new Set(["R32 Legs to the floor", "R6 Fa
 function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart[]): Check[] {
   const solids = parts.filter(isSolid);
   const out: Check[] = [];
-  const add = (c: Check) => out.push(c);
+  const add = (...cs: Check[]) => out.push(...judged(cs));
 
   // R83: Z up, base at Z = 0.
   // A piece standing on bought feet (the conference table's threaded hex feet) has its floor where the feet are; so has a case on
@@ -106,10 +156,10 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
     const onCap = legs.filter((p) => Math.abs(worldBox(p)[4]) > 0.0005 && capUnder(p)).length;
     const onCaster = legs.filter((p) => Math.abs(worldBox(p)[4]) > 0.0005 && casterUnder(p)).length;
     add({ rule: "R32", name: "Legs to the floor", state: off.length ? "FAIL" : "PASS",
-      measured: onCasters ? `${legs.length - off.length} of ${legs.length} legs reach the floor, ${onCaster} on a 1/4 caster plate on a caster (R56)`
+      measured: onCasters ? `${legs.length - off.length} of ${legs.length} legs reach the floor, ${onCaster} on a ${asSize(v("CASTER_PLATE_T"))} caster plate on a caster (R56)`
         : legCaps.length || onCap ? `${legs.length - off.length} of ${legs.length} legs reach the floor, ${onCap} on a welded ${(piece.choices ?? []).includes("standing") ? "bottom plate (it stands on a base, Client A 5)" : "end cap (it hangs, R32)"}`
         : `${legs.length - off.length} of ${legs.length} legs at z 0; lowest point off the floor ${n3(Math.max(...legs.map((p) => Math.abs(worldBox(p)[4]))))}`,
-      expected: onCasters ? "every leg on a 1/4 caster plate with a caster under it to the floor (R56; no toe on casters, Client B kitchen 9)"
+      expected: onCasters ? `every leg on a ${asSize(v("CASTER_PLATE_T"))} caster plate with a caster under it to the floor (R56; no toe on casters, Client B kitchen 9)`
         : "every leg at z 0.000, or on a 1/8 end cap welded on its bottom at z 0 where the case hangs (R32, Dave 2026-12-11)",
       parts: off.map((p) => onCasters ? `${p.name}: ${n3(worldBox(p)[4])} off the floor with no caster under it` : legCaps.length ? `${p.name}: ${n3(worldBox(p)[4])} off the floor with no end cap under it` : p.name) });
     // R56 (team): "Casters: locking on all four, plate mount, on 1/4" steel mount plates (R57)". On a piece with casters only.
@@ -143,7 +193,7 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
 
   // R16: nothing longer than its stock; cut lengths read to 1/16. A slide plate is cut from the Blum mount blank of the slide it
   // carries (R16 table; QA 2026-12-09, M15), found by its drawer's slides (drawer.<k>.plate.* beside drawer.<k>.slides).
-  const long: string[] = [];
+  const long: string[] = [], blanks = ask(() => ({ ...SLIDE_BLANKS })) ?? {};
   let worst = 0, worstName = "";
   for (const p of solids) {
     if (p.shape !== "linear" && p.shape !== "board") continue;
@@ -151,18 +201,18 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
     if (s.id === SLIDE_PLATE) {
       const slide = parts.find((q) => q.shape === "item" && q.role === `drawer.${seg(p.role)[1]}.slides`);
       const size = slide ? Number(slide.stock.replace(/^slide /, "")) : NaN;
-      const blank = SLIDE_BLANKS[size];
+      const blank = blanks[size];
       if (blank === undefined) long.push(`${p.name} (no Blum slide beside it, so no blank to cut it from)`);
       else if (p.length > blank + 1e-9) long.push(`${p.name} (${fmtInches(p.length)} > ${fmtInches(blank)}, its ${size}in Blum mount blank)`);
     } else {
-      const max = stickLength(s);
+      const max = ask(() => stickLength(s)) ?? Infinity;
       if (p.length > max) long.push(`${p.name} (${fmtInches(p.length)} > ${fmtInches(max)})`);
     }
     const r = Math.abs(p.length - Math.round(p.length * 16) / 16);
     if (r > worst) { worst = r; worstName = `${p.name} cut at ${fmtInches(p.length)}`; }
   }
   add({ rule: "R16", name: "No part longer than its stock", state: long.length ? "FAIL" : "PASS",
-    measured: long.length ? long.join("; ") : "all within their stock", expected: `steel within ${fmtInches(v("STICK_LENGTH"))} (24 ft), channel within its 20 ft stick, straps within their ${fmtInches(v("STRAP_BLANK"))} blank, slide plates within their Blum mount blank (${Object.values(SLIDE_BLANKS).map(fmtInches).join(", ").replace(/, (?=[^,]*$)/, " or ")})`, parts: long });
+    measured: long.length ? long.join("; ") : "all within their stock", expected: `steel within ${fmtInches(v("STICK_LENGTH"))} (${feet(v("STICK_LENGTH"))} ft), channel within its 20 ft stick, straps within their ${fmtInches(v("STRAP_BLANK"))} blank, slide plates within their Blum mount blank (${Object.values(blanks).map(fmtInches).join(", ").replace(/, (?=[^,]*$)/, " or ")})`, parts: long });
   // Reported, not judged: rounding to 1/16 moves a length at most 1/32, so the
   // number shows how far the cut list is from the model (a question for Dave).
   add({ rule: "R64", name: "Cut list lengths to 1/16 (rounding from the model)", state: worst <= 1 / 32 + 1e-9 ? "PASS" : "FAIL",
@@ -255,7 +305,7 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
         }
       }
       add({ rule: "R48a", name: "Panel boards: full 5\" boards centred, equal fillers", state: wrong.length ? "FAIL" : "PASS",
-        measured: `${boarded.length - wrong.length} of ${boarded.length} panels laid out by R48a`, expected: "floor(width / 5) boards of 5, the rest split equally at both edges", parts: wrong });
+        measured: `${boarded.length - wrong.length} of ${boarded.length} panels laid out by R48a`, expected: `floor(width / ${asSize(v("BOARD_W"))}) boards of ${asSize(v("BOARD_W"))}, the rest split equally at both edges`, parts: wrong });
     } else add({ rule: "R48a", name: "Panel boards: full 5\" boards centred, equal fillers", state: "N/A", measured: "no panels modelled as boards", expected: "" });
   } else {
     add({ rule: "R43", name: "Panel = angle OD - 5/8", state: "N/A", measured: "no framed panels", expected: "" });
@@ -300,15 +350,15 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
   if (isLegTable(piece)) {
     for (const [rule, nm, what] of [["R6", "Face frame recessed 1 behind the legs", "face frame"], ["CG 1", "Back frame recessed 1 in from the back legs", "back frame"],
       ["R32", "Toe 2: bottom face-frame rail 2 off the floor", "face frame"]] as const) add({ rule, name: nm, state: "N/A", measured: `a table on legs has no ${what}`, expected: "" });
-    for (const c of legTableTop(solids, piece)) add(c);
+    add(...legTableTop(solids, piece));
   } else if (notCase(piece) || isWall(piece)) {
     for (const [rule, nm, what] of [["R6", "Face frame recessed 1 behind the legs", "face frame"], ["CG 1", "Back frame recessed 1 in from the back legs", "back frame"],
       ["R32", "Toe 2: bottom face-frame rail 2 off the floor", "face frame"], ["R31", "Top overhang 1 each side", "top"], ["R17", "Top gussets", "top"]] as const) {
       add({ rule, name: nm, state: "N/A", measured: `a ${isWall(piece) ? "wall panel" : notCase(piece)} has no ${what === "top" ? "case top on legs" : what}`, expected: "" });
     }
-  } else for (const c of carcassChecks(solids, parts.flatMap((p) => (p.role.startsWith("sink.") && p.shape === "item" ? (p.bodies ?? []).map(({ box: [a, b] }) => (a + b) / 2) : [])), piece.choices ?? [], hungAs(piece))) add(c);
+  } else add(...carcassChecks(solids, parts.flatMap((p) => (p.role.startsWith("sink.") && p.shape === "item" ? (p.bodies ?? []).map(({ box: [a, b] }) => (a + b) / 2) : [])), piece.choices ?? [], hungAs(piece)));
   // The wall panel's own rules (case-goods-common, wall-hung framed panel, Dave 2026-12-07).
-  if (isWall(piece)) for (const c of wallPanelChecks(solids)) add(c);
+  if (isWall(piece)) add(...wallPanelChecks(solids));
 
   // Fronts and sides (chunk 5b): doors, hinges, catches, side panels, mesh.
   if (notCase(piece)) {
@@ -319,19 +369,19 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
       ["R34", "Side panels: one angle frame, 1 in from the legs", "side panel"], ["R12", "No mesh on drawer faces or shelves", "mesh"], ["4.3", "Mesh diamonds tall", "mesh"]] as const) {
       add({ rule, name: nm, state: "N/A", measured: `a ${notCase(piece)} has no ${what}`, expected: "" });
     }
-  } else for (const c of frontChecks(solids, items, piece.kitchen)) add(c);
+  } else add(...frontChecks(solids, items, piece.kitchen));
 
   // Drawers (chunk 5c): slide plates, boxes, faces, handles, the strap under each box.
   const DRAWER_RULES = [["R9", "Drawer faces overlap their opening 1/4 on every side"], ["R16", "Slide plates: 1/8 x 1-5/8, the face-frame depth - 1/2, on the rails"],
     ["R53", "Drawer boxes: plate opening - 13/32 by the opening - 1; box and slide inside the carcass"], ["R37", "Drawer faces graduated, the top 6-1/2 to 7-1/2"],
     ["R38", "Drawer handles centred on the face at mid-height, horizontal"], ["CG 3", "A 1-1/2 strap under every drawer box"]] as const;
   if (notCase(piece)) for (const [rule, nm] of DRAWER_RULES) add({ rule, name: nm, state: "N/A", measured: `a ${notCase(piece)} has no case drawers`, expected: "" });
-  else for (const c of drawerChecks(solids, items, DRAWER_RULES)) add(c);
+  else add(...drawerChecks(solids, items, DRAWER_RULES));
 
   // The interior (chunk 5d): floor, dividers, backer. A leg table's lower shelf and its ledgers are measured on their own (R42).
   if (isLegTable(piece)) {
     add({ rule: "R42", name: "Floor and dividers fit the case", state: "N/A", measured: "a table on legs has no floor or dividers", expected: "" });
-    for (const c of legTableShelf(solids, piece.expects ?? [])) add(c);
+    add(...legTableShelf(solids, piece.expects ?? []));
     add({ rule: "R57", name: "Backer laps 3/4", state: "N/A", measured: "a table on legs has no backer", expected: "" });
   } else if (notCase(piece)) {
     const k = notCase(piece);
@@ -339,7 +389,7 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
     add({ rule: "R42", name: "Shelves fit the case", state: "N/A", measured: `a ${k} has no shelves`, expected: "" });
     add({ rule: "R42", name: "Shelf ledgers", state: "N/A", measured: `a ${k} has no shelves`, expected: "" });
     add({ rule: "R57", name: "Backer laps 3/4", state: "N/A", measured: `a ${k} has no backer`, expected: "" });
-  } else for (const c of interiorChecks(solids, piece.expects ?? [], piece.choices ?? [], hungAs(piece))) add(c);
+  } else add(...interiorChecks(solids, piece.expects ?? [], piece.choices ?? [], hungAs(piece)));
 
   // R68 (chunk 5e): every door through its swing, every drawer through its travel.
   if (notCase(piece)) add({ rule: "R68", name: "Doors and drawers clear their travel", state: "N/A", measured: `a ${notCase(piece)} has no door or drawer`, expected: "" });
@@ -347,6 +397,7 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
 
   // R63 (Dave 2026-11-20; DECISIONS 2026-12-10, Client A 11): on a lit piece only, since lights are asked per job.
   if ((piece.choices ?? []).includes("lights") || parts.some((p) => seg(p.role)[0] === "light")) add(lightCheck(parts));
+  out.push(...bendClearanceNotes(parts));
   return out;
 }
 
@@ -379,7 +430,7 @@ function casterCheck(legs: Solid[], solids: Solid[], casters: CasterBody[]): Che
   let names = "";
   for (const leg of legs) {
     const pl = casterPlateUnder(leg, solids);
-    if (!pl) { bad.push(`${leg.name}: no 1/4 mount plate on its foot`); continue; }
+    if (!pl) { bad.push(`${leg.name}: no ${asSize(v("CASTER_PLATE_T"))} mount plate on its foot`); continue; }
     const s = stock(pl.stock);
     if (s.kind !== "sheet" || Math.abs(s.t - v("CASTER_PLATE_T")) > 1e-9) { bad.push(`${pl.name}: ${s.label}, R56 wants ${fmtInches(v("CASTER_PLATE_T"))}`); continue; }
     const c = casterBodyUnder(pl, casters);
@@ -390,9 +441,9 @@ function casterCheck(legs: Solid[], solids: Solid[], casters: CasterBody[]): Che
     if (!names.includes(kind)) names = names ? `${names}, ${kind}` : kind;
   }
   return { rule: "R56", name: "Casters: locking on all four, on 1/4 mount plates", state: bad.length ? "FAIL" : "PASS",
-    measured: bad.length ? `${legs.length - bad.length} of ${legs.length} legs on a 1/4 plate with a locking caster under it to the floor`
-      : `${legs.length} casters, each a locking plate caster (${names}) under a 1/4 plate welded on a leg's foot, to the floor`,
-    expected: "every leg on a 1/4 mount plate welded on its foot, a locking plate caster under each, reaching the floor (R56, R57)", parts: bad };
+    measured: bad.length ? `${legs.length - bad.length} of ${legs.length} legs on a ${asSize(v("CASTER_PLATE_T"))} plate with a locking caster under it to the floor`
+      : `${legs.length} casters, each a locking plate caster (${names}) under a ${asSize(v("CASTER_PLATE_T"))} plate welded on a leg's foot, to the floor`,
+    expected: `every leg on a ${asSize(v("CASTER_PLATE_T"))} mount plate welded on its foot, a locking plate caster under each, reaching the floor (R56, R57)`, parts: bad };
 }
 
 /**
@@ -416,8 +467,9 @@ function lightCheck(parts: Part[]): Check {
   if (drivers !== 1) bad.push(drivers ? `${drivers} drivers` : "no 24 V Class 2 driver");
   if (switches !== 1) bad.push(switches ? `${switches} switches` : "no switch");
   let holes = 0;
+  const hole = asSize(v("GROMMET_HOLE_D"));
   for (const p of parts) {
-    const named = p.name.match(/\((\d+) x 1\/2 grommet holes?\)/);
+    const said = p.name.match(/\((\d+) x ([\d./-]+) grommet holes?\)/), named = said?.[2] === hole ? said : null;
     const has = p.shape === "linear" ? p.features.filter((f) => f.kind === "grommet hole").length
       : p.shape === "sheet" && named ? p.holes.filter((h) => Math.abs(h.d - v("GROMMET_HOLE_D")) < 1e-9).length : 0;
     if (named && Number(named[1]) !== has) bad.push(`${p.name}: named with ${named[1]} grommet hole${named[1] === "1" ? "" : "s"}, has ${has}`);
@@ -428,7 +480,7 @@ function lightCheck(parts: Part[]): Check {
   if (grommets !== holes) bad.push(count);
   return { rule: "R63", name: "Lights: a strip in a channel on every run, a driver and a switch, a 1/2 hole for every grommet", state: bad.length ? "FAIL" : "PASS",
     measured: `${unlit ? `${runs.length - unlit} of ${runs.length} runs a strip in its channel` : `${runs.length} run${runs.length === 1 ? "" : "s"}, each a strip in its channel`}; ${drivers} driver${drivers === 1 ? "" : "s"}, ${switches} switch${switches === 1 ? "" : "es"}; ${count}`,
-    expected: "every run a strip inside its channel; one 24 V Class 2 driver and one switch; a 1/2 hole for each grommet the job lists (R63)", parts: bad };
+    expected: `every run a strip inside its channel; one 24 V Class 2 driver and one switch; a ${hole} hole for each grommet the job lists (R63)`, parts: bad };
 }
 
 /**
@@ -510,7 +562,7 @@ function carcassChecks(solids: Solid[], sinks: number[] = [], choices: string[] 
     const rec = face.map((p) => worldBox(p)[2] - legY);
     const bad = face.filter((_, i) => Math.abs(rec[i]! - v("FACE_RECESS")) > TOL);
     out.push({ rule: "R6", name: "Face frame recessed 1 behind the legs", state: bad.length ? "FAIL" : "PASS",
-      measured: `${face.length - bad.length} of ${face.length} face-frame members at ${[...new Set(rec.map(n3))].join(", ")} behind the leg face`, expected: "every member 1.000", parts: names(bad) });
+      measured: `${face.length - bad.length} of ${face.length} face-frame members at ${[...new Set(rec.map(n3))].join(", ")} behind the leg face`, expected: `every member ${n3(v("FACE_RECESS"))}`, parts: names(bad) });
   }
   // Back frame: 1 in from the back face of the back legs (case-goods-common section 1; DECISIONS 8 Dec, Client C v8 the house way).
   if (!backFrame.length || !back.length) out.push({ rule: "CG 1", name: "Back frame recessed 1 in from the back legs", state: "SKIP", measured: `no ${backFrame.length ? "back legs" : "back frame"} found (roles back.* and frame.leg.B*)`, expected: "1.000" });
@@ -524,21 +576,21 @@ function carcassChecks(solids: Solid[], sinks: number[] = [], choices: string[] 
     out.push({ rule: "CG 1", name: "Back frame recessed 1 in from the back legs", state: bad.length ? "FAIL" : "PASS",
       measured: `${backFrame.length - bad.length} of ${backFrame.length} back-frame members at ${[...new Set((upper ? rest : rec).map(n3))].join(", ")} in from the leg face`
         + (upper ? `, the 2x2 hanging rail flush with the back legs (${upper})` : ""),
-      expected: upper ? `every member 1.000, the hanging rail 0.000 (${upper}, Dave 2026-12-10)` : "every member 1.000", parts: names(bad) });
+      expected: upper ? `every member ${n3(v("BACK_RECESS"))}, the hanging rail 0.000 (${upper}, Dave 2026-12-10)` : `every member ${n3(v("BACK_RECESS"))}`, parts: names(bad) });
   }
   // R32: the bottom face-frame rail starts 2 above the floor; on the floor when the client chose no toe (Client C v8, Dave
   // 2026-12-10). Over bays whose appliance stands on the room floor the front rails are split, one a run of the other bays.
-  const standing = choices.includes("standing"), noToe = choices.includes("no_toe") || upper || standing, toe = noToe ? 0 : v("TOE");
+  const standing = choices.includes("standing"), noToe = choices.includes("no_toe") || upper || standing, toe = () => noToe ? 0 : v("TOE");
   // On casters (Client B kitchen 9: "No toe on casters (R56 lifts it)"): the bottom rails start at the legs' foot, on the caster plates.
   const casters = choices.includes("casters"), legFoot = legs.length ? Math.min(...legs.map((p) => worldBox(p)[4])) : NaN;
   const bottom = face.filter((p) => /^face\.rail\.bottom(\.\d+)?$/.test(p.role));
   if (!bottom.length) out.push({ rule: "R32", name: "Toe 2: bottom face-frame rail 2 off the floor", state: "SKIP", measured: "no bottom face-frame rail found (role face.rail.bottom)", expected: "2.000" });
   else {
     const z = bottom.map((p) => worldBox(p)[4]);
-    const bad = bottom.filter((_, i) => Math.abs(z[i]! - (casters ? legFoot : toe)) > TOL);
+    const bad = bottom.filter((_, i) => Math.abs(z[i]! - (casters ? legFoot : toe())) > TOL);
     out.push({ rule: "R32", name: "Toe 2: bottom face-frame rail 2 off the floor", state: bad.length ? "FAIL" : "PASS",
       measured: `bottom rail${bottom.length === 1 ? "" : "s"} at z ${[...new Set(z.map(n3))].join(", ")}${casters ? " (on casters: no toe, the casters lift it, Client B kitchen 9)" : upper ? ` (${upper}: no toe)` : standing ? " (a hutch standing on a base: no toe)" : noToe ? " (the client's choice: no toe)" : ""}`,
-      expected: casters ? `${n3(legFoot)}, at the legs' foot on the caster plates (no toe on casters, Client B kitchen 9, Dave 2026-12-10)` : upper ? `0.000, at the legs' foot (${upper}, Dave 2026-12-10)` : noToe ? "0.000, on the floor (the client's choice; R32 is 2)" : "2.000", parts: names(bad) });
+      expected: casters ? `${n3(legFoot)}, at the legs' foot on the caster plates (no toe on casters, Client B kitchen 9, Dave 2026-12-10)` : upper ? `0.000, at the legs' foot (${upper}, Dave 2026-12-10)` : noToe ? `0.000, on the floor (the client's choice; R32 is ${asSize(v("TOE"))})` : n3(v("TOE")), parts: names(bad) });
   }
 
   // R31: the top 1 past the outside face of the legs on all four sides, sitting on the legs. A top in
@@ -556,7 +608,7 @@ function carcassChecks(solids: Solid[], sinks: number[] = [], choices: string[] 
     const seat = t[4] - l[5];
     out.push({ rule: "R31", name: "Top overhang 1 each side", state: off.length || Math.abs(seat) > TOL ? "FAIL" : "PASS",
       measured: `left ${n3(oh.left)}, right ${n3(oh.right)}, front ${n3(oh.front)}, back ${n3(oh.back)}; top ${n3(seat)} above the leg tops${flush ? " (the client's choice: flush at the ends)" : ""}${upper ? ` (${upper}: flush at the back)` : ""}`,
-      expected: flush ? "0.000 at the ends (the client's choice; R31 is 1), 1.000 front and back; top on the legs (0.000)" : "1.000 on all four sides; top on the legs (0.000)", parts: [...off.map((k) => `${k} overhang`), ...(Math.abs(seat) > TOL ? ["top not on the legs"] : [])] });
+      expected: flush ? `0.000 at the ends (the client's choice; R31 is ${asSize(v("TOP_OVERHANG"))}), ${n3(v("TOP_OVERHANG"))} front and back; top on the legs (0.000)` : `${n3(v("TOP_OVERHANG"))} on all four sides; top on the legs (0.000)`, parts: [...off.map((k) => `${k} overhang`), ...(Math.abs(seat) > TOL ? ["top not on the legs"] : [])] });
   }
 
   // R17: the shop's gusset, 3 per long rail up to 60" plus one per rail for each full 16" beyond (DECISIONS 8 Dec),
@@ -640,7 +692,7 @@ function carcassChecks(solids: Solid[], sinks: number[] = [], choices: string[] 
     const split = new Set(railSets.map((set) => lenOf(set).toFixed(3))).size > 1;
     out.push({ rule: "R17", name: "Top gussets", state: bad.length ? "FAIL" : "PASS",
       measured: `${railSets.map((set) => `${set[0]} ${count[set[0]]}${split ? ` on ${fmtInches(lenOf(set))}` : ""}${set[0] === "front" && movedBySink ? ` (${movedBySink} moved onto the side rails beside the sinks, their slots with the grain as drawn)` : ""}`).join(", ")}${split ? "" : ` on ${fmtInches(R)} rails`} (a ${fmtInches(L)} top)${besideFloor ? `; ${besideFloor} on the side and depth rails beside the appliances on the room floor (the client's choice)` : ""}; ${gussets.length} gussets, all 11 ga shop gussets flush under the top with the slot across the grain${bad.length ? " except as listed" : ""}`,
-      expected: `${want} on each long rail (3 up to a 60" rail, plus one per rail for each 16" beyond)`, parts: bad });
+      expected: `${want} on each long rail (${v("GUSSET_PER_RAIL")} up to a ${asSize(v("GUSSET_BASE_W"))}" rail, plus one per rail for each ${asSize(v("GUSSET_STEP_W"))}" beyond)`, parts: bad });
   }
   return out;
 }
@@ -676,7 +728,7 @@ function legTableTop(solids: Solid[], piece: Subject): Check[] {
   const seat = t[4] - fr[5];
   out.push({ rule: "R31", name: OVER, state: off.length || !flush || Math.abs(seat) > TOL ? "FAIL" : "PASS",
     measured: `left ${n3(oh.left)}, right ${n3(oh.right)}, front ${n3(oh.front)}, back ${n3(oh.back)}; the frame ${flush ? "flush with" : "not flush with"} the legs' outer faces; top ${n3(seat)} above the frame`,
-    expected: "1.000 on all four sides; the frame's outer faces on the legs'; the top on the frame (0.000)",
+    expected: `${n3(v("TOP_OVERHANG"))} on all four sides; the frame's outer faces on the legs'; the top on the frame (0.000)`,
     parts: [...off, ...(flush ? [] : ["frame not flush with the legs"]), ...(Math.abs(seat) > TOL ? ["top not on the frame"] : [])] });
 
   // The open spans along the frame: between the short rails' inside faces, split by the cross rails.
@@ -756,30 +808,30 @@ function legTableShelf(solids: Solid[], expects: string[]): Check[] {
   const wood = shelf.shape === "panel";
   const fit: string[] = [];
   const want = { left: wl + v("FLOOR_END_PLAY"), right: wr - v("FLOOR_END_PLAY"), depth: yb - yf - v("FLOOR_DEPTH_UNDER") };
-  if (Math.abs(sb[0] - want.left) > TOL || Math.abs(sb[1] - want.right) > TOL) fit.push(`ends ${n3(sb[0] - wl)} and ${n3(wr - sb[1])} off the legs, wanted 0.250`);
-  if (Math.abs(sb[3] - sb[2] - want.depth) > TOL) fit.push(`${fmtInches(sb[3] - sb[2])} deep, wanted ${fmtInches(want.depth)} (1/8 under the ${fmtInches(yb - yf)} between the legs)`);
+  if (Math.abs(sb[0] - want.left) > TOL || Math.abs(sb[1] - want.right) > TOL) fit.push(`ends ${n3(sb[0] - wl)} and ${n3(wr - sb[1])} off the legs, wanted ${n3(v("FLOOR_END_PLAY"))}`);
+  if (Math.abs(sb[3] - sb[2] - want.depth) > TOL) fit.push(`${fmtInches(sb[3] - sb[2])} deep, wanted ${fmtInches(want.depth)} (${asSize(v("FLOOR_DEPTH_UNDER"))} under the ${fmtInches(yb - yf)} between the legs)`);
   if (sb[2] < yf - TOL || sb[3] > yb + TOL) fit.push("runs past the legs front or back (it would need a notch, R42a)");
   const seat = wood ? sb[4] - lowTop : sb[5] - lowTop;
   if (Math.abs(seat) > TOL) fit.push(wood ? `its underside ${n3(seat)} off the low frame's top` : `its top ${n3(seat)} off the low frame's top`);
   const out: Check[] = [{ rule: "R42", name: FIT, state: fit.length ? "FAIL" : "PASS",
     measured: `${wood ? "wood" : "16 ga"} shelf ${fmtInches(sb[1] - sb[0])} x ${fmtInches(sb[3] - sb[2])} between legs ${fmtInches(wr - wl)} x ${fmtInches(yb - yf)} apart inside, ${wood ? "on the ledgers at" : "its top flush with"} the low frame's top`,
-    expected: "1/4 off the legs at each end, 1/8 under the depth between them, wholly between the legs (R42, R42a)", parts: fit }];
+    expected: `${asSize(v("FLOOR_END_PLAY"))} off the legs at each end, ${asSize(v("FLOOR_DEPTH_UNDER"))} under the depth between them, wholly between the legs (R42, R42a)`, parts: fit }];
   const lg = (k: string) => solids.find((p) => p.role === `ledger.low.${k}`);
   const ledgers = ["F", "B", "L", "R"].map(lg);
   const lbad: string[] = [];
   if (ledgers.some((x) => !x)) lbad.push(`${ledgers.filter(Boolean).length} of 4 ledgers (ledger.low.F, B, L, R)`);
   else {
     const [F, B, Lt, R] = ledgers.map((p) => worldBox(p!));
-    const longWant = wr - wl - v("LEDGER_LONG_SHORT"), endWant = yb - yf - v("LEDGER_UNDER");
-    for (const [k, b, len, a0, a1, i] of [["front", F!, longWant, wl + 1, wr - 1, 0], ["back", B!, longWant, wl + 1, wr - 1, 0], ["left", Lt!, endWant, yf + 1, yb - 1, 2], ["right", R!, endWant, yf + 1, yb - 1, 2]] as const) {
-      if (Math.abs(b[i + 1]! - b[i]! - len) > TOL || Math.abs(b[i]! - a0) > TOL || Math.abs(b[i + 1]! - a1) > TOL) lbad.push(`${k} ledger ${fmtInches(b[i + 1]! - b[i]!)}, wanted ${fmtInches(len)}, 1 short of each end`);
+    const longWant = wr - wl - v("LEDGER_LONG_SHORT"), endWant = yb - yf - v("LEDGER_UNDER"), long = v("LEDGER_LONG_SHORT") / 2, end = v("LEDGER_UNDER") / 2;
+    for (const [k, b, len, a0, a1, i] of [["front", F!, longWant, wl + long, wr - long, 0], ["back", B!, longWant, wl + long, wr - long, 0], ["left", Lt!, endWant, yf + end, yb - end, 2], ["right", R!, endWant, yf + end, yb - end, 2]] as const) {
+      if (Math.abs(b[i + 1]! - b[i]! - len) > TOL || Math.abs(b[i]! - a0) > TOL || Math.abs(b[i + 1]! - a1) > TOL) lbad.push(`${k} ledger ${fmtInches(b[i + 1]! - b[i]!)}, wanted ${fmtInches(len)}, ${asSize(i ? end : long)} short of each end`);
       if (Math.abs(b[5] - sb[4]) > TOL) lbad.push(`${k} ledger's top ${n3(b[5] - sb[4])} off the shelf's underside`);
     }
     if (Math.abs(F![2] - yf) > TOL || Math.abs(B![3] - yb) > TOL || Math.abs(Lt![0] - wl) > TOL || Math.abs(R![1] - wr) > TOL) lbad.push("a ledger not against its low rail's inside face");
   }
   out.push({ rule: "R42", name: LED, state: lbad.length ? "FAIL" : "PASS",
     measured: `${ledgers.filter(Boolean).length} ledgers: ${fmtInches(wr - wl - v("LEDGER_LONG_SHORT"))} front and back, ${fmtInches(yb - yf - v("LEDGER_UNDER"))} at the ends, under the shelf`,
-    expected: "1x1x1/8 angle: the front and back 2 short of the space between the legs, the ends the depth less 2, each against a low rail, its top at the shelf's underside (R42)", parts: lbad });
+    expected: `1x1x1/8 angle: the front and back ${asSize(v("LEDGER_LONG_SHORT"))} short of the space between the legs, the ends the depth less ${asSize(v("LEDGER_UNDER"))}, each against a low rail, its top at the shelf's underside (R42)`, parts: lbad });
   return out;
 }
 
@@ -800,7 +852,7 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
   const floors = solids.filter((p) => role(p)[0] === "floor" && (p.shape === "sheet" || p.shape === "panel")), dividers = sheets.filter((p) => role(p)[0] === "divider");
   /** How far under the depth ID a floor or shelf is cut (R42): steel 1/8; a plank floor 1/16, a wood shelf 5/16. */
   const under = (p: Solid, floor: boolean): [number, string] => p.shape !== "panel" ? [v("FLOOR_DEPTH_UNDER"), ""]
-    : floor ? [v("PLANK_FLOOR_UNDER"), " (a plank floor, 1/16 under)"] : [v("PLANK_SHELF_UNDER"), " (a wood shelf, 5/16 under)"];
+    : floor ? [v("PLANK_FLOOR_UNDER"), ` (a plank floor, ${asSize(v("PLANK_FLOOR_UNDER"))} under)`] : [v("PLANK_SHELF_UNDER"), ` (a wood shelf, ${asSize(v("PLANK_SHELF_UNDER"))} under)`];
   const frontFrame = solids.filter((p) => role(p)[0] === "face"), backFrame = solids.filter((p) => role(p)[0] === "back" && p.shape === "linear");
   const sideRails = solids.filter((p) => role(p)[0] === "side" && role(p)[1] === "rail");
   const box = (p: Solid) => worldBox(p);
@@ -855,15 +907,15 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
       const btr = solids.find((q) => q.role === "back.rail.top");
       const stTop = dr ? box(dr)[4] : besideEnclosure(k) && btr ? box(btr)[4] : box(st)[5];
       if (Math.abs(b[5] - stTop) > TOL) bad.push(`${p.name}: top ${n3(b[5] - stTop)} from the stile top`);
-      if (besideEnclosure(k)) { if (Math.abs(b[4] - v("SHEET_OFF_FLOOR")) > TOL) bad.push(`${p.name}: ${n3(b[4])} off the room floor beside an enclosure, wanted 0.500`); }
-      else if (Number.isFinite(floorTop) && Math.abs(b[4] - floorTop - v("DIVIDER_UP")) > TOL) bad.push(`${p.name}: ${n3(b[4] - floorTop)} up off the floor, wanted 1.000`);
+      if (besideEnclosure(k)) { if (Math.abs(b[4] - v("SHEET_OFF_FLOOR")) > TOL) bad.push(`${p.name}: ${n3(b[4])} off the room floor beside an enclosure, wanted ${n3(v("SHEET_OFF_FLOOR"))}`); }
+      else if (Number.isFinite(floorTop) && Math.abs(b[4] - floorTop - v("DIVIDER_UP")) > TOL) bad.push(`${p.name}: ${n3(b[4] - floorTop)} up off the floor, wanted ${n3(v("DIVIDER_UP"))}`);
     }
     // The appliance each enclosure holds, as its liner names it ("16ga HRPO Fridge Liner L ...").
     const enclosedKinds = solids.filter((q) => /^appliance\.\d+\.liner\.L$/.test(q.role)).map((q) => (/HRPO (\w+) Liner/.exec(q.name)?.[1] ?? "appliance").toLowerCase());
-    const beside = dv.some((_, k) => besideEnclosure(k)) ? `; the divider beside the ${enclosedKinds.join(" and ")}'s enclosure 1/2 off the floor (the client's choice)` : "";
+    const beside = dv.some((_, k) => besideEnclosure(k)) ? `; the divider beside the ${enclosedKinds.join(" and ")}'s enclosure ${asSize(v("SHEET_OFF_FLOOR"))} off the floor (the client's choice)` : "";
     out.push({ rule: "R42", name: nm, state: bad.length ? "FAIL" : "PASS",
       measured: `${fl.length} floor panel${fl.length === 1 ? "" : "s"}, ${dv.length} divider${dv.length === 1 ? "" : "s"} in a ${fmtInches(id)} depth ID${bad.length ? "" : "; every one fits"}${drawers.length ? `; none under the ${drawers.length} drawer${drawers.length === 1 ? "" : "s"}` : ""}${beside}`,
-      expected: "floor 1/8 under the depth ID, 1/4 off each side, 1/16 apart under each divider; dividers 1/16 under, top at the stile top, 1 up off the floor", parts: bad });
+      expected: `floor ${asSize(v("FLOOR_DEPTH_UNDER"))} under the depth ID, ${asSize(v("FLOOR_END_PLAY"))} off each side, ${asSize(v("FLOOR_SPLIT_GAP"))} apart under each divider; dividers ${asSize(v("DIVIDER_DEPTH_UNDER"))} under, top at the stile top, ${asSize(v("DIVIDER_UP"))} up off the floor`, parts: bad });
   }
 
   // Shelves (R42; Dave, 2026-12-08): each a 16 ga panel 1/8 under the depth ID behind the face frame, laid out across like the floor
@@ -896,8 +948,8 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
         const l = under.sort((m, n) => n.b[5] - m.b[5])[0]!, nm = l.p.name, len = l.p.shape === "linear" ? l.p.length : l.b[1] - l.b[0];
         if (Math.abs(l.b[5] - b[4]) > TOL) wbad.push(`${nm}: its top ${(b[4] - l.b[5]).toFixed(3)} below the shelf`);
         const short = v("LEDGER_LONG_SHORT");
-        if (Math.abs(len - (xr - xl - short)) > TOL) wbad.push(`${nm}: ${fmtInches(len)} long, wanted ${fmtInches(xr - xl - short)} (2 short of the space, R42)`);
-        else if (Math.abs(l.b[0] - (xl + short / 2)) > TOL) wbad.push(`${nm}: ${(l.b[0] - xl).toFixed(3)} off its left wall, wanted 1 short at each end`);
+        if (Math.abs(len - (xr - xl - short)) > TOL) wbad.push(`${nm}: ${fmtInches(len)} long, wanted ${fmtInches(xr - xl - short)} (${fmtInches(short)} short of the space, R42)`);
+        else if (Math.abs(l.b[0] - (xl + short / 2)) > TOL) wbad.push(`${nm}: ${(l.b[0] - xl).toFixed(3)} off its left wall, wanted ${fmtInches(short / 2)} short at each end`);
         const off = s === "F" ? l.b[2] - iy0 : iy1 - l.b[3];
         if (!(Math.abs(off) <= TOL)) wbad.push(`${nm}: ${Math.abs(off).toFixed(3)} off the depth ID's ${edge}`);
       }
@@ -911,8 +963,8 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
       }
     }
     out.push({ rule: "R42", name: "Wall unit shelf ledgers", state: wbad.length ? "FAIL" : "PASS",
-      measured: `${wallShelves.length} wall unit shel${wallShelves.length === 1 ? "f" : "ves"}${wbad.length ? "" : ", each on 4 ledgers: one under each end against a divider or side, and one along its front and back, 2 short of the space"}`,
-      expected: "a welded angle ledger under each end of every shelf, its top at the shelf's underside, against a divider or side (R42); and one along its front and back, 1 short at each end (R42), at the edges of the depth between the posts (Dave 2026-12-11)", parts: [...new Set(wbad)] });
+      measured: `${wallShelves.length} wall unit shel${wallShelves.length === 1 ? "f" : "ves"}${wbad.length ? "" : `, each on 4 ledgers: one under each end against a divider or side, and one along its front and back, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space`}`,
+      expected: `a welded angle ledger under each end of every shelf, its top at the shelf's underside, against a divider or side (R42); and one along its front and back, ${asSize(v("LEDGER_LONG_SHORT") / 2)} short at each end (R42), at the edges of the depth between the posts (Dave 2026-12-11)`, parts: [...new Set(wbad)] });
   }
   // A plank floor stands on the same four ledgers as a shelf (Dave 2026-12-11, "As Client A's, on ledgers").
   const planks = floors.filter((p) => p.shape === "panel");
@@ -946,7 +998,7 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
     if (!shelves.length) out.push({ rule: "R42", name: sn, state: "N/A", measured: "no shelves", expected: "" });
     else out.push({ rule: "R42", name: sn, state: bad.length ? "FAIL" : "PASS",
       measured: `${shelves.length} shel${shelves.length === 1 ? "f" : "ves"} in a ${fmtInches(id)} depth ID${bad.length ? "" : "; every one fits"}`,
-      expected: "16 ga 1/8 under the depth ID, or wood 5/16 under (R42, a per-job choice); behind the face frame, 1/4 off each side, 1/16 apart under a divider or 1/4 off it with nothing beyond, none under drawers", parts: bad });
+      expected: `16 ga ${asSize(v("FLOOR_DEPTH_UNDER"))} under the depth ID, or wood ${asSize(v("PLANK_SHELF_UNDER"))} under (R42, a per-job choice); behind the face frame, ${asSize(v("FLOOR_END_PLAY"))} off each side, ${asSize(v("FLOOR_SPLIT_GAP"))} apart under a divider or ${asSize(v("FLOOR_END_PLAY"))} off it with nothing beyond, none under drawers`, parts: bad });
     // Ledgers (Dave, 2026-12-10, prep question 8: copy the earlier builds): under each end of every shelf a 1x1x1/8 angle, front to
     // back, the depth ID less 2, centred, its top at the shelf's underside, against the divider or side it welds to.
     // The end ledgers (.L, .R) and, since 11 Dec (Dave: "Add front and back ledgers"), one along the front (.F) and back (.B), 2 short of the space (R42).
@@ -962,7 +1014,7 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
         if (!under.length) { lbad.push(`${p.name}: no ledger under its ${end} end`); continue; }
         const l = under.sort((m, n) => n.b[5] - m.b[5])[0]!, nm = l.p.name, len = l.b[3] - l.b[2];
         if (Math.abs(l.b[5] - b[4]) > TOL) lbad.push(`${nm}: its top ${(b[4] - l.b[5]).toFixed(3)} below the shelf`);
-        if (Math.abs(len - want) > TOL) lbad.push(`${nm}: ${fmtInches(len)} long, wanted ${fmtInches(want)} (the depth ID less 2)`);
+        if (Math.abs(len - want) > TOL) lbad.push(`${nm}: ${fmtInches(len)} long, wanted ${fmtInches(want)} (the depth ID less ${asSize(v("LEDGER_UNDER"))})`);
         else if (Math.abs((l.b[2] + l.b[3]) / 2 - (y0 + y1) / 2) > TOL) lbad.push(`${nm}: not centred front to back`);
         const gap = Math.min(...walls.map((x) => Math.min(Math.abs(l.b[0] - x), Math.abs(l.b[1] - x))));
         if (gap > TOL) lbad.push(`${nm}: ${gap.toFixed(3)} off the divider or side it welds to`);
@@ -977,15 +1029,15 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
         if (Math.abs(l.b[5] - b[4]) > TOL) lbad.push(`${nm}: its top ${(b[4] - l.b[5]).toFixed(3)} below the shelf`);
         // R42's MUST: 2 short of the space between its walls, 1 short at each end (Dave 2026-12-11, "2 short, as R42").
         const short = v("LEDGER_LONG_SHORT");
-        if (Math.abs(len - (wr - wl - short)) > TOL) lbad.push(`${nm}: ${fmtInches(len)} long, wanted ${fmtInches(wr - wl - short)} (2 short of the space, R42)`);
-        else if (Math.abs(l.b[0] - (wl + short / 2)) > TOL) lbad.push(`${nm}: ${(l.b[0] - wl).toFixed(3)} off its left wall, wanted 1 short at each end`);
+        if (Math.abs(len - (wr - wl - short)) > TOL) lbad.push(`${nm}: ${fmtInches(len)} long, wanted ${fmtInches(wr - wl - short)} (${fmtInches(short)} short of the space, R42)`);
+        else if (Math.abs(l.b[0] - (wl + short / 2)) > TOL) lbad.push(`${nm}: ${(l.b[0] - wl).toFixed(3)} off its left wall, wanted ${fmtInches(short / 2)} short at each end`);
         const off = s === "F" ? l.b[2] - y0 : y1 - l.b[3];
         if (Math.abs(off) > TOL) lbad.push(`${nm}: ${Math.abs(off).toFixed(3)} off the depth ID's ${edge}`);
       }
     }
     out.push({ rule: "R42", name: ln, state: lbad.length ? "FAIL" : "PASS",
-      measured: `${shelves.length} shel${shelves.length === 1 ? "f" : "ves"}${planks.length ? ` and ${planks.length} plank floor${planks.length === 1 ? "" : "s"}` : ""}${lbad.length ? "" : `, each on 4 ledgers: one under each end, ${fmtInches(want)} long, against a divider or side, and one along its front and back, 2 short of the space`}`,
-      expected: "1x1x1/8 angle under each end of every shelf, front to back, the depth ID less 2, centred, its top at the shelf's underside, against the divider or side (R42); and one along its front and back, 1 short at each end (R42), at the depth ID's edges (Dave 2026-12-11)", parts: [...new Set(lbad)] });
+      measured: `${shelves.length} shel${shelves.length === 1 ? "f" : "ves"}${planks.length ? ` and ${planks.length} plank floor${planks.length === 1 ? "" : "s"}` : ""}${lbad.length ? "" : `, each on 4 ledgers: one under each end, ${fmtInches(want)} long, against a divider or side, and one along its front and back, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space`}`,
+      expected: `1x1x1/8 angle under each end of every shelf, front to back, the depth ID less ${asSize(v("LEDGER_UNDER"))}, centred, its top at the shelf's underside, against the divider or side (R42); and one along its front and back, ${asSize(v("LEDGER_LONG_SHORT") / 2)} short at each end (R42), at the depth ID's edges (Dave 2026-12-11)`, parts: [...new Set(lbad)] });
   }
 
   const backers = sheets.filter((p) => p.role === "back.backer");
@@ -1009,13 +1061,13 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
       for (const p of backers) {
         const b = box(p);
         const laps = [open[0]! - b[0], b[1] - open[1]!, open[2]! - b[4], b[5] - open[3]!];
-        if (laps.some((x, k) => Math.abs(x - (upper && k === 3 ? 0 : L)) > TOL)) bad.push(`${p.name}: laps ${laps.map(n3).join(", ")} (left, right, bottom, top), wanted 0.750${upper ? ", 0.000 at the top under the hanging rail" : ""}`);
+        if (laps.some((x, k) => Math.abs(x - (upper && k === 3 ? 0 : L)) > TOL)) bad.push(`${p.name}: laps ${laps.map(n3).join(", ")} (left, right, bottom, top), wanted ${n3(v("BACKER_LAP"))}${upper ? ", 0.000 at the top under the hanging rail" : ""}`);
         if (Math.abs(b[2] - outside) > TOL) bad.push(`${p.name}: not on the outside of the back frame`);
         if (stock(p.stock).id !== "sheet 16ga") bad.push(`${p.name}: ${stock(p.stock).label}, not 16 ga`);
-        if (Math.abs(p.r - v("BACKER_R")) > 1e-9) bad.push(`${p.name}: R${p.r} corners, wanted R0.25`);
+        if (Math.abs(p.r - v("BACKER_R")) > 1e-9) bad.push(`${p.name}: R${p.r} corners, wanted R${v("BACKER_R")}`);
         const screws = p.holes.filter((h) => Math.abs(h.d - v("BACKER_HOLE_D")) < 1e-9), cords = p.holes.filter(isCord);
         const other = p.holes.filter((h) => !screws.includes(h) && !cords.includes(h));
-        if (other.length) bad.push(`${p.name}: ${other.length} holes neither 3/16 screw holes nor ${cordDs.map((d) => fmtInches(d)).join(" or ")} cord holes`);
+        if (other.length) bad.push(`${p.name}: ${other.length} holes neither ${asSize(v("BACKER_HOLE_D"))} screw holes nor ${cordDs.map((d) => fmtInches(d)).join(" or ")} cord holes`);
         bad.push(...backerCuts(p, screws, cords, backFrame));
         // Every edge: holes 1/4 in, one at each corner, at most 16 apart; and a row the same along every back mid rail, on its centre
         // line (R57: "plus any back mid rail"; the drawer row's back rail, a stacked case's back mid rail). Any other screw hole sits up a back stile.
@@ -1029,7 +1081,7 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
           const at = screws.filter(on).map(along).sort((a, b) => a - b);
           const gaps = at.slice(1).map((x, k) => x - at[k]!);
           if (at.length < 2 || Math.abs(at[0]! - e) > 1e-6 || Math.abs(at[at.length - 1]! - (len - e)) > 1e-6 || gaps.some((g) => g > v("BACKER_HOLE_MAX") + 1e-6)) {
-            bad.push(`${p.name}: ${edge} holes at ${at.map(n3).join(", ") || "none"}, wanted 1/4 in from each corner and at most 16 apart`);
+            bad.push(`${p.name}: ${edge} holes at ${at.map(n3).join(", ") || "none"}, wanted ${asSize(e)} in from each corner and at most ${asSize(v("BACKER_HOLE_MAX"))} apart`);
           }
         }
         const stileX = innerStiles.map((s) => (box(s)[0] + box(s)[1]) / 2 - b[0]);
@@ -1039,7 +1091,7 @@ function interiorChecks(solids: Solid[], expects: string[], choices: string[] = 
       const p0 = backers[0]!;
       out.push({ rule: "R57", name: "Backer laps 3/4", state: bad.length ? "FAIL" : "PASS",
         measured: `${backers.length} backer, ${fmtInches(p0.w)} x ${fmtInches(p0.h)} on a ${fmtInches(open[1]! - open[0]!)} x ${fmtInches(open[3]! - open[2]!)} opening; ${p0.holes.filter((h) => Math.abs(h.d - v("BACKER_HOLE_D")) < 1e-9).length} screw holes, ${p0.holes.filter(isCord).length} cord holes${p0.slots?.length ? `, ${p0.slots.length} slot${p0.slots.length === 1 ? "" : "s"}` : ""}${upper ? ", stopping under the hanging rail (a kitchen upper)" : ""}`,
-        expected: "opening + 3/4 every side, outside the back frame, 16 ga, R0.25 corners, 3/16 holes 1/4 in at most 16 apart; "
+        expected: `opening + ${asSize(L)} every side, outside the back frame, 16 ga, R${v("BACKER_R")} corners, ${asSize(v("BACKER_HOLE_D"))} holes ${asSize(e)} in at most ${asSize(v("BACKER_HOLE_MAX"))} apart; `
           + "each cord hole and slot wholly on the backer, clear of the screw holes and each other, not cutting into the back frame (touching it is allowed)", parts: bad });
     }
   }
@@ -1068,7 +1120,7 @@ function backerCuts(p: SheetPart, screws: SheetPart["holes"], cords: SheetPart["
   const sheet = cut(() => "", p.w / 2, p.h / 2, p.w / 2, p.h / 2, 0);
   const out: string[] = [];
   for (const c of cuts) if (c.x0 - c.r < sheet.x0 + 1e-6 || c.x1 + c.r > sheet.x1 - 1e-6 || c.z0 - c.r < sheet.z0 + 1e-6 || c.z1 + c.r > sheet.z1 - 1e-6) out.push(`${p.name}: ${c.what} is not wholly on the backer`);
-  const screwCuts = screws.map((h) => cut((x, z) => `a 3/16 screw hole at ${at(x, z)}`, h.x, h.y, 0, 0, h.d / 2));
+  const screwCuts = screws.map((h) => cut((x, z) => `a ${asSize(v("BACKER_HOLE_D"))} screw hole at ${at(x, z)}`, h.x, h.y, 0, 0, h.d / 2));
   cuts.forEach((c, i) => {
     for (const s of screwCuts) if (apart(c, s) < c.r + s.r + 1e-6) out.push(`${p.name}: ${c.what} runs into ${s.what}`);
     for (const q of cuts.slice(i + 1)) if (apart(c, q) < c.r + q.r + 1e-6) out.push(`${p.name}: ${c.what} and ${q.what} run into each other`);
@@ -1093,6 +1145,8 @@ function travelCheck(parts: Part[], solids: Solid[], items: ItemPart[]): Check {
   const movers: Mover[] = [];
   const problems: string[] = [];
   const doorIds = [...new Set(solids.filter((p) => role(p)[0] === "door" && role(p)[2] === "tube").map((p) => role(p)[1]!))];
+  const drawers = drawerFaces(solids);
+  if (!doorIds.length && !drawers.length) return { rule: "R68", name: nm, state: "N/A", measured: "no doors or drawers", expected: "" };
   const swing = v("DOOR_SWING"), step = v("SWING_STEP");
   for (const d of doorIds) {
     const own = solids.filter((p) => p.role.startsWith(`door.${d}.`) && p.role !== `door.${d}.tab`);
@@ -1104,7 +1158,7 @@ function travelCheck(parts: Part[], solids: Solid[], items: ItemPart[]): Check {
     const tb = union(tube.map((p) => worldBox(p)));
     // The latch side comes out toward -Y: a door hinged on its left turns clockwise seen from above.
     const sign = (tb[0] + tb[1]) / 2 > px ? -1 : 1;
-    const samples = Array.from({ length: Math.round(swing / step) + 1 }, (_, k) => k * step);
+    const samples = upTo(swing, step);
     // The door's bought bodies swing with it (M17): its glass, handle and magnet. Its own hinges are the pivot it turns on, neither
     // moving nor in the way: their bodies are boxes standing in for 0.51 round barrels, whose corners a turn about the pin grazes
     // (0.004 into the stile at 40 degrees on Client D's door), where the round barrels clear; where a hinge sits is R52's and R3's to check.
@@ -1113,25 +1167,24 @@ function travelCheck(parts: Part[], solids: Solid[], items: ItemPart[]): Check {
     const bodies = movingBodies(items, `door.${d}.`, (i) => !pivots.includes(i.id));
     movers.push({ name, solids: own, bodies, pivots, samples, at: (t) => `at ${t} degrees`, move: (t) => aboutZ(px, py, sign * t).move, turn: (t) => aboutZ(px, py, sign * t).turn });
   }
-  const drawers = drawerFaces(solids);
   for (const dr of drawers) {
     const own = solids.filter((p) => p.role.startsWith(`drawer.${dr.key}.`) && !p.role.startsWith(`drawer.${dr.key}.plate.`));
     const slide = items.find((i) => i.role === `drawer.${dr.key}.slides`);
     const len = slide ? Number(slide.stock.replace(/^slide /, "")) : NaN;
     if (!Number.isFinite(len)) { problems.push(`${dr.name}: no slides, so no travel`); continue; }
-    const st = v("TRAVEL_STEP");
-    const samples = [...Array.from({ length: Math.floor(len / st + 1e-9) + 1 }, (_, k) => k * st), ...(Math.abs(len / st - Math.round(len / st)) > 1e-9 ? [len] : [])];
+    const samples = upTo(len, v("TRAVEL_STEP"));
     // Its box and its handle run out with it (M17); the slides have no body.
     movers.push({ name: dr.name, solids: own, bodies: movingBodies(items, `drawer.${dr.key}.`, () => true), samples,
       at: (t) => `${fmtNum(t)} in out`, move: (t) => (p) => [p[0], p[1] - t, p[2]], turn: () => (q) => q });
   }
-  if (!doorIds.length && !drawers.length) return { rule: "R68", name: nm, state: "N/A", measured: "no doors or drawers", expected: "" };
   const clashes = travel(parts, movers);
   const bad = [...problems, ...clashes.map((c) => `${c.mover} ${c.at}: ${c.what}into ${c.other} (${c.volume.toFixed(4)} in3, ${c.depth.toFixed(3)} deep)`)];
   return { rule: "R68", name: nm, state: bad.length ? "FAIL" : "PASS",
     measured: `${doorIds.length} door${doorIds.length === 1 ? "" : "s"} to ${swing} degrees, ${drawers.length} drawer${drawers.length === 1 ? "" : "s"} out the length of their slides; ${bad.length ? `${bad.length} in the way` : "nothing in the way"}`,
     expected: `every door to ${swing} degrees every ${step}, every drawer to its slide's length every ${fmtNum(v("TRAVEL_STEP"))} in, clear of every part that stays put`, parts: bad };
 }
+/** Every step from 0, and always the end itself, also when a shop's step does not divide it. */
+const upTo = (end: number, st: number): number[] => [...Array.from({ length: Math.floor(end / st + 1e-9) + 1 }, (_, k) => k * st), ...(Math.abs(end / st - Math.round(end / st)) > 1e-9 ? [end] : [])];
 const fmtNum = (x: number) => String(Number(x.toFixed(3)));
 /** What a bought body is called in an R68 clash, by its item's stock. */
 const bodyWord = (stockId: string) => stockId === "drawer box" ? "box " : stockId.startsWith("hinge") ? "hinge " : stockId.startsWith("handle") ? "handle "
@@ -1158,13 +1211,13 @@ function rowFit(row: { p: Solid; b: Box }[], segs: Seg[], have: boolean[], x0: n
   const want = segs.filter((g) => have[g.k]);
   row.forEach(({ p, b }, k) => {
     const g = want[k]!;
-    if (g.k === 0) { if (Math.abs(b[0] - (x0 + play)) > TOL) bad.push(`${p.name}: ${n3(b[0] - x0)} off the left side, wanted 0.250`); }
+    if (g.k === 0) { if (Math.abs(b[0] - (x0 + play)) > TOL) bad.push(`${p.name}: ${n3(b[0] - x0)} off the left side, wanted ${n3(play)}`); }
     else if (have[g.k - 1]) {
       const q = row[k - 1]!, d = b[0] - q.b[1], mid = (b[0] + q.b[1]) / 2;
-      if (Math.abs(d - gap) > TOL || Math.abs(mid - g.a) > TOL) bad.push(`${q.p.name} and ${p.name}: ${n3(d)} apart at ${n3(mid)}, wanted 0.063 under the divider at ${n3(g.a)}`);
-    } else if (Math.abs(b[0] - (g.a + g.ta / 2) - play) > TOL) bad.push(`${p.name}: ${n3(b[0] - (g.a + g.ta / 2))} off the divider at ${n3(g.a)}, wanted 0.250 (nothing beyond it)`);
-    if (g.k === segs.length - 1) { if (Math.abs(x1 - b[1] - play) > TOL) bad.push(`${p.name}: ${n3(x1 - b[1])} off the right side, wanted 0.250`); }
-    else if (!have[g.k + 1] && Math.abs(g.b - g.tb / 2 - b[1] - play) > TOL) bad.push(`${p.name}: ${n3(g.b - g.tb / 2 - b[1])} off the divider at ${n3(g.b)}, wanted 0.250 (nothing beyond it)`);
+      if (Math.abs(d - gap) > TOL || Math.abs(mid - g.a) > TOL) bad.push(`${q.p.name} and ${p.name}: ${n3(d)} apart at ${n3(mid)}, wanted ${n3(gap)} under the divider at ${n3(g.a)}`);
+    } else if (Math.abs(b[0] - (g.a + g.ta / 2) - play) > TOL) bad.push(`${p.name}: ${n3(b[0] - (g.a + g.ta / 2))} off the divider at ${n3(g.a)}, wanted ${n3(play)} (nothing beyond it)`);
+    if (g.k === segs.length - 1) { if (Math.abs(x1 - b[1] - play) > TOL) bad.push(`${p.name}: ${n3(x1 - b[1])} off the right side, wanted ${n3(play)}`); }
+    else if (!have[g.k + 1] && Math.abs(g.b - g.tb / 2 - b[1] - play) > TOL) bad.push(`${p.name}: ${n3(g.b - g.tb / 2 - b[1])} off the divider at ${n3(g.b)}, wanted ${n3(play)} (nothing beyond it)`);
   });
   return bad;
 }
@@ -1221,7 +1274,7 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
     const ov = [o[0] - d.box[0], d.box[1] - o[1], o[4] - d.box[4], d.box[5] - o[5]];
     if (ov.some((x) => Math.abs(x - v("DOOR_OVERLAP")) > TOL)) r9.push(`${d.name}: left ${n3(ov[0]!)}, right ${n3(ov[1]!)}, bottom ${n3(ov[2]!)}, top ${n3(ov[3]!)}`);
   }
-  out.push({ rule: "R9", name: nm("R9"), state: r9.length ? "FAIL" : "PASS", measured: `${faces.length - r9.length} of ${faces.length} drawer faces`, expected: "0.250 on every side", parts: r9 });
+  out.push({ rule: "R9", name: nm("R9"), state: r9.length ? "FAIL" : "PASS", measured: `${faces.length - r9.length} of ${faces.length} drawer faces`, expected: `${n3(v("DOOR_OVERLAP"))} on every side`, parts: r9 });
 
   // R16: two plates a drawer, 1/8 x 1-5/8, on the rail under the opening, against each stile, the face-frame depth - 1/2, 1/4 in from each face.
   const r16: string[] = [];
@@ -1235,7 +1288,7 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
       nPlates++;
       const b = worldBox(p), len = b[3] - b[2];
       if (stock(p.stock).id !== "slide plate 1/8x1-5/8" || Math.abs(b[1] - b[0] - v("SLIDE_PLATE_T")) > TOL || Math.abs(b[5] - b[4] - v("SLIDE_PLATE_H")) > TOL) r16.push(`${p.name}: not a 1/8 x 1-5/8 plate standing on edge`);
-      if (Math.abs(len - wantLen) > TOL || Math.abs(b[2] - faceFront - v("SLIDE_PLATE_SHORT") / 2) > TOL) r16.push(`${p.name}: ${fmtInches(len)} long, wanted ${fmtInches(wantLen)} (the ${fmtInches(depth)} face-frame depth - 1/2)`);
+      if (Math.abs(len - wantLen) > TOL || Math.abs(b[2] - faceFront - v("SLIDE_PLATE_SHORT") / 2) > TOL) r16.push(`${p.name}: ${fmtInches(len)} long, wanted ${fmtInches(wantLen)} (the ${fmtInches(depth)} face-frame depth - ${asSize(v("SLIDE_PLATE_SHORT"))})`);
       if (!o) continue;
       if (Math.abs(b[4] - o[4]) > TOL) r16.push(`${p.name}: ${n3(b[4] - o[4])} above its rail`);
       const off = s === "L" ? b[0] - o[0] : o[1] - b[1];
@@ -1244,12 +1297,12 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
   }
   out.push({ rule: "R16", name: nm("R16"), state: r16.length ? "FAIL" : "PASS",
     measured: `${nPlates} slide plates, ${fmtInches(wantLen)} long on a ${fmtInches(depth)} face-frame depth${r16.length ? "" : "; every one on its rail and against its stile"}`,
-    expected: "2 a drawer, the face-frame depth - 1/2, on the rail, against the stile", parts: r16 });
+    expected: `2 a drawer, the face-frame depth - ${asSize(v("SLIDE_PLATE_SHORT"))}, on the rail, against the stile`, parts: r16 });
 
   // R53: the box from the plates and the opening; its depth one Brandon orders, on a slide of the same length, the deepest that fits.
   const r53: string[] = [];
   const sizes: string[] = [];
-  const DEPTHS = Object.keys(SLIDE_BLANKS).map(Number);
+  const DEPTHS = Object.keys(ask(() => ({ ...SLIDE_BLANKS })) ?? {}).map(Number);
   for (const d of faces) {
     const box = items.find((i) => i.role === `drawer.${d.key}.box`), slide = items.find((i) => i.role === `drawer.${d.key}.slides`);
     const pl = solids.find((q) => q.role === `drawer.${d.key}.plate.L`), pr = solids.find((q) => q.role === `drawer.${d.key}.plate.R`);
@@ -1260,9 +1313,9 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
     const between = worldBox(pr)[0] - worldBox(pl)[1], bw = bb[1] - bb[0], bh = bb[5] - bb[4], bd = bb[3] - bb[2];
     const wantW = between - v("BOX_W_UNDER"), wantH = o[5] - o[4] - v("BOX_H_UNDER");
     sizes.push(`${n3(bw)} wide on a ${n3(between)} plate opening, ${fmtInches(bd)} deep on ${slide?.stock.replace(/^slide /, "") ?? "no"} slides`);
-    if (Math.abs(bw - wantW) > TOL || Math.abs((bb[0] + bb[1]) / 2 - (worldBox(pl)[1] + worldBox(pr)[0]) / 2) > TOL) r53.push(`${box.name}: ${n3(bw)} wide, wanted ${n3(wantW)} (the ${n3(between)} between the plates - 13/32)`);
-    if (Math.abs(bh - wantH) > TOL) r53.push(`${box.name}: ${fmtInches(bh)} tall, wanted ${fmtInches(wantH)} (the ${fmtInches(o[5] - o[4])} opening - 1)`);
-    if (Math.abs(bb[4] - o[4] - v("BOX_UP")) > TOL) r53.push(`${box.name}: ${n3(bb[4] - o[4])} above its rail, wanted 0.500`);
+    if (Math.abs(bw - wantW) > TOL || Math.abs((bb[0] + bb[1]) / 2 - (worldBox(pl)[1] + worldBox(pr)[0]) / 2) > TOL) r53.push(`${box.name}: ${n3(bw)} wide, wanted ${n3(wantW)} (the ${n3(between)} between the plates - ${asSize(v("BOX_W_UNDER"))})`);
+    if (Math.abs(bh - wantH) > TOL) r53.push(`${box.name}: ${fmtInches(bh)} tall, wanted ${fmtInches(wantH)} (the ${fmtInches(o[5] - o[4])} opening - ${asSize(v("BOX_H_UNDER"))})`);
+    if (Math.abs(bb[4] - o[4] - v("BOX_UP")) > TOL) r53.push(`${box.name}: ${n3(bb[4] - o[4])} above its rail, wanted ${n3(v("BOX_UP"))}`);
     const sl = slide ? Number(slide.stock.replace(/^slide /, "")) : NaN;
     if (!DEPTHS.some((x) => Math.abs(x - bd) <= TOL)) r53.push(`${box.name}: ${fmtInches(bd)} deep; boxes are 12, 15, 18 or 21`);
     if (!(Math.abs(sl - bd) <= TOL)) r53.push(`${box.name}: ${fmtInches(bd)} deep on a ${Number.isFinite(sl) ? sl : "missing"} slide`);
@@ -1274,7 +1327,7 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
   }
   const uniq = [...new Set(sizes)];
   out.push({ rule: "R53", name: nm("R53"), state: r53.length ? "FAIL" : "PASS", measured: `${faces.length} boxes: ${uniq.join("; ")}`,
-    expected: "plate opening - 13/32 by the opening - 1, 1/2 above the rail; the deepest of 12, 15, 18, 21 whose box and slide fit", parts: r53 });
+    expected: `plate opening - ${asSize(v("BOX_W_UNDER"))} by the opening - ${asSize(v("BOX_H_UNDER"))}, ${asSize(v("BOX_UP"))} above the rail; the deepest of 12, 15, 18, 21 whose box and slide fit`, parts: r53 });
 
   // R37: per bay, faces graduated (none shorter than the one above it), the top 6-1/2 to 7-1/2.
   const r37: string[] = [];
@@ -1289,14 +1342,14 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
     const list = `bay ${bay}: ${hs.map((h, k) => `${fmtInches(h)}${under && k === 0 ? " (the drawer row)" : ""}`).join(", ")} top to bottom`;
     stacks.push(list);
     if (hs.some((h, k) => k > 0 && h < hs[k - 1]! - TOL)) r37.push(`${list}, not graduated (shortest on top)`);
-    if (hs[0]! < v("DRAWER_TOP_MIN") - TOL || hs[0]! > v("DRAWER_TOP_MAX") + TOL) r37.push(`bay ${bay}: top drawer ${fmtInches(hs[0]!)}, wanted 6-1/2 to 7-1/2`);
+    if (hs[0]! < v("DRAWER_TOP_MIN") - TOL || hs[0]! > v("DRAWER_TOP_MAX") + TOL) r37.push(`bay ${bay}: top drawer ${fmtInches(hs[0]!)}, wanted ${asSize(v("DRAWER_TOP_MIN"))} to ${asSize(v("DRAWER_TOP_MAX"))}`);
   }
   if (rowFaces.length) {
     const hs = rowFaces.sort((a, b) => a.cx - b.cx).map((d) => d.box[5] - d.box[4]);
     stacks.push(`the drawer row: ${hs.map(fmtInches).join(", ")}`);
-    if (hs.some((h) => h < v("DRAWER_TOP_MIN") - TOL || h > v("DRAWER_TOP_MAX") + TOL)) r37.push(`the drawer row: ${hs.map(fmtInches).join(", ")}, wanted 6-1/2 to 7-1/2 (the top drawers)`);
+    if (hs.some((h) => h < v("DRAWER_TOP_MIN") - TOL || h > v("DRAWER_TOP_MAX") + TOL)) r37.push(`the drawer row: ${hs.map(fmtInches).join(", ")}, wanted ${asSize(v("DRAWER_TOP_MIN"))} to ${asSize(v("DRAWER_TOP_MAX"))} (the top drawers)`);
   }
-  out.push({ rule: "R37", name: nm("R37"), state: r37.length ? "FAIL" : "PASS", measured: stacks.join("; "), expected: "shortest on top, the top 6-1/2 to 7-1/2", parts: r37 });
+  out.push({ rule: "R37", name: nm("R37"), state: r37.length ? "FAIL" : "PASS", measured: stacks.join("; "), expected: `shortest on top, the top ${asSize(v("DRAWER_TOP_MIN"))} to ${asSize(v("DRAWER_TOP_MAX"))}`, parts: r37 });
 
   // R38: a drawer's handle centred on its face, the bar horizontal, at the face's mid-height, the posts on the face. A face wider
   // than 30 has two, each a quarter of the opening in from its side (Dave 2026-12-11, "Two handles over 30"; Client A's long drawers).
@@ -1308,7 +1361,7 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
     const fw = d.box[1] - d.box[0], two = fw > v("DRAWER_TWO_HANDLES_OVER") + 1e-9, q = (fw - 2 * v("DOOR_OVERLAP")) / 4;
     const want = two ? [d.cx - q, d.cx + q] : [d.cx];
     nh += hds.length;
-    if (hds.length !== want.length) { r38.push(`${d.name}: ${hds.length} handle${hds.length === 1 ? "" : "s"} on a ${fmtInches(fw)} face, wanted ${two ? "two at the quarter points (over 30)" : "one centred"}`); continue; }
+    if (hds.length !== want.length) { r38.push(`${d.name}: ${hds.length} handle${hds.length === 1 ? "" : "s"} on a ${fmtInches(fw)} face, wanted ${two ? `two at the quarter points (over ${asSize(v("DRAWER_TWO_HANDLES_OVER"))})` : "one centred"}`); continue; }
     const bars = hds.map((hd) => ({ hd, bar: hd.bodies?.find((b) => b.what === "bar"), posts: hd.bodies?.filter((b) => b.what === "post") ?? [] }))
       .sort((a, b) => (a.bar ? a.bar.box[0] : 0) - (b.bar ? b.bar.box[0] : 0));
     bars.forEach(({ bar, posts }, k) => {
@@ -1322,7 +1375,7 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
       if (posts.some((b) => Math.abs(b.box[3] - d.box[2]) > TOL)) r38.push(`${who}: handle posts not on the face`);
     });
   }
-  out.push(nh ? { rule: "R38", name: nm("R38"), state: r38.length ? "FAIL" : "PASS", measured: `${nh - new Set(r38.map((x) => x.split(":")[0])).size} of ${nh} drawer handles centred on the face (two at its quarter points over 30) at mid-height, horizontal`, expected: "every drawer handle", parts: r38 }
+  out.push(nh ? { rule: "R38", name: nm("R38"), state: r38.length ? "FAIL" : "PASS", measured: `${nh - new Set(r38.map((x) => x.split(":")[0])).size} of ${nh} drawer handles centred on the face (two at its quarter points over ${asSize(v("DRAWER_TWO_HANDLES_OVER"))}) at mid-height, horizontal`, expected: "every drawer handle", parts: r38 }
     : { rule: "R38", name: nm("R38"), state: "N/A", measured: "no drawer handles", expected: "" });
 
   // Section 3: a 1-1/2 strap under the box, on its centre line, the box's depth, tight to its underside.
@@ -1474,7 +1527,7 @@ function frontChecks(solids: Solid[], items: ItemPart[], kitchen?: "base" | "upp
           // A full 1/2 laps the other door (DECISIONS 2026-12-11, "Lap a full 1/2"); the rest is welded on its own door's back.
           const on = own ? Math.min(b[1], own.box[1]) - Math.max(b[0], own.box[0]) : NaN, laps = Math.min(b[1], other.box[1]) - Math.max(b[0], other.box[0]);
           if (!own || !(on > TOL) || Math.abs(b[2] - d.box[3]) > TOL || Math.abs(b[4] - lo) > TOL || Math.abs(b[5] - hi) > TOL) {
-            pairWrong(`${p.name}: z ${n3(b[4])} to ${n3(b[5])}; wanted ${n3(lo)} to ${n3(hi)} (1/4 over the opening's bottom, 3/4 under its top), on one door's back and lapping the other a full ${n3(v("PAIR_FLANGE_LAP"))}`);
+            pairWrong(`${p.name}: z ${n3(b[4])} to ${n3(b[5])}; wanted ${n3(lo)} to ${n3(hi)} (${asSize(v("PAIR_FLANGE_BOTTOM"))} over the opening's bottom, ${asSize(v("PAIR_FLANGE_TOP"))} under its top), on one door's back and lapping the other a full ${n3(v("PAIR_FLANGE_LAP"))}`);
           } else if (Math.abs(laps - v("PAIR_FLANGE_LAP")) > TOL) {
             pairWrong(`${p.name}: laps the other door ${n3(laps)}; wanted ${n3(v("PAIR_FLANGE_LAP"))} (DECISIONS 2026-12-11)`);
           }
@@ -1492,14 +1545,14 @@ function frontChecks(solids: Solid[], items: ItemPart[], kitchen?: "base" | "upp
     out.push({ rule: "R9", name: "Doors overlap their opening 1/4 on every side", state: r9.length ? "FAIL" : "PASS",
       measured: `${doors.length - bad9.size} of ${doors.length} doors; overlaps ${[...new Set(meas)].join(", ") || "none measured"}`
         + `${meetings ? `; ${meetings} pair${meetings === 1 ? "" : "s"} meeting ${[...new Set(gaps)].join(", ")} apart${r9.some((x) => /no flange/.test(x)) ? "" : " with a flange behind them"}` : ""}`,
-      expected: `0.250 on every side${meetings ? `; a pair with no centre member meets ${n3(v("DOOR_PAIR_GAP"))} apart at the opening's centre, a flange on one door's back lapping the other` : ""}`, parts: r9 });
+      expected: `${n3(v("DOOR_OVERLAP"))} on every side${meetings ? `; a pair with no centre member meets ${n3(v("DOOR_PAIR_GAP"))} apart at the opening's centre, a flange on one door's back lapping the other` : ""}`, parts: r9 });
     if (besideLeg) out.push({ rule: "R10", name: "Reveal 1-3/4 from the leg to the door edge", state: r10.length ? "FAIL" : "PASS",
-      measured: `${besideLeg - r10.length} of ${besideLeg} door edges beside a leg at 1.750`, expected: "1.750", parts: r10 });
+      measured: `${besideLeg - r10.length} of ${besideLeg} door edges beside a leg at ${n3(v("DOOR_REVEAL"))}`, expected: n3(v("DOOR_REVEAL")), parts: r10 });
     else none("R10", "Reveal 1-3/4 from the leg to the door edge", "door beside a leg");
     // R58: the widest single door is 30.
     const wide = doors.filter((d) => d.box[1] - d.box[0] > v("DOOR_MAX_W") + TOL);
     out.push({ rule: "R58", name: "No single door wider than 30", state: wide.length ? "FAIL" : "PASS",
-      measured: `widest ${fmtInches(Math.max(...doors.map((d) => d.box[1] - d.box[0])))}`, expected: "30 or less", parts: wide.map((d) => `${d.name}: ${fmtInches(d.box[1] - d.box[0])}`) });
+      measured: `widest ${fmtInches(Math.max(...doors.map((d) => d.box[1] - d.box[0])))}`, expected: `${asSize(v("DOOR_MAX_W"))} or less`, parts: wide.map((d) => `${d.name}: ${fmtInches(d.box[1] - d.box[0])}`) });
     // R52: 2 hinges a door, 3 when taller than 60; joints 2-1/2 from the door's top and bottom, a third centred.
     const r52: string[] = [];
     for (const d of doors) {
@@ -1511,7 +1564,7 @@ function frontChecks(solids: Solid[], items: ItemPart[], kitchen?: "base" | "upp
       }
     }
     out.push({ rule: "R52", name: "Hinges: 2 a door (3 over 60), 2-1/2 from the ends", state: r52.length ? "FAIL" : "PASS",
-      measured: `${doors.length - r52.length} of ${doors.length} doors; ${doors.reduce((n, d) => n + d.hinges.length, 0)} hinges`, expected: "joints 2.500 from the top and bottom, a third centred over 60", parts: r52 });
+      measured: `${doors.length - r52.length} of ${doors.length} doors; ${doors.reduce((n, d) => n + d.hinges.length, 0)} hinges`, expected: `joints ${n3(v("HINGE_FROM_END"))} from the top and bottom, a third centred over ${asSize(v("HINGE_THIRD_OVER"))}`, parts: r52 });
     // R3: each hinge's frame half sits on the front face of a 2x1 stile, its door half on the door's edge.
     const r3: string[] = [];
     let nh = 0;
@@ -1622,7 +1675,7 @@ function frontChecks(solids: Solid[], items: ItemPart[], kitchen?: "base" | "upp
       }
     }
     out.push({ rule: "R34", name: "Side panels: one angle frame, 1 in from the legs", state: r34.length ? "FAIL" : "PASS",
-      measured: `${sides.length - new Set(r34.map((x) => x.split(":")[0])).size} of ${sides.length} side panels`, expected: "4 mitred angles filling the opening, flange 1.000 in, no tube", parts: r34 });
+      measured: `${sides.length - new Set(r34.map((x) => x.split(":")[0])).size} of ${sides.length} side panels`, expected: `4 mitred angles filling the opening, flange ${n3(v("SIDE_RECESS"))} in, no tube`, parts: r34 });
   }
 
   // R12 and the diamonds (HANDOFF 4.1, R49b): mesh only on doors, hatches and side panels, never drawer faces or shelves; the long way of the diamonds vertical.
@@ -1640,6 +1693,9 @@ function frontChecks(solids: Solid[], items: ItemPart[], kitchen?: "base" | "upp
 }
 
 export const failed = (cs: Check[]) => cs.filter((c) => c.state === "FAIL" || c.state === "SKIP");
+/** What failed, and under a shop's own rules what could not be checked, which is no fail: it holds the piece up and says so. */
+export const fails = (cs: Check[]): { bad: Check[]; notCovered?: Check[] } => activeRules() === GERARDEN ? { bad: failed(cs) }
+  : { bad: cs.filter((c) => c.state === "FAIL"), notCovered: cs.filter((c) => c.state === "SKIP") };
 
 /**
  * One checks row for each step that did not build (D6): a broken or waiting step FAILS and says why, a turned-off one is

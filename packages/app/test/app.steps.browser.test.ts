@@ -35,6 +35,16 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
+/** What the page asked the shop for, less the number it gave its question. */
+function shopAsk(r: { request(): { postDataJSON(): unknown } }): object {
+  const { ask, ...sent } = r.request().postDataJSON() as { ask: string };
+  assert.match(ask, /^[0-9a-f-]{36}$/);
+  return sent;
+}
+
+/** The fingerprint the list of designs gives with a saved version. */
+const printOf = async (saved: string) => ((await (await fetch(`${url}api/designs`)).json()) as { saved?: string; print?: string }[]).find((d) => d.saved === saved)!.print;
+
 test("Shop warns only after a finalized run's output append fails", { timeout: 240000 }, async (t) => {
   const customer = "Synthetic", job = "Recording Control", item = "Recorded Plate", by = "QA 212";
   const jobName = `${customer} ${job}`, out = path.join(data, "shop");
@@ -99,7 +109,7 @@ test("Shop warns only after a finalized run's output append fails", { timeout: 2
     const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
     const why = arg("--why");
     if (process.argv[2] && path.resolve(process.argv[1]) === expected.tool &&
-        path.resolve(process.argv[2]) === expected.source && process.env.IVALDI_DATA === expected.data &&
+        path.basename(process.argv[2]) === path.basename(expected.source) && fs.readFileSync(process.argv[2], "utf8") === fs.readFileSync(expected.source, "utf8") && process.env.IVALDI_DATA === expected.data &&
         arg("--out") === expected.out && arg("--drawn") === expected.by &&
         ["Before final placement", "Output append fails"].includes(why)) {
       const rename = fs.renameSync, append = fs.appendFileSync;
@@ -993,7 +1003,8 @@ test("a step broken by a move, or waiting on a turned-off one, keeps the other s
       await p.getByLabel("Design", { exact: true }).selectOption({ label: `Shop Stock: ${item} ${answer.version} (saved)` });
       await check();
       const shop = await p.evaluate(async (saved) => {
-        const r = await fetch("/api/shop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, by: "Test", why: "Cut it" }) });
+        const { print } = ((await (await fetch("/api/designs")).json()) as { saved?: string; print?: string }[]).find((d) => d.saved === saved)!;
+        const r = await fetch("/api/shop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, print, by: "Test", why: "Cut it" }) });
         return { status: r.status, refusal: (await r.json()).refusal as string };
       }, answer.saved);
       assert.equal(shop.status, 400);
@@ -1170,7 +1181,7 @@ test("Shop laser DXF matches the edited flange width after Save and fresh reopen
       panel.getByRole("button", { name: "Make them" }).click(),
     ]);
     assert.equal(response.status(), 200, await response.text());
-    assert.deepEqual(response.request().postDataJSON(), { saved, by, why: shopWhy });
+    assert.deepEqual(shopAsk(response), { saved, print: await printOf(saved), by, why: shopWhy });
     const { dir, files } = await response.json() as { dir: string; files: string[] };
     const note = `This Shop run includes the developed laser DXF for ${item} and omits its 3D exports and drawing sets.`;
     await panel.getByText(note, { exact: true }).waitFor();
@@ -1292,7 +1303,7 @@ test("Shop artifacts follow an ordinary plate width edit across Save and catalog
       panel.getByRole("button", { name: "Make them" }).click(),
     ]);
     assert.equal(response.status(), 200, await response.text());
-    assert.deepEqual(response.request().postDataJSON(), { saved, by, why: shopWhy });
+    assert.deepEqual(shopAsk(response), { saved, print: await printOf(saved), by, why: shopWhy });
     const { dir, files, notes } = await response.json() as { dir: string; files: string[]; notes: string[] };
     assert.deepEqual(notes, []);
     assert.equal(dir, `shop/${jobName} - Run ${number}`);
@@ -1457,7 +1468,7 @@ test("a saved width edit turns the Shop laser outline and its asymmetric bend to
       panel.getByRole("button", { name: "Make them" }).click(),
     ]);
     assert.equal(response.status(), 200, await response.text());
-    assert.deepEqual(response.request().postDataJSON(), { saved, by, why });
+    assert.deepEqual(shopAsk(response), { saved, print: await printOf(saved), by, why });
     const { dir, files } = await response.json() as { dir: string; files: string[] };
     const run = path.join(data, dir);
     assert.equal(dir, `shop/${customer} ${job} - Run ${runNumber}`);

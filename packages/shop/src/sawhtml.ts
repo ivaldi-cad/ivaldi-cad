@@ -4,7 +4,7 @@
 // pull. It prints from any browser; the PDF version waits on PLAN question 2.
 import fs from "node:fs";
 import path from "node:path";
-import { sawSolidWords, stickText, type SawList } from "./lists.ts";
+import { sawSolidWords, stickText, stockHeading, type SawList } from "./lists.ts";
 
 const LOGO = path.resolve(import.meta.dirname, "../assets/gerarden_logo.png");
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -62,7 +62,7 @@ footer b { color: #111; } footer b span { color: #15B0DE; }
 <p>All lengths in inches. <b>45/45 lengths are long point to long point.</b> 16 ga tube unless noted. Check off each line as it is cut. Laser parts, wood and mesh are not on this sheet${solid.length ? ", but for modelled parts" : ""}.</p>${solid.map((t) => `\n<p><b>${esc(t)}</b></p>`).join("")}
 ${members}
 <section class="keep">
-  <h2><span class="sq">&#9632;</span> STOCK TO PULL <small>24' sticks unless noted, 1/8" kerf, longest cuts first</small></h2>
+  <h2><span class="sq">&#9632;</span> STOCK TO PULL <small>${stockHeading()}</small></h2>
   <table><colgroup><col style="width:1.4in"><col style="width:0.65in"><col></colgroup><thead><tr><th>MEMBER</th><th>STICKS</th><th>STICK PLAN (cuts per stick, then drop)</th></tr></thead><tbody>${stock}</tbody></table>
   <p><b>Total: ${s.total} pieces.</b> Use drops from stock on hand first if they are long enough.</p>
 </section>
