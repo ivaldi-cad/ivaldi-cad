@@ -2,7 +2,7 @@ import { bendNote, bendRow, type BendTable } from "./bend.ts";
 import { EPS } from "./drawn-common.ts";
 import { profile, thinText, tooThin } from "./cut.ts";
 import type { DrawnHole, DrawnNotch, DrawnSlot } from "./drawn.ts";
-import { MIN_WEB } from "./web.ts";
+import { MIN_WEB, type Web } from "./web.ts";
 import { flatPattern, type CutSheet, type SheetCutout } from "./flat.ts";
 import type { Part } from "./part.ts";
 import { Refusal } from "./refusal.ts";
@@ -12,7 +12,7 @@ import { growth, sheetGeom, type Edge, type Flange } from "./sheet.ts";
 import { STOCK } from "./stock.ts";
 import { decimal } from "./units.ts";
 
-interface FaceCuts { holes?: DrawnHole[]; slots?: DrawnSlot[] }
+interface FaceCuts { name?: string; holes?: DrawnHole[]; slots?: DrawnSlot[] }
 
 function cutouts(face: FaceCuts, edge?: Edge) {
   const cuts: { label: string; cut: SheetCutout }[] = [];
@@ -24,16 +24,68 @@ function cutouts(face: FaceCuts, edge?: Edge) {
 /** At the printed distance the cut must still leave the laser web beyond the bend tangent. */
 const least = (n: number) => Math.ceil((n - EPS) * 1e4) / 1e4; // CAD: four decimal places
 
-function clearBends(who: string, g: CutSheet, label: string, x: number, y: number, w: number, h: number) {
+function clearBends(who: string, g: CutSheet, label: string, x: number, y: number, w: number, h: number, radius = 0) {
   for (const f of g.flanges) {
     const e = f.flange.edge, side = e === "left" || e === "right";
     const along = e === "bottom" ? x : e === "right" ? y : e === "top" ? g.plate.w - x : g.plate.h - y;
-    const reach = (side ? h : w) / 2;
-    if ((f.flange.from && along + reach < f.a - g.row.t) || (f.flange.to && along - reach > f.b + g.row.t)) continue;
+    const reach = (side ? h : w) / 2, across = (side ? w : h) / 2;
     const distance = e === "bottom" ? y : e === "right" ? g.plate.w - x : e === "top" ? g.plate.h - y : x;
-    const min = f.setback + MIN_WEB + (side ? w : h) / 2;
+    const t = g.row.t, round = radius + MIN_WEB;
+    // Distance along the edge to the nearer stopped end (negative outside the run).
+    const end = Math.min(f.flange.from ? along - f.a : Infinity, f.flange.to ? f.b - along : Infinity);
+    // Offset the relief rectangle by the cut's straight portion, then by its corner
+    // radius plus the laser web. At the two bottom corners that offset is circular.
+    const gap = Math.max(0, Math.max(end, -end - t) - (reach - radius));
+    if (end < 0 && gap >= round - EPS) continue;
+    let min = f.setback + MIN_WEB + across;
+    if (gap < round - EPS) {
+      const depth = f.setback + t + across - radius + Math.sqrt(round ** 2 - gap ** 2);
+      min = end < 0 ? depth : Math.max(min, depth);
+    }
     if (distance < min - EPS) throw new Refusal(`${who}: ${label} reaches the ${e} bend. Keep its centre at least ${least(min)} in from the ${e} edge.`);
   }
+}
+
+/** The laser sees every inner loop as a numbered slot in the developed blank.
+ * Return the witness point and the two cut names in the coordinate system the maker used. */
+function cutMessage(plate: string, g: CutSheet, web: Web, cuts: ReturnType<typeof cutouts>, flanges: readonly (Flange & FaceCuts)[]) {
+  const found = /^slots? (\d+)(?: and (\d+))?/.exec(web.between);
+  if (!found) return thinText(plate, web, "");
+  const first = cuts[Number(found[1]) - 1]!, second = cuts[Number(found[2]) - 1];
+  const label = !second ? first.label : first.cut.hole === second.cut.hole
+    ? first.label.replace(" ", "s ") + " and " + second.label.split(" ")[1]
+    : first.label + " and " + second.label;
+  const e = first.cut.edge;
+  const by = (side: Edge) => g.flanges.find(f => f.flange.edge === side);
+  const local = (p: readonly [number, number]): [number, number] => {
+    const x = p[0] - (by("left")?.grow ?? 0), y = p[1] - (by("bottom")?.grow ?? 0);
+    if (!e) return [x, y];
+    const d = by(e)!.deduction;
+    switch (e) {
+      case "bottom": return [x, d - y];
+      case "right": return [y, d + x - g.plate.w];
+      case "top": return [g.plate.w - x, d + y - g.plate.h];
+      case "left": return [g.plate.h - y, d - x];
+    }
+  };
+  const name = e ? flanges.find(f => f.edge === e)?.name ?? e : plate;
+  const message = thinText(`"${name}"`, {
+    ...web, between: web.between.replace(found[0], label),
+    ...(web.at ? { at: local(web.at) } : {}), ...(web.fix ? { fix: web.fix.replace(found[0], label) } : {}),
+  }, "");
+  return e ? message.replace("from the plate's lower left corner", "on the lip (along the edge, up the outside leg)") : message;
+}
+
+/** A question for the shop, separate from the laser's minimum web. */
+export function bendClearanceNotes(parts: readonly Part[]) {
+  const cut = parts.filter(p => {
+    if (p.shape !== "sheet" || !p.sheetMetal) return false;
+    const g: CutSheet = p.sheetMetal.geom;
+    return g.cuts?.length || g.notches?.length;
+  });
+  return cut.length ? [{ rule: "Note", name: "Hole clearance at bends", state: "N/A" as const,
+    measured: "There is no shop rule yet for how near a hole may be to a bend. Only the bend and laser web are checked.",
+    expected: "", parts: cut.map(p => p.id) }] : [];
 }
 
 /** Build all active flanges together. Saved-step replay must supply the built part for an earlier active drawn plate. `later` lips, further down its list, count for the size of the flat and nothing else. */
@@ -59,12 +111,12 @@ export function flangePart(base: Part, flanges: readonly (Flange & FaceCuts)[], 
     const min = cut.y + cut.h / 2 + MIN_WEB;
     if (f.height < min - EPS) throw new Refusal(`${who}: ${cut.edge} flange ${label} needs a height of at least ${least(min)} in.`);
   }
-  const geom: CutSheet = sheetGeom(row, { w: base.w, h: base.h }, flanges.map(({ holes, slots, ...flange }) => flange), (w, h) => {
+  const geom: CutSheet = sheetGeom(row, { w: base.w, h: base.h }, flanges.map(({ name, holes, slots, ...flange }) => flange), (w, h) => {
     const across = w + laterW, up = h + laterH;
     return fits(across, up) || fits(up, across) ? undefined
       : `${who}: the developed flat at ${decimal(across)} x ${decimal(up)} will not fit the largest sheet the laser takes, ${sheetW} x ${sheetL} either way round.`;
   });
-  for (const { label, cut: c } of plateCuts) clearBends(who, geom, label, c.x, c.y, c.w, c.h);
+  for (const { label, cut: c } of plateCuts) clearBends(who, geom, label, c.x, c.y, c.w, c.h, c.r);
   for (const { label, cut: c } of lips) {
     const f = geom.flanges.find(f => f.flange.edge === c.edge)!;
     const min = f.setback + MIN_WEB + c.h / 2;
@@ -81,11 +133,12 @@ export function flangePart(base: Part, flanges: readonly (Flange & FaceCuts)[], 
     clearBends(who, geom, `notch ${i + 1}`, x, y, side ? n.depth : n.w, side ? n.w : n.depth);
   });
   if (notches.length) geom.notches = notches;
-  if (plateCuts.length || lips.length) geom.cuts = [...plateCuts, ...lips].map(c => c.cut);
+  const cuts = [...plateCuts, ...lips];
+  if (cuts.length) geom.cuts = cuts.map(c => c.cut);
   const flat = flatPattern(geom, base.id);
   if (geom.cuts || geom.notches) {
     const web = tooThin(profile({ w: flat.w, h: flat.h, r: 0, holes: [], notches: [], outline: flat.outline }));
-    if (web) throw new Refusal(thinText(base.name, web, ""));
+    if (web) throw new Refusal(cutMessage(base.name, geom, web, cuts, flanges));
   }
   return { ...base, sheetMetal: { flat, geom, bendNote: bendNote(table) } };
 }

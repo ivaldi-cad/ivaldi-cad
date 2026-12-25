@@ -118,6 +118,11 @@ test("one tool per command and one command per tool, described in the guide's ow
     for (const e of cmd.examples) assert.ok(t.description!.includes(e), `${t.name}: example missing: ${e}`);
     assert.ok(!t.description!.includes(EM_DASH));
     const s = t.inputSchema as Body, p = schemas[t.name];
+    if (t.name === "ivaldi_flange") {
+      assert.match(t.description!, /empty list.*connector|connector.*empty list/i);
+      assert.match(t.description!, /holes=none/);
+      assert.match(t.description!, /slots=none/);
+    }
     assert.ok(p, `${t.name} is in the plan`);
     assert.equal(s.additionalProperties, false, `${t.name}: unknown inputs refused`);
     assert.deepEqual(Object.keys(s.properties ?? {}).sort(), Object.keys(p.properties).sort(), `${t.name}: inputs as the plan`);

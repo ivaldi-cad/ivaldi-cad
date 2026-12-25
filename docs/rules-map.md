@@ -13,6 +13,7 @@
 - **Numbers are also written out in help and refusal text**: "24 ft stick" in 21 places, "30" in the door refusal, "1/16" in the laser refusals (section 5.12).
 - **About 40 of the table's numbers are written again somewhere else**: 14 typed as a number or inside a stock id (the table says a panel is 5/8 under its angle frame, and the check that tests it types 0.625 again), the rest spelled out in a rule's name, message, refusal or help ("Top overhang 1 each side"). Change the table and those would not follow.
 - **Some numbers have never been given to us.** They are marked *waiting*: Kyle's laser limits (thinnest web and smallest hole for each gauge, hole to edge, sharpest point), the ProNest material name, the bend table for sheet metal, the press brake's length, the thickest plate the laser cuts, the sheet sizes the shop buys, and the caster height.
+- **Hole clearance at bends (3.1g) is waiting on the shop.** There is no shop rule yet for how close a hole can be to a bend. The current minimum only keeps the cut outside the bend and its relief with the laser's 1/16 in web. The question is with the shop.
 - **One conflict for Kyle.** The saw list plans 1x1 tube and 1x1x1/8 angle on 24 ft sticks; the supplier invoices on the pricing side list them as 20 ft sticks. If 20 ft is right, the saw list's stick count for those two is wrong today (section 2, F-10). Nothing changes until he says.
 
 **At a glance**

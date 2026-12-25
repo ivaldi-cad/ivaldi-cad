@@ -618,9 +618,9 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
 
 // A notched rectangle is also stored as an outline. Only pass its original notches when all corners are square.
 const bendNotches = (d: DrawnPlate) => !d.r && !d.chamfer && !d.shape ? d.notches : undefined;
-const flangeSpec = ({ edge, height, angle, way, from, to, holes, slots }: DrawnFlange) => ({
+const flangeSpec = ({ name, edge, height, angle, way, from, to, holes, slots }: DrawnFlange) => ({
   edge, height, angle, way, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }),
-  ...(holes?.length ? { holes } : {}), ...(slots?.length ? { slots } : {}),
+  ...(holes?.length || slots?.length ? { name } : {}), ...(holes?.length ? { holes } : {}), ...(slots?.length ? { slots } : {}),
 });
 
 /** Shared size and key checks. Lip bounds come from the actual bend and its reliefs. */

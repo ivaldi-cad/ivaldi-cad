@@ -283,3 +283,23 @@ test("E16: a named position on a stopped lip follows its size and refuses a move
   assert.equal((await shopSays(changed.file)).holes, 1);
   await no(dir, ["size", changed.file, "change", "rise", "value=0.5"], /hole 1.*bend/);
 }));
+
+test("thin steel in a lip names its own holes and uses its own coordinates", () => inTemp(async dir => {
+  const p = await build(await blank(), [[...base(), "--hole", "3,2,1/2"], LIP]);
+  await no(dir, ["flange", p.file, "change", "Lip", "--hole", "6,1,1/2", "--hole", "6.53,1,1/2"], /Lip.*holes 1 and 2.*6\.265, 1.*lip/i);
+}));
+
+test("only a pierced or notched bend adds the shop question, without changing any other check", () => inTemp(async () => {
+  const plain = await build(await blank(), [base(), LIP]);
+  const checks = async (file: string) => (await run(["check", file])).json.checks as { state: string; name: string; measured: string }[];
+  const original = await checks(plain.file);
+  assert.doesNotMatch(JSON.stringify(original), /no shop rule yet/i);
+  for (const [i, edit] of [["flange", "Lip", "--hole", "6,1,1/2"], ["plate", "Base", "--notch", "top,6,1,1"], ["plate", "Base", "--slot", "6,3,1,1/2"]].entries()) {
+    const changed = await ok([edit[0]!, plain.file, "change", ...edit.slice(1), "--version", "cut" + i]);
+    const result = await checks(changed.file);
+    const note = result.find(c => /no shop rule yet/i.test(c.measured));
+    assert.equal(note?.state, "N/A");
+    assert.match(note!.measured, /hole.*bend/);
+    assert.deepEqual(result.filter(c => c !== note), original);
+  }
+}));

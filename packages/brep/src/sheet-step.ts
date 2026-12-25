@@ -7,18 +7,24 @@
 // inside that notch the shape is over the part, never under it: the safe side, at worst a clash that is not there. On 3/16
 // plate it is up to 0.05 in over with bends to 90 degrees, and up to 0.6 in with one past that (135 beside a shallow one). Cut
 // the relief into the bend when a part has to sit in that notch.
-import { Plane, draw, type Drawing, type Shape3D } from "replicad";
+import { CompoundSketch, makeCompound, Plane, draw, type Sketch, type Drawing, type Shape3D } from "replicad";
 import { EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type FlatPattern, type SheetGeom, type CutSheet } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 import { stepOfBodies } from "./solid.ts";
 
 const rad = (d: number) => (d * Math.PI) / 180; // CAD: degrees to radians
 
+/** All the interior loops in one face. Recutting a growing solid for each hole is quadratic. */
+function piercedPlate(outline: Drawing, cuts: Drawing[], t: number): Shape3D {
+  const base = outline.sketchOnPlane("XY") as Sketch;
+  if (!cuts.length) return base.extrude(t);
+  const sketch = new CompoundSketch([base, ...cuts.map(c => c.sketchOnPlane("XY") as Sketch)]);
+  try { return sketch.extrude(t); } finally { sketch.delete(); }
+}
+
 /** The flat pattern as a solid plate t thick, base at Z 0. */
 export function flatSolid(f: FlatPattern, t: number): Shape3D {
-  let body = loop(f.outline.outer).sketchOnPlane("XY").extrude(t) as unknown as Shape3D;
-  for (const h of f.outline.holes) body = body.cut(loop(h).sketchOnPlane("XY").extrude(t) as unknown as Shape3D);
-  return body;
+  return piercedPlate(loop(f.outline.outer), f.outline.holes.map(loop), t);
 }
 
 /** One flange's cross-section in (n outward from the virtual sharp, z up): the bend arc, then the leg. bend: the arc alone, that far round. */
@@ -47,11 +53,8 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
     const pts = foldedSteel(g).flat.filter((p, i, all) => Math.hypot(p[0] - all.at(i - 1)![0], p[1] - all.at(i - 1)![1]) > 1e-9); // CAD: 1e-9 in, a line of no length
     return loop(pts.map((a, i) => ({ kind: "line" as const, a, b: pts[(i + 1) % pts.length]! })));
   };
-  let body = (whole ? rect(cut.left, cut.bottom, w - cut.right, h - cut.top) : flat()).sketchOnPlane("XY").extrude(t) as unknown as Shape3D;
-  // Cut each face separately so a tool cannot punch a second leg leaning over it.
-  for (const c of g.cuts ?? []) if (!c.edge) {
-    body = body.cut(roundRect(c.w, c.h, c.r).translate(c.x, c.y).sketchOnPlane("XY").extrude(t) as unknown as Shape3D);
-  }
+  const cuts = (g.cuts ?? []).filter(c => !c.edge).map(c => roundRect(c.w, c.h, c.r).translate(c.x, c.y));
+  let body = piercedPlate(whole ? rect(cut.left, cut.bottom, w - cut.right, h - cut.top) : flat(), cuts, t);
   for (const n of g.notches ?? []) {
     const x = n.at - n.w / 2, y = n.at + n.w / 2;
     const notch = n.edge === "bottom" ? rect(x, 0, y, n.depth) : n.edge === "top" ? rect(x, h - n.depth, y, h)
@@ -68,6 +71,8 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
       const [x, y] = edgePoint(g.plate, e, to, 0);
       return crossSection(g, i, bend).sketchOnPlane(new Plane([x, y, 0], out, [-along[0], -along[1], 0])).extrude(to - from) as unknown as Shape3D;
     };
+    // Tools on this lip cannot reach a different face leaning over it.
+    const tools: Shape3D[] = [];
     let leg = run(f.a, f.b);
     for (const c of g.cuts ?? []) if (c.edge === e) {
       // The inner tangent of an up bend and the outer tangent of a down bend face along
@@ -77,8 +82,9 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
       const [x, y] = edgePoint(g.plate, e, c.x, -f.setback + radius * sn + straight * cs);
       const z = t + R - radius * cs + straight * sn, tilt = up ? sn : -sn;
       const plane = new Plane([x, y, up ? z : t - z], along, [out[0] * tilt, out[1] * tilt, -cs]);
-      leg = leg.cut(roundRect(c.w, c.h, c.r).sketchOnPlane(plane).extrude(t) as unknown as Shape3D);
+      tools.push(roundRect(c.w, c.h, c.r).sketchOnPlane(plane).extrude(t) as unknown as Shape3D);
     }
+    if (tools.length) leg = leg.cut(tools.length === 1 ? tools[0]! : makeCompound(tools) as Shape3D);
     body = body.fuse(leg);
     if (!partWay && whole) return;
     // Beside a corner relief the flat's circle comes back toward the corner as the bend starts, so the steel reaches further

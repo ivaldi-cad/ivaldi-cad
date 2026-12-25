@@ -96,3 +96,29 @@ test("E52: four lips, cuts on all four sides and mixed directions, relative to t
   const legs = run * (2 - R), arcs = (run + extra) * Math.PI / 2 * 1.5 * t;
   near(volume, (body + legs + arcs - Math.PI / 4) * t, 2e-2);
 });
+
+test("a stopped lip keeps both side tabs and loses both relief slots in the folded plate", () => {
+  const t = 0.1196, [part] = drawnParts(checkDrawn([
+    { kind: "plate", name: "Base", stock: "sheet 11ga", plane: "top", at: [0, 0, t], w: 12, h: 6, holes: [{ x: 1, y: 1, d: 0.5 }] },
+    { kind: "flange", name: "Lip", plate: "Base", edge: "bottom", height: 2, angle: 90, way: "up", from: 3, to: 1 },
+  ]), 1);
+  assert.ok(part?.shape === "sheet" && part.sheetMetal);
+  const plate = 72 - 8 * 2 * t - 2 * t * (3 * t) - Math.PI / 16;
+  const lip = 8 * (2 - 2 * t + Math.PI / 2 * 1.5 * t);
+  near(volumeOf(foldedSolid(part.sheetMetal.geom)), (plate + lip) * t, 1e-5);
+});
+
+test("200 holes in a four-lip tray cost less than ten plain folds", t => {
+  const base = { kind: "plate", name: "Base", plane: "top", at: [0, 0, 1], stock: "sheet 11ga", w: 24, h: 12 };
+  const lips = ["bottom", "right", "top", "left"].map(edge => ({ kind: "flange", edge, name: edge, plate: "Base", height: 2, angle: 90, way: "up" }));
+  const make = (holes: { x: number; y: number; d: number }[]) => {
+    const [part] = drawnParts(checkDrawn([{ ...base, holes }, ...lips]), 1);
+    assert.ok(part?.shape === "sheet" && part.sheetMetal);
+    const start = performance.now(), shape = foldedSolid(part.sheetMetal.geom, true);
+    return { ms: performance.now() - start, volume: volumeOf(shape) };
+  };
+  const plain = make([]), drilled = make(Array.from({ length: 200 }, (_, i) => ({ x: 2 + i % 20, y: 1 + Math.floor(i / 20), d: 0.25 })));
+  t.diagnostic(`plain ${plain.ms.toFixed()} ms, drilled ${drilled.ms.toFixed()} ms`);
+  near(plain.volume - drilled.volume, 200 * Math.PI / 64 * 0.1196, 1e-5);
+  assert.ok(drilled.ms < 10 * plain.ms);
+});
