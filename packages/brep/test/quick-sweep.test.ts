@@ -2,7 +2,7 @@
 // cannot fail these; the clock is read once for one bar and once for fifty, as the middle of several runs with a lot of room.
 import { test, before, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { Sketch, draw, drawCircle, getOC, measureShapeVolumeProperties, type Plane, type Solid } from "replicad";
+import { Sketch, draw, drawCircle, getOC, makeCompound, measureShapeVolumeProperties, type Plane, type Solid } from "replicad";
 import { boxOf, initKernel, replay, type Feature, type PathStep, type PlaneSpec, type Profile } from "../src/index.ts";
 import { sweepWork, workedOut } from "../src/sweep.ts";
 
@@ -144,12 +144,13 @@ test("a tube put together to the wrong volume is not used, and the inside is cut
   assert.equal(got.cut, 1);
 });
 
-test("a tube whose skins do not join is cut out instead", () => {
-  // Three legs use the ordinary sweep. At these two slight turns the skins do not make one valid solid.
-  const path = [{ line: [5, 0] }, { line: [10, 0.0025] }, { line: [15, 0.0025] }] satisfies PathStep[];
-  const got = work({ op: "sweep", plane: floor, from: [0, 0], path, profile: { outer: block, holes: [circle(0.3)] }, mode: "new" });
+test("a tube whose skins do not join is cut out instead", (t) => {
+  // The hole comes back from the modeller without its round wall, so the skins are left open. The one swept to cut with is whole.
+  let sweeps = 0;
+  const real = modellerGives(t, (spine, outline, config) => (++sweeps === 2 ? makeCompound((real.call(spine, outline, config) as Solid).faces.filter((f) => f.geomType === "PLANE")) : undefined));
+  const got = work({ op: "sweep", plane: floor, from: [0, 0], path: [{ line: [15.5, 0] }], profile: { outer: block, holes: [circle(0.3)] }, mode: "new" });
   assert.deepEqual([got.swept, got.cut], [3, 1]);
-  near(got.made[0]!.volume, (1 - 0.09 * Math.PI) * (10 + Math.hypot(5, 0.0025)));
+  near(got.made[0]!.volume, (1 - 0.09 * Math.PI) * 15.5);
 });
 
 test("each sweep gets a copy of its own, so freeing one leaves the kept one", () => {

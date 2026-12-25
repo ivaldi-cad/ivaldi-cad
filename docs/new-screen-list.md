@@ -45,24 +45,24 @@ Close behind: Extrude half each way and a new profile for an extrude that is the
 
 Two lanes that share no file after piece 0. Lane A is what you make, lane B is what you read and hand out. Within a lane, one piece after the other. File names are in `packages/app/src/next/` unless a path is given; "new" is a file that is not there yet.
 
-**Piece 0, first and alone, after step 2.16 (it changes `tools.tsx`, `bar.tsx`, `draw.tsx`, `frame.tsx` and `state.tsx`).** Every piece changes the list of tools. Cut `tools.tsx` in two, one list with its bar rows for each lane: `tools-make.ts` (Sketch, Solid, Sheet metal and the kinds after it) and `tools-read.ts` (Inspect, Look, Shop, Design). Nothing changes on screen. After that no two people need the same file, but for one line each in `tools/test-weights.json`.
+**Piece 0, first and alone, after step 2.16 (it changes `tools.tsx`, `bar.tsx`, `draw.tsx`, `frame.tsx` and `state.tsx`).** Every piece changes the list of tools. Cut `tools.tsx` in two, one list with its bar rows for each lane: `tools-make.tsx` (Sketch, Solid, Sheet metal and the kinds after it) and `tools-read.tsx` (Inspect, Look, Shop, Design). Nothing changes on screen. After that no two people need the same file, but for one line each in `tools/test-weights.json`.
 
 | Lane A, what you make | Files |
 |---|---|
-| A1. Plates: material, grain, size, outline, corners, place, face | new `plate.tsx`, `over.tsx`, `draw.tsx`, `tools-make.ts`; the rules out of `packages/app/src/sketch.tsx` |
+| A1. Plates: material, grain, size, outline, corners, place, face | new `plate.tsx`, `over.tsx`, `draw.tsx`, `tools-make.tsx`; the rules out of `packages/app/src/sketch.tsx` |
 | A2. Plates: holes, patterns, slots, notches | `plate.tsx`; `packages/app/src/sketch.tsx` |
-| A3. Members and frames, with a tool line for the frame | new `member.tsx`, `over.tsx`, `draw.tsx`, `icons.tsx`, `tools-make.ts`; the rules out of `packages/app/src/member.tsx` |
-| A4. Revolve; Extrude half each way and its profile; every circle at once; holes in a row and mirrored (or take 2.3 before S5) | `tool.tsx`, `draw.tsx`, `over.tsx`, `tools-make.ts` |
-| A5. Fillet, chamfer, shell and combine | new `change.tsx`, `draw.tsx`, `over.tsx`, `tools-make.ts` |
-| A6. Sketch: arc, slot, locks, drag a point, size between two points, the words about an old arc | `sketch.tsx`, `shapes.ts`, `draw.tsx`, `tools-make.ts`; the solving out of `packages/app/src/sketcher.tsx` |
+| A3. Members and frames, with a tool line for the frame | new `member.tsx`, `over.tsx`, `draw.tsx`, `icons.tsx`, `tools-make.tsx`; the rules out of `packages/app/src/member.tsx` |
+| A4. Revolve; Extrude half each way and its profile; every circle at once; holes in a row and mirrored (or take 2.3 before S5) | `tool.tsx`, `draw.tsx`, `over.tsx`, `tools-make.tsx` |
+| A5. Fillet, chamfer, shell and combine | new `change.tsx`, `draw.tsx`, `over.tsx`, `tools-make.tsx` |
+| A6. Sketch: arc, slot, locks, drag a point, size between two points, the words about an old arc | `sketch.tsx`, `shapes.ts`, `draw.tsx`, `tools-make.tsx`; the solving out of `packages/app/src/sketcher.tsx` |
 
 | Lane B, what you read and hand out | Files |
 |---|---|
 | B1. What must never be wrong or lost: the count on the bar (S5 waits for it), damaged work, a save nobody confirmed, a backup that was missed, a job record that could not be confirmed | `bar.tsx`, `lists.tsx`, `files.tsx`, `whole.tsx` |
-| B2. Settings and named sizes, with Try again | new `settings.tsx`, `lists.tsx`, `tools-read.ts`; the rules out of `packages/app/src/params.tsx` and `sizes.tsx` |
-| B3. Shop files, renders and What changed | new `shop.tsx`, `whole.tsx`, `frame.tsx`, `keep.ts`, `tools-read.ts` |
+| B2. Settings and named sizes, with Try again | new `settings.tsx`, `lists.tsx`, `tools-read.tsx`; the rules out of `packages/app/src/params.tsx` and `sizes.tsx` |
+| B3. Shop files, renders and What changed | new `shop.tsx`, `whole.tsx`, `frame.tsx`, `keep.ts`, `tools-read.tsx` |
 | B4. All about a part or a solid: its facts, material and volume, its steps, the cut list line, the right click menu | `lists.tsx`, `menu.tsx`, `tree.tsx` |
-| B5. The view: section, show only, X-ray, finished look, the pull apart slider, the name at the mouse, the spacebar | new `views.tsx`, `frame.tsx`, `tree.tsx`, `tools-read.ts` |
+| B5. The view: section, show only, X-ray, finished look, the pull apart slider, the name at the mouse, the spacebar | new `views.tsx`, `frame.tsx`, `tree.tsx`, `tools-read.tsx` |
 | B6. The flat view, and the timeline: bend the other way, moved parts, versions, the missing words | new `flat.tsx`, `timeline.tsx`, `frame.tsx` |
 
 **Piece C, the keyboard: alone, after both lanes, because its files belong to both.** After Not now the keyboard is on a button you can use (`files.tsx`); the arrow keys, Home and End go through the row of lists (`frame.tsx`); and Tab reaches the points of a sketch, to draw from one or to size between two (`sketch.tsx`).

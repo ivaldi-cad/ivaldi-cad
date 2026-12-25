@@ -1,0 +1,77 @@
+import { needs, spaces } from "@gerarden-cad/core/words/tools";
+import type { Ctx } from "../state.tsx";
+import { edit, finish, remove, removeShape } from "./draw.tsx";
+import type { Screen } from "./screen.ts";
+import { button, pickedStep, type Action } from "./tools-shared.tsx";
+
+/** A page of the window on the right: open it, or close it when it is the one open. */
+const page = (id: NonNullable<Screen["page"]>) => ({ run: (_: Ctx, s: Screen) => s.toggle(id), on: (_: Ctx, s: Screen) => s.page === id });
+const saved = (c: Ctx) => (c.shopFrom ? undefined : `${c.shopWhy}.`);
+const onStep = (c: Ctx, s: Screen) => (pickedStep(c, s) ? c.saving ? needs.saving : undefined : c.selected ? needs.template : needs.step);
+
+function historyTool(way: "undo" | "redo") {
+  return {
+    held: (c: Ctx, s: Screen) => s.doing || s.live.aside ? needs.finish : c.historyHeld(way),
+    run: (c: Ctx, s: Screen) => { s.asked.current++; s.good.current = null; s.pick({}); s.say(c.travel(way)); },
+  };
+}
+
+export const actions: Action[] = [
+  { id: "measure", icon: "measure", group: "Inspect", run: (c) => c.setMeasuring(!c.measuring), on: (c) => c.measuring },
+  { id: "section", icon: "section", group: "Inspect", ...button('[aria-label="Section"]') },
+  { id: "clash", icon: "combine", group: "Inspect", ...page("checks") },
+  { id: "weigh", icon: "weigh", group: "Inspect" },
+  { id: "overall", icon: "sizes", group: "Inspect", run: (c) => c.setSizes(!c.sizes), on: (c) => c.sizes },
+  { id: "explode", icon: "explode", group: "Inspect", run: (c) => c.play(), on: (c) => c.apart > 0 },
+  { id: "xray", icon: "xray", group: "Inspect", ...button('[aria-label="Show"]') },
+  { id: "appearance", icon: "appearance", group: "Look" },
+  { id: "quick", icon: "appearance", group: "Look", ...button('[aria-label="Look"] button:last-child') },
+
+  { id: "cutlist", icon: "cutlist", group: "Shop", ...page("cut") },
+  { id: "rules", icon: "rules", group: "Shop", ...page("rules") },
+  { id: "checks", icon: "checks", group: "Shop", ...page("checks") },
+  { id: "sizes", icon: "sizes", group: "Shop", ...page("sizes") },
+  { id: "parts", icon: "parts", group: "Shop", ...page("parts") },
+  { id: "shopfiles", icon: "cutlist", group: "Shop", ...button("[data-shop]"), held: saved },
+  { id: "renders", icon: "appearance", group: "Shop", ...button("[data-render]"), held: saved },
+
+  { id: "new", icon: "plate", group: "Design", run: (c, s) => { c.setStarting({ customer: "", job: "", item: "", refusal: "" }); s.set({ page: "files" }); }, on: (c, s) => !!c.starting && s.page === "files" },
+  { id: "files", icon: "library", group: "Design", ...page("files") },
+  { id: "library", icon: "library", group: "Design", ...page("files") },
+  { id: "changed", icon: "oldscreen", group: "Design", ...button(".step.compare"), held: (c) => (c.canCompare ? undefined : needs.previous) },
+  { id: "undo", icon: "undo", group: "Design", ...historyTool("undo") },
+  { id: "redo", icon: "redo", group: "Design", ...historyTool("redo") },
+  { id: "job", icon: "whole", group: "Design", run: (c, s) => { finish(c, s); s.setJob(!s.job); }, on: (_, s) => s.job },
+  { id: "typed", icon: "find", group: "Design" },
+  { id: "ai", icon: "ai", group: "Design" },
+
+  { id: "edit", icon: "edit", group: "Design", run: (c, s) => edit(c, s, pickedStep(c, s)!.name), held: onStep },
+  { id: "hide", icon: "hide", group: "Look", run: (c) => { c.setHidden(c.toggle(c.hidden, [c.selected!], true)); c.setSelected(null); }, held: (c) => (c.selected ? undefined : needs.part) },
+  { id: "off", icon: "off", group: "Design", run: (c, s) => c.changeStep(pickedStep(c, s) as Ctx["drawn"][number], "off"), held: onStep },
+  { id: "del", icon: "del", group: "Design", run: (c, s) => (s.doing?.kind === "sketch" ? removeShape(c, s) : remove(c, s, pickedStep(c, s)!.name)), held: (c, s) => (s.doing?.kind === "sketch" ? undefined : onStep(c, s)) },
+
+  { id: "fit", icon: "fit", group: "Look", run: (c) => c.viewer.current?.fit() },
+  { id: "home", icon: "home", group: "Look", run: (c) => c.viewer.current?.view("iso") },
+  { id: "find", icon: "find", group: "Look", run: (_, s) => s.setFinding(!s.finding), on: (_, s) => s.finding },
+  { id: "look", icon: "look", group: "Look", run: (_, s) => s.setPop(s.pop === "look" ? null : "look"), on: (_, s) => s.pop === "look" },
+  { id: "panes", icon: "panes", group: "Look", run: (_, s) => s.setPop(s.pop === "panes" ? null : "panes"), on: (_, s) => s.pop === "panes" },
+  { id: "panesback", icon: "panes", group: "Look", run: (_, s) => s.putBack() },
+  { id: "fold", icon: "foldup", group: "Look", run: (_, s) => s.set({ folded: !s.kept.folded }), on: (_, s) => s.kept.folded },
+  { id: "help", icon: "help", group: "Look", run: (_, s) => s.set({ help: !s.kept.help }), on: (_, s) => s.kept.help },
+  { id: "oldscreen", icon: "oldscreen", group: "Look", run: (_, s) => s.go("old") },
+];
+
+export const BAR = {
+  Inspect: [["measure", "section", "clash", "weigh"], ["overall", "explode", "xray"], ["checks", "rules", "sizes"], ["appearance"]],
+};
+
+export const PICKS = {
+  part: ["edit", "pattern", "combine", "hide"],
+  step: ["edit", "pattern", "off", "del"],
+};
+
+/** The workspaces beside the design's name: the ones Ivaldi has open their tool in the old screen. */
+export const SPACES: { name: string; tool?: string; line?: string }[] = [
+  { ...spaces.drawings, tool: "shopfiles" }, { ...spaces.make, tool: "shopfiles" }, spaces.simulate,
+  { ...spaces.render, tool: "renders" }, spaces.animate, spaces.manage,
+];
