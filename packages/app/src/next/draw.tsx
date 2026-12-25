@@ -377,7 +377,6 @@ function startBox(c: Ctx, s: Screen, kind: "fillet" | "chamfer" | "shell"): void
   if (picked && !boxes.includes(picked)) return s.say(`${picked} is not a plain box. ${NOT_PLAIN}`);
   const into = picked ?? boxes.at(-1);
   if (!into) return s.say(NOT_PLAIN);
-  c.setMarker(null);
   if (kind !== "shell") return reopen(c, s, newEdges(kind, stepName(c, solidLabel[kind]), into));
   const step = newShell(stepName(c, solidLabel.shell), into);
   reopen(c, s, { ...step, open: (face && openSide(c, into, face)) ?? step.open });

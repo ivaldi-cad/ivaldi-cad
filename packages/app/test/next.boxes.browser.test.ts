@@ -282,6 +282,21 @@ test("a Combine that leaves nothing, or whose solid is gone, says so, cannot be 
   assert.ok(!await unsaved(p));
 });
 
+test("with the timeline rolled back a new step goes in there, only what is built by then is offered, and letting go leaves the marker where it was", async (t) => {
+  const p = await opened(t, "Rolled back", [...BLOCK, ...POST, ...stand("Later", 12)]), marker = p.getByRole("slider", { name: "Built up to here" }), at = () => marker.getAttribute("aria-valuenow");
+  await marker.press("ArrowLeft"); await marker.press("ArrowLeft"); assert.equal(await at(), "4");
+  for (const [tool, list] of [["fillet", "Part"], ["chamfer", "Part"], ["shell", "Part"], ["combine", "Kept"]] as const) {
+    await use(p, tool); await p.locator(".floats").waitFor();
+    assert.deepEqual(await p.locator(".floats").getByLabel(list, { exact: true }).locator("option:not([disabled])").allTextContents(), ["Block", "Post"], tool);
+    await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
+    assert.equal(await at(), "4", `${tool} let go of`);
+  }
+  await use(p, "fillet"); await choose(p, "Part", "Block"); await keepIt(p, 7);
+  assert.equal(await at(), "7", "a change puts the marker at the end again"); await marker.press("ArrowLeft"); await marker.press("ArrowLeft");
+  await use(p, "combine"); await choose(p, "Kept", "Block"); await choose(p, "Used up", "Post"); await press(p, "Cut"); await keepIt(p, 8);
+  assert.deepEqual(JSON.parse(await save(p)).drawn.map((d: { name: string }) => d.name), ["Block outline", "Block", "Post outline", "Post", "Fillet 1", "Combine 1", "Later outline", "Later"]);
+});
+
 test("a tool that is picked before the modeller has built the design waits for it, and brings what it works on into sight", async (t) => {
   for (const tool of ["combine", "fillet"]) {
     const p = await open(await person()); t.after(() => p.context().close());
