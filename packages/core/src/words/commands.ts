@@ -45,6 +45,27 @@ export const commandEntries = {
     ],
     examples: ["ivaldi templates", "ivaldi templates bed.platform@1 --json"],
   },
+  rules: {
+    tool: { name: "Shop rules", line: "Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history." },
+    usage: 'ivaldi rules [check <file> | load <file> | built-in | draft TOE=3 | drafts | show <draft, number or rule> | approve <draft> | history [number or rule]] [--by "Name"] [--why "..."]',
+    details: [
+      "ivaldi rules                                       whose rules are on",
+      "ivaldi rules check <file>                          what is wrong with a rule file and on which line, or what it would change",
+      "ivaldi rules load <file> --by --why                put a shop's file on (asks you to type its id)",
+      "ivaldi rules built-in --by --why                   go back to the built-in rules (asks you to type built-in)",
+      "ivaldi rules draft <NUMBER>=<value> --by --why     ask for a change of one number; =waiting when it is not known yet",
+      "ivaldi rules draft <rule>=on|off --by --why        ask for a rule to be turned on or off",
+      "ivaldi rules drafts                                the changes asked for and not approved",
+      "ivaldi rules show <draft number, NUMBER or rule>   a draft beside what is on now, or what a rule is now",
+      "ivaldi rules approve <draft number> --by           put a draft on (asks you to type the rule's code)",
+      "ivaldi rules history [NUMBER or rule]              every change: from, to, who, when, why",
+      "A draft does nothing until a person approves it. Only a person puts rules on: load, built-in and approve need someone typing at a terminal, and the AI connector has none of the three.",
+      "This does not stop an AI that can run commands on this computer as you. It can open a terminal or change the files itself, so give such an AI its own login if that matters.",
+      "While a shop's own rules are on, every answer of the ivaldi command ends with whose they are; with the built-in ones it says nothing more. The screen builds by the built-in rules until step AI3b, and the connector builds nothing until then.",
+      "Money never goes in a rule file.",
+    ],
+    examples: ["ivaldi rules", 'ivaldi rules draft TOE=3 --by Dave --why "The floor is not level"', "ivaldi rules approve 1 --by Dave"], // CAD: example commands
+  },
   precedents: {
     tool: { name: "Past work", line: "What Gerarden has already built of a type: name, type, size, date, status and where its files are.", more: "Run it before designing anything new." }, // CAD: the name of the precedent library's shop
     usage: 'ivaldi precedents [type words] [--type "type"] [--text "words"] [--size 82 | --near design.json] [--all]',

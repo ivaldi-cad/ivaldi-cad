@@ -41,6 +41,7 @@ It runs on this PC only, started by the Claude app when it needs it ("stdio": no
 | `ivaldi_price` | **internal: money** | Cost, price and margin. It is only offered when the server is started with `--internal` (Dave's own Claude, on this PC). A customer-facing connector (the bed configurator later) never has it. Its answer always carries the INTERNAL line. |
 | `ivaldi_record` | internal: job record | Writes the job record (and copies it to the company Drive). Fine for the design agent; never for a customer-facing connector. |
 | `ivaldi_shop`, `ivaldi_render` | internal: shop files | Make shop drawings, laser files and pictures on this PC. Long jobs (a minute or more). |
+| `ivaldi_rules` | no | Reads and checks a shop's rules, and writes down a change someone asks for, which does nothing until a person approves it at a terminal. No money can be in a rule file. |
 | every other tool | no | Read or write design files only; no money anywhere in their answers (tested). |
 
 ## The tools and their inputs
@@ -51,6 +52,7 @@ Every input below is what the command already takes; the JSON names drop the `--
 |---|---|---|
 | `ivaldi_help` | `ivaldi help [command]` | command |
 | `ivaldi_templates` | `ivaldi templates [template]` | template |
+| `ivaldi_rules` | `ivaldi rules` (step AI3, 25 Dec 2026) | **action** (on, check, draft, drafts, show or history), what (the file to check, the change to draft, or the draft or rule to show), by and why (for draft). Load, built-in and approve are not offered: a person does those at a terminal. |
 | `ivaldi_precedents` | `ivaldi precedents` | type, text, size, near (a design file), all (true or false). At least one of type, text or near. |
 | `ivaldi_new` | `ivaldi new` | **template**, **params** (name to value), **customer**, **job**, **item**, **by**, **why**, version, qty, source, out |
 | `ivaldi_set` | `ivaldi set` | **design**, **by**, **why**, params (name to value), materials (a solid to what it is made of), version, out |
@@ -87,6 +89,8 @@ The input schemas, as the SDK will be given them (JSON Schema; `length` is a num
   "length": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
   "ivaldi_help": { "type": "object", "properties": { "command": { "type": "string" } }, "additionalProperties": false },
   "ivaldi_templates": { "type": "object", "properties": { "template": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_rules": { "type": "object", "required": ["action"], "properties": {
+    "action": { "enum": ["on", "check", "draft", "drafts", "show", "history"] }, "what": { "type": "string" }, "by": { "type": "string" }, "why": { "type": "string" } }, "additionalProperties": false },
   "ivaldi_precedents": { "type": "object", "properties": {
     "type": { "type": "string" }, "text": { "type": "string" }, "size": { "$ref": "#/length" },
     "near": { "type": "string", "description": "a design file" }, "all": { "type": "boolean" } }, "additionalProperties": false },

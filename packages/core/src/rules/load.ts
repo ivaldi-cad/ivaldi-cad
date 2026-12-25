@@ -5,21 +5,27 @@
 // A set is data: loading one runs no code.
 //
 // The checks run in this order, so the message that names the real fault wins: (1) not an object;
-// (2) an em dash in any key or string, the engine file then the sources; (3) money in any key or
+// (2) an em dash in any key or string, the engine file then the sources, and a character that does not print; (3) money in any key or
 // string of the engine file (the sources stay on the server and may quote invoices); (4) the
 // structure: format, sections, id, version, date, name, every entry of numbers and machines, then
 // the missing numbers, then the rules; (5) the sources. Every entry of numbers and machines is
 // visited before a missing one is named, so a number under the wrong section is called misplaced,
 // not missing.
 import { Refusal } from "../refusal.ts";
-import { ALWAYS_RUN, CHECK_IDS, MONEY, NUMBER_SCHEMA, PLACE_FORMATS, RULE_FORMAT, RULE_STATUSES, RULE_UNITS, type KeySpec, type RuleStatus, type RuleUnit } from "./schema.ts";
+import { ALWAYS_RUN, CHECK_IDS, MONEY, NUMBER_SCHEMA, PLACE_FORMATS, RULE_FORMAT, RULE_STATUSES, RULE_UNITS, STOCK_NUMBERS, type KeySpec, type RuleStatus, type RuleUnit } from "./schema.ts";
 
+/** A number the shop has not given yet was asked for. What needs it stops in words; a check says it is not covered. */
+export class Waiting extends Refusal {
+  readonly key: string;
+  constructor(message: string, key = "") { super(message); this.key = key; } // the words first, as a Refusal: checkDesign makes one again with more said
+}
+/** value: reading it while the status is waiting throws Waiting, so no caller can take a missing number for one. */
 export interface NumberEntry { readonly value: number; readonly unit: RuleUnit; readonly rule: string; readonly status?: RuleStatus }
 export interface RuleEntry { readonly check: string; readonly code: string; readonly name: string; readonly on: boolean }
 export interface SourceEntry { readonly source: string; readonly date: string; readonly dated: "sourced" | "entered"; readonly note?: string }
 export interface RuleSet {
   readonly format: typeof RULE_FORMAT; readonly id: string; readonly version: number; readonly date: string; readonly name: string;
-  /** Its id, version and a fingerprint of every value and rule: two sets with the same key give the same answers. What is remembered from a build is kept under it. */
+  /** Its id, version and a fingerprint of its name, date and every value and rule: two sets with the same key give the same answers. What is remembered from a build is kept under it. */
   readonly key: string;
   /** Every number and machine key, in file order (numbers, laser, saw). */
   keys(): readonly string[];
@@ -60,7 +66,7 @@ const hasDash = (s: string) => [...s].some((ch) => ch.codePointAt(0) === EM_CODE
 
 /** Sanity bounds by unit (section 5), never a shop rule. 1000 in is the drawing limit. */
 const RANGES: Readonly<Record<RuleUnit, { readonly ok: (v: number) => boolean; readonly words: string }>> = {
-  in: { ok: (v) => v > 0 && v <= 1000, words: "above 0 and at most 1000 in" },
+  in: { ok: (v) => v >= 0.0001 && v <= 1000, words: "above 0 and at most 1000 in, 0.0001 the least" },
   deg: { ok: (v) => v > 0 && v < 180, words: "above 0 and under 180 degrees" },
   each: { ok: (v) => Number.isInteger(v) && v >= 1, words: "a whole number 1 or more" },
   "lb/in3": { ok: (v) => v > 0, words: "above 0" },
@@ -81,8 +87,10 @@ const isDay = (x: unknown): x is string => {
   const [y, m, d] = x.split("-").map(Number) as [number, number, number];
   return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) === x;
 };
-/** A refusal never repeats an em dash it found: each is shown as [em dash]. */
-const noDash = (s: string) => [...s].map((ch) => (ch.codePointAt(0) === EM_CODE ? "[em dash]" : ch)).join("");
+/** A character that does not print, or that starts a new line. */
+export const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u;
+/** A refusal never repeats an em dash it found, shown as [em dash], nor a character that does not print. */
+const noDash = (s: string) => [...s].map((ch) => (ch.codePointAt(0) === EM_CODE ? "[em dash]" : HIDDEN.test(ch) ? "?" : ch)).join("");
 const sectionPath = (s: Section) => (s === "numbers" ? "numbers" : `machines.${s}`);
 
 /** How deep a set or its sources may nest. Gerarden's is 4 (machines.laser.LASER_SHEET_W.value); the walks below are recursive. */
@@ -139,6 +147,9 @@ function read(json: unknown, sources: unknown): RuleSet {
   walk(set, [], (text, path) => { if (hasDash(text)) refuse(`${named(path, set)} has an em dash; the house rule is a plain hyphen.`); });
   if (isObj(sources)) walk(sources, [], (text, path) => { if (hasDash(text)) refuse(`in the sources, ${named(path, sources)} has an em dash; the house rule is a plain hyphen.`); });
 
+  // (2b) A character that does not print: it could make a rule read as another one on the screen of the person approving it.
+  walk(set, [], (text, path) => { if (HIDDEN.test(text)) refuse(`${named(path, set)} has a character that does not print; write it in plain letters.`); });
+
   // (3) Money, in any key or string of the engine file, "_" and "." read as spaces.
   walk(set, [], (text, path, key) => {
     if (MONEY.test(text.replace(/[_.]/g, " "))) refuse(`${named(path, set)}${key ? "" : ` ${shown(text)}`} reads as money; a set holds no money, which stays on the server.`);
@@ -177,7 +188,7 @@ function read(json: unknown, sources: unknown): RuleSet {
       if (!Object.hasOwn(NUMBER_SCHEMA, key)) refuse(`${where} is not a number the engine reads.`);
       const spec = NUMBER_SCHEMA[key]!;
       if (spec.section !== section) refuse(`${where} belongs under ${sectionPath(spec.section)}.`);
-      entries[key] = number(where, e, spec, refuse);
+      entries[key] = number(where, key, name, e, spec, refuse);
       keys.push(key);
     }
   }
@@ -225,7 +236,7 @@ function read(json: unknown, sources: unknown): RuleSet {
   };
   return Object.freeze({
     format: RULE_FORMAT, id, version, date, name,
-    key: `${id}@${version} ${fingerprint(JSON.stringify([entries, rules]))}`,
+    key: `${id}@${version} ${fingerprint(JSON.stringify([name, date, entries, rules]))}`,
     keys: () => frozenKeys,
     entry,
     num: (key: string) => entry(key).value,
@@ -246,7 +257,7 @@ function fingerprint(text: string): string {
 }
 
 /** One number's entry, checked against the engine's spec for its key, copied and frozen. */
-function number(where: string, e: unknown, spec: KeySpec, refuse: (msg: string) => never): NumberEntry {
+function number(where: string, key: string, shop: string, e: unknown, spec: KeySpec, refuse: (msg: string) => never): NumberEntry {
   if (!isObj(e)) refuse(`${where} must be an entry with its value, unit and rule${not(e)}.`);
   for (const f of Object.keys(e)) if (!NUMBER_FIELDS.includes(f)) refuse(`${where} has a field "${f}" the engine does not read.`);
   const { value, unit, rule, status } = e;
@@ -254,10 +265,14 @@ function number(where: string, e: unknown, spec: KeySpec, refuse: (msg: string) 
   if (!oneOf(RULE_UNITS, unit)) refuse(`${where} has unit ${shown(unit)}, which the engine does not know (it knows ${words(RULE_UNITS)}).`);
   if (unit !== spec.unit) refuse(`${where} is in ${unit}; the engine reads it in ${spec.unit}.`);
   if (status !== undefined && !oneOf(RULE_STATUSES, status)) refuse(`${where} has status ${shown(status)}; a status is ${words(RULE_STATUSES)}.`);
-  if (status === "waiting" && spec.required) refuse(`${where} is waiting, but the engine reads it, so it needs a value.`);
+  if (typeof rule !== "string") refuse(`${where} needs its rule, a rule code or "" for none${not(rule)}.`);
+  if (status === "waiting") {
+    if (STOCK_NUMBERS.includes(key)) refuse(`${where} is waiting, but every part is made from the stock list, which needs it; give a value and mark it stand-in until the shop's own is known.`);
+    if (value !== undefined) refuse(`${where} is waiting and has a value; take out one of them.`);
+    return Object.freeze(Object.defineProperty({ unit, rule, status }, "value", { get(): number { throw new Waiting(`${shop} has not given ${key} yet (it is marked waiting), and this needs it.`, key); } }) as unknown as NumberEntry);
+  }
   if (typeof value !== "number" || !Number.isFinite(value)) refuse(`${where} must be a number (${spec.unit})${not(value)}.`);
   if (!RANGES[unit].ok(value)) refuse(`${where} is ${value}; it must be ${RANGES[unit].words}.`);
-  if (typeof rule !== "string") refuse(`${where} needs its rule, a rule code or "" for none${not(rule)}.`);
   return Object.freeze(status === undefined ? { value, unit, rule } : { value, unit, rule, status });
 }
 
