@@ -74,7 +74,12 @@ fs.mkdirSync(path.join(data, "files"));
 fs.writeFileSync(path.join(data, "files", `${crypto.createHash("sha256").update(step).digest("hex")}.step`), step, "latin1");
 
 let server: http.Server, base = "";
-before(async () => { server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
+before(async () => {
+  server = await start(0);
+  // The checks block both ends of this loopback connection. Do not reuse a socket as its idle timer fires.
+  server.maxRequestsPerSocket = 1;
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
 const send = async (where: string, body: unknown) =>
   (await fetch(base + where, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
@@ -174,6 +179,9 @@ for (const f of files) {
     if (f === UNSIZED) {
       assert.match((await send("/api/save", save)).refusal, /"Base" is made from "Sketch 1", which is not fully sized: 4 sizes to go/);
     } else {
+      // On a busy machine the solids and checks for design 15 outlast the idle HTTP connection
+      // used to list designs. Reproduce its expiry just before Save, without waiting on a clock.
+      if (f === "15-conference-table.json") server.closeIdleConnections();
       const saved = await post("/api/save", save);
       const again = JSON.parse(fs.readFileSync(path.join(data, saved.saved), "utf8"));
       assert.deepEqual(tidy(again), tidy({ ...raw, job: "Saved again" }), "the saved file holds the same design");
