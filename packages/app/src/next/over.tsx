@@ -8,6 +8,7 @@ import { flat, nameOf, nearer, onFace, PLANES, planeSpan, putPlate, startSketch,
 import { behind } from "./lists.tsx";
 import { Line, path } from "./marks.tsx";
 import { at3, band, pixel, type Lens } from "./page.ts";
+import { Framing, Membering } from "./member.tsx";
 import { Plating } from "./plate.tsx";
 import { corners, PickBar, sideOf } from "./pickbar.tsx";
 import type { Screen } from "./screen.ts";
@@ -66,8 +67,10 @@ const bare = (c: Ctx, s: Screen): DrawnSketch[] => c.sketches.filter((k) => !k.o
 export function Over({ c, s }: { c: Ctx; s: Screen }) {
   const [lens, setLens] = useState<Lens | null>(null), v = c.viewer.current;
   const solid = c.preview?.kind === "extrude" || c.preview?.kind === "hole" ? c.preview : null, sketches = s.doing?.kind === "sketch" || s.job ? [] : bare(c, s);
-  const drawn = c.plateEd && c.base && !s.doing && !solid && !s.job ? c.plateEd : null; // another tool in the hand: the plate waits
-  const picks = !s.doing && !solid && !s.job && !drawn && !c.menu && !s.menu && !c.measuring && !!(s.step || c.selected), busy = !s.job && !!(s.doing || solid || sketches.length || picks || drawn);
+  // What is being drawn: one shows, and the others wait, as all of it does while another tool is in the hand. Of a member and a plate it is the one opened last, by the tab the app has.
+  const free = !!c.base && !s.doing && !solid && !s.job, last = c.tab === "members" && (c.memberEd || c.frameEd), drawn = free && !last ? c.plateEd : null;
+  const member = free && !drawn ? c.memberEd : null, frame = free && !drawn && !member ? c.frameEd : null, making = drawn || member || frame;
+  const picks = !s.doing && !solid && !s.job && !making && !c.menu && !s.menu && !c.measuring && !!(s.step || c.selected), busy = !s.job && !!(s.doing || solid || sketches.length || picks || making);
   useLayoutEffect(() => {
     if (!v?.ok || !busy) return setLens(null);
     v.watch((m) => setLens({ m, w: c.host.current!.clientWidth, h: c.host.current!.clientHeight }));
@@ -91,5 +94,7 @@ export function Over({ c, s }: { c: Ctx; s: Screen }) {
     {picks && <PickBar c={c} s={s} lens={lens} />}
     {drawn && c.facing && <svg class="over" role="group" aria-label="Faces to sit on"><Faces c={c} s={s} lens={lens} id={faced(c, c.solids.filter((p) => nameOf(c, p.id) !== drawn.orig?.name))} take={(f) => putPlate(c, f)} /></svg>}
   </>}
-    {drawn && <Plating key={drawn.orig?.name ?? "new"} c={c} s={s} lens={lens} ed={drawn} />}</>;
+    {drawn && <Plating key={drawn.orig?.name ?? "new"} c={c} s={s} lens={lens} ed={drawn} />}
+    {member && <Membering key={member.orig?.name ?? "new"} c={c} s={s} lens={lens} ed={member} />}
+    {frame && <Framing c={c} s={s} lens={lens} ed={frame} />}</>;
 }

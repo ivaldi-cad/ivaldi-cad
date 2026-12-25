@@ -19,7 +19,7 @@ test("each screen tool has its own name, key and help, and every entry belongs t
   compare(TOOLS, toolWords);
   assert.equal(tool("hide").key, "V");
   assert.equal(tool("sizes").name, "Named sizes");
-  assert.deepEqual(tool("frame").old, { tab: "members", press: "[data-draw-frame]" });
+  assert.ok(tool("frame").run && !tool("frame").old, "a frame is drawn here (step S4, piece A3)");
   for (const id of ["appearance", "quick", "undo", "redo"]) assert.equal(tool(id).more, undefined);
 });
 
