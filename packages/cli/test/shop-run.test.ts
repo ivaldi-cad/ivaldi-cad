@@ -107,7 +107,7 @@ test("ivaldi shop names the block that is left when a Join used the other one up
   };
   const good = shop(once);
   assert.equal(good.status, 0, good.stderr);
-  assert.match(good.stdout + good.stderr, /1 solid is not in these shop files yet: Block\./);
+  assert.match(good.stdout + good.stderr, /1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block\./);
   const twice = shop([...once, { ...join, name: "Again", into: "Pad", tool: "Block" }]);
   assert.equal(twice.status, 2);
   assert.match(twice.stdout + twice.stderr, /1 step is not built\. Nothing was written\.\n {4}"Again" does not build: Pad was already consumed by Join into Block, so it is no longer a part of its own\./);

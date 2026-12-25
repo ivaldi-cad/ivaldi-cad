@@ -1,5 +1,5 @@
 // Find a tool by name, and Help (step S3). Both are read from the one list of tools.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Ctx } from "../state.tsx";
 import { store } from "../store.ts";
 import { Icon } from "./icons.tsx";
@@ -10,7 +10,7 @@ import { found, mark, pressTool, TOOLS } from "./tools.tsx";
 export function Find({ c, s }: { c: Ctx; s: Screen }) {
   const [text, setText] = useState(""), [at, setAt] = useState(0), ref = useRef<HTMLDivElement>(null);
   const hits = found(text), i = Math.min(at, hits.length - 1);
-  useEffect(() => {
+  useLayoutEffect(() => { // before the next key: the first letters are for the box (step S13)
     const back = document.activeElement as HTMLElement | null, el = ref.current!;
     el.querySelector("input")!.focus();
     const away = (e: Event) => { if (!el.contains(e.target as Node) && !(e.target as HTMLElement).closest?.('[data-tool="find"]')) s.setFinding(false); };

@@ -9,11 +9,15 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import PDFDocument from "pdfkit";
-import { buildDesign, cutList, platesOf, SCHEMA, type Design } from "@gerarden-cad/core";
+import { buildDesign, cutList, platesOf, SCHEMA, solidsWith, walk, type Design } from "@gerarden-cad/core";
 import { initKernel, solids } from "@gerarden-cad/brep";
 import { dimText, DIM, FRAME, NOTES_BOX, shopDrawingSet, VIEW_AREA, WEIGHT } from "@gerarden-cad/drawings";
+import { shopSolids } from "@gerarden-cad/shop";
+import { solidsOf } from "../../server/src/solids.ts";
 import { viewSheets } from "../src/shopset.ts";
 import { spillNotes } from "../src/notes.ts";
+import type { ViewSheet } from "../src/beds.ts";
+import { solidGroups, solidNotes, solidSheet } from "../src/solids.ts";
 import { plateGroups, plateNotes, plateSheet } from "../src/plates.ts";
 import { CLIENT_C } from "../../core/test/client-c-bar.ts";
 
@@ -58,6 +62,38 @@ function read(bytes: Uint8Array): { runs: Run[]; segs: Seg[]; pictures: number }
 }
 const close = (a: number, b: number, tol = 0.05) => Math.abs(a - b) <= tol;
 
+/** Page `page` holds all of sheet s and its notes, at its scale, and no line more. */
+function holds(pages: ReturnType<typeof read>, page: number, s: ViewSheet, notes: string[]): void {
+  const { runs, segs } = pages[page]!, at = `sheet ${page + 1}`;
+  // Every line of the views, where and as long as "1 : n" puts it (72 points of paper to n inches), and not one more. A view
+  // at another scale than the title block's (a console's back) has its own named in the notes.
+  const n = Number(s.scale.split(":")[1]);
+  for (const v of s.views) assert.ok(close(v.place.s, 72 / n, 1e-9) || notes.some((t) => t.includes(`drawn at 1:${Math.round(72 / v.place.s)} `)), `${at}: a view at ${v.place.s} pt to the inch, ${s.scale} in the block`);
+  assert.ok(runs.some((r) => r.text === s.scale), `${at}: the scale ${s.scale}`);
+  const lines = s.views.flatMap(({ lines: l, place: p }) => l.paths.flatMap((q) => {
+    const pts = [...q.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((g) => [p.x + p.s * +g[1]!, p.y - p.s * +g[2]!] as const);
+    if (q.trimEnd().endsWith("Z")) pts.push(pts[0]!);
+    return pts.slice(1).map((e, j) => [...pts[j]!, ...e]);
+  }));
+  const solid = segs.filter((g) => close(g[4], WEIGHT.object, 0.01));
+  assert.equal(solid.length, lines.length, `${at}: lines in the PDF and on the sheet`);
+  const near = new Map<number, Seg[]>();
+  for (const g of solid) { const k = Math.floor(g[0]); near.set(k, [...(near.get(k) ?? []), g]); }
+  for (const g of lines) assert.ok([-1, 0, 1].some((k) => (near.get(Math.floor(g[0]!) + k) ?? []).some((q) => g.every((x, j) => close(x, q[j]!)))), `${at}: a line is lost at ${g.map((x) => x.toFixed(1))}`);
+  // Every size: its figures (a stacked fraction is its whole number, top and bottom), and its own line.
+  const figures = runs.filter((r) => r.y > VIEW_AREA.y0 && r.x > FRAME.x0 && /^\d+$/.test(r.text)).map((r) => r.text).sort();
+  assert.deepEqual(figures, s.dims.flatMap((z) => { const t = dimText(z.value); return [t.whole, t.num, t.den].filter((x): x is string => !!x); }).sort(), `${at}: the sizes`);
+  for (const z of s.dims) assert.ok(segs.some((g) => close(g[4], DIM.line, 0.01) && (z.axis === "h" ? close(g[1], z.at) && close(g[3], z.at) : close(g[0], z.at) && close(g[2], z.at))), `${at}: ${z.value} lost its line`);
+  // Every callout with its leader, every name, every note word for word.
+  for (const l of s.leaders ?? []) {
+    assert.ok(runs.some((r) => r.text === l.text), `${at}: callout ${l.text}`);
+    assert.ok(segs.some((g) => close(g[0], l.from[0]) && close(g[1], l.from[1]) && close(g[2], l.to[0]) && close(g[3], l.to[1])), `${at}: ${l.text} lost its leader`);
+  }
+  for (const l of s.labels ?? []) assert.ok(runs.some((r) => r.text === l.text), `${at}: the name ${l.text}`);
+  const block = runs.filter((r) => r.x >= NOTES_BOX.x0 && r.x < 622 && r.y > NOTES_BOX.y0 && r.y < NOTES_BOX.y1).sort((p, q) => q.y - p.y || p.x - q.x).map((r) => r.text).join(" ");
+  assert.equal(block, ["NOTES", ...notes].join(" ").replace(/\s+/g, " ").trim(), `${at}: the notes`);
+}
+
 await initKernel();
 
 for (const [name, d] of SETS) {
@@ -71,36 +107,7 @@ for (const [name, d] of SETS) {
     const pages = read(await shopDrawingSet(d, { drawn: "Claude", date: "12/24/2026", cover: png() }));
     assert.equal(pages.length, 2 + views.sheets.length + groups.length);
     assert.equal(pages[0]!.pictures, 1, "the cover's picture");
-    for (const { s, notes, page } of want) {
-      const { runs, segs } = pages[page]!, at = `sheet ${page + 1}`;
-      // Every line of the views, where and as long as "1 : n" puts it (72 points of paper to n inches), and not one more. A view
-      // at another scale than the title block's (a console's back) has its own named in the notes.
-      const n = Number(s.scale.split(":")[1]);
-      for (const v of s.views) assert.ok(close(v.place.s, 72 / n, 1e-9) || notes.some((t) => t.includes(`drawn at 1:${Math.round(72 / v.place.s)} `)), `${at}: a view at ${v.place.s} pt to the inch, ${s.scale} in the block`);
-      assert.ok(runs.some((r) => r.text === s.scale), `${at}: the scale ${s.scale}`);
-      const lines = s.views.flatMap(({ lines: l, place: p }) => l.paths.flatMap((q) => {
-        const pts = [...q.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((g) => [p.x + p.s * +g[1]!, p.y - p.s * +g[2]!] as const);
-        if (q.trimEnd().endsWith("Z")) pts.push(pts[0]!);
-        return pts.slice(1).map((e, j) => [...pts[j]!, ...e]);
-      }));
-      const solid = segs.filter((g) => close(g[4], WEIGHT.object, 0.01));
-      assert.equal(solid.length, lines.length, `${at}: lines in the PDF and on the sheet`);
-      const near = new Map<number, Seg[]>();
-      for (const g of solid) { const k = Math.floor(g[0]); near.set(k, [...(near.get(k) ?? []), g]); }
-      for (const g of lines) assert.ok([-1, 0, 1].some((k) => (near.get(Math.floor(g[0]!) + k) ?? []).some((q) => g.every((x, j) => close(x, q[j]!)))), `${at}: a line is lost at ${g.map((x) => x.toFixed(1))}`);
-      // Every size: its figures (a stacked fraction is its whole number, top and bottom), and its own line.
-      const figures = runs.filter((r) => r.y > VIEW_AREA.y0 && r.x > FRAME.x0 && /^\d+$/.test(r.text)).map((r) => r.text).sort();
-      assert.deepEqual(figures, s.dims.flatMap((z) => { const t = dimText(z.value); return [t.whole, t.num, t.den].filter((x): x is string => !!x); }).sort(), `${at}: the sizes`);
-      for (const z of s.dims) assert.ok(segs.some((g) => close(g[4], DIM.line, 0.01) && (z.axis === "h" ? close(g[1], z.at) && close(g[3], z.at) : close(g[0], z.at) && close(g[2], z.at))), `${at}: ${z.value} lost its line`);
-      // Every callout with its leader, every name, every note word for word.
-      for (const l of s.leaders ?? []) {
-        assert.ok(runs.some((r) => r.text === l.text), `${at}: callout ${l.text}`);
-        assert.ok(segs.some((g) => close(g[0], l.from[0]) && close(g[1], l.from[1]) && close(g[2], l.to[0]) && close(g[3], l.to[1])), `${at}: ${l.text} lost its leader`);
-      }
-      for (const l of s.labels ?? []) assert.ok(runs.some((r) => r.text === l.text), `${at}: the name ${l.text}`);
-      const block = runs.filter((r) => r.x >= NOTES_BOX.x0 && r.x < 622 && r.y > NOTES_BOX.y0 && r.y < NOTES_BOX.y1).sort((p, q) => q.y - p.y || p.x - q.x).map((r) => r.text).join(" ");
-      assert.equal(block, ["NOTES", ...notes].join(" ").replace(/\s+/g, " ").trim(), `${at}: the notes`);
-    }
+    for (const { s, notes, page } of want) holds(pages, page, s, notes);
     const cut = cutList(b.parts), list = pages[1 + views.sheets.length]!.runs.map((r) => r.text).join(" ").replaceAll("\u00d7", "x");
     // Each row's size as often as rows have it, so one printed row never stands in for two.
     const sizes = new Map<string, number>();
@@ -109,3 +116,19 @@ for (const [name, d] of SETS) {
     for (const x of built) x.shape.delete();
   });
 }
+
+test("Part of E28: modelled solids on the shop set: the PDF's list has every one and its sheet, and each sheet holds every view line at its scale, size, name and note (no section, detail, drawing-only sketch line or sheet over 11 x 17: step 6.8 brings those)", async () => {
+  // An outline of 6 x 4 with a rounded corner and a round hole, 1 in thick, and a plain 2 x 2 x 3 block beside it.
+  const shape = { kind: "sketch", name: "S", plane: "top", at: [0, 0, 0], points: { p1: [0, 0], p2: [6, 0], p3: [6, 3], p4: [5, 3], p5: [5, 4], p6: [0, 4], p7: [2, 2] },
+    items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, a1: { arc: ["p4", "p3", "p5"] }, l3: { line: ["p5", "p6"] }, l4: { line: ["p6", "p1"] }, o1: { circle: "p7", d: 1 } } };
+  const square = { kind: "sketch", name: "S2", plane: "top", at: [10, 0, 0], points: { p1: [0, 0], p2: [2, 0], p3: [2, 2], p4: [0, 2] }, items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } } };
+  const d = design("blank@1", {}, [shape, { kind: "extrude", name: "Shoe", sketch: "S", distance: 1, way: "toward" }, square, { kind: "extrude", name: "Post", sketch: "S2", distance: 3, way: "toward" }]);
+  await solidsOf({ design: d });
+  const modelled = shopSolids(walk(d).drawn, solidsWith(buildDesign(d).parts)), groups = solidGroups(modelled);
+  assert.deepEqual(groups.map((g) => g.map((s) => s.line.name)), [["Shoe"], ["Post"]]);
+  const pages = read(await shopDrawingSet(d, { drawn: "Claude", date: "12/25/2026", modelled }));
+  assert.equal(pages.length, 3, "the list and two sheets");
+  const list = pages[0]!.runs.map((r) => r.text).join(" ");
+  for (const row of [/Shoe .*6 x 4 x 1 .* 2 1 Post/, /Post 2 x 2 x 3 .* 3$/]) assert.match(list, row);
+  groups.forEach((g, i) => holds(pages, i + 1, solidSheet(g), solidNotes(g, 1, "PIECE")));
+});

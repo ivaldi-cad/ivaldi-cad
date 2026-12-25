@@ -347,7 +347,7 @@ function plateStock(what: string, stock: unknown): Stock {
  * either way round (DECISIONS 2026-12-12), read from the rule set given. A wood panel and hand-cut expanded mesh (R72) are
  * not limited: neither is decided (QA F8; the mesh sheet's size is Dave's to say). Throws a Refusal.
  */
-function plateFits(what: string, s: Stock, w: number, h: number, rules: RuleSet): void {
+export function plateFits(what: string, s: Stock, w: number, h: number, rules: RuleSet): void {
   if (w < SMALLEST - EPS || h < SMALLEST - EPS) throw new Refusal(`${what}: at ${decimal(w)} x ${decimal(h)} it is too small to cut; each side must be at least 1/16.`);
   const [sheetW, sheetL] = [rules.num("LASER_SHEET_W"), rules.num("LASER_SHEET_L")];
   if (s.kind === "sheet" && s.handCut !== true && !((w <= sheetW + EPS && h <= sheetL + EPS) || (w <= sheetL + EPS && h <= sheetW + EPS))) {

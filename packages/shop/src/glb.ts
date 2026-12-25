@@ -5,8 +5,9 @@
 // Z-up frame turns: (x, y, z) -> (x, z, -y), the front (y = 0) facing +Z.
 // No normals are written: glTF viewers then shade flat, which is right for
 // flat-faced steel and wood.
-import { isSolid, look, LOOKS, mesh, type Look } from "@gerarden-cad/geom";
+import { isSolid, look, LOOKS, mesh, type HouseLook } from "@gerarden-cad/geom";
 import { cutList, requireFoldedGeometry, type Part } from "@gerarden-cad/core";
+import { solidMesh, solidName, type ShopSolid } from "./solids.ts";
 
 export const INCH = 0.0254;
 
@@ -35,11 +36,18 @@ function nodeNames(parts: Part[], all: Part[]): string[] {
   });
 }
 
-export function glb(parts: Part[], name: string): Uint8Array {
+/** A solid's look by what it is made of. Its finish is not known, so a metal with no look of its own is drawn raw. */
+const SOLID_LOOKS: ReadonlyMap<string, HouseLook> = new Map([["stainless steel", "stainless"], ["pine", "pine"], ["black walnut", "walnut"], ["red oak", "red-oak"], ["white oak", "white-oak"], ["sugar maple", "maple"]]);
+
+export function glb(parts: Part[], name: string, modelled: readonly ShopSolid[] = []): Uint8Array {
   requireFoldedGeometry(parts);
   const solids = parts.filter(isSolid);
   const names = nodeNames(solids, parts);
-  const looks = [...new Set(solids.map(look))] as Look[];
+  const all = [
+    ...solids.map((p, i) => ({ name: p.name, node: names[i]!, look: look(p) as HouseLook, mesh: () => mesh(p), extras: { id: p.id, role: p.role, stock: p.stock } as object })),
+    ...modelled.map((s) => ({ name: s.line.name, node: solidName(s), look: SOLID_LOOKS.get(s.line.material) ?? "raw", mesh: () => solidMesh(s), extras: { id: s.line.id, material: s.line.material } })),
+  ];
+  const looks = [...new Set(all.map((p) => p.look))];
   const chunks: Uint8Array[] = [];
   let byteLength = 0;
   const bufferViews: object[] = [], accessors: object[] = [], meshes: object[] = [], nodes: object[] = [];
@@ -50,8 +58,8 @@ export function glb(parts: Part[], name: string): Uint8Array {
     chunks.push(bytes); byteLength += bytes.length;
     return bufferViews.length - 1;
   };
-  for (const [i, p] of solids.entries()) {
-    const m = mesh(p);
+  for (const p of all) {
+    const m = p.mesh();
     // Each mesh is stored from its own corner and placed by the node, so float32
     // keeps a 16 ga wall exact to a micron anywhere in a 7 ft bed.
     const g = (i: number) => [m.positions[i]! * INCH, m.positions[i + 2]! * INCH, -m.positions[i + 1]! * INCH];
@@ -71,15 +79,15 @@ export function glb(parts: Part[], name: string): Uint8Array {
     const pv = view(new Uint8Array(pos.buffer), 34962), iv = view(new Uint8Array(idx.buffer), 34963);
     accessors.push({ bufferView: pv, componentType: 5126, count: pos.length / 3, type: "VEC3", min, max });
     accessors.push({ bufferView: iv, componentType: 5125, count: idx.length, type: "SCALAR" });
-    meshes.push({ name: p.name, primitives: [{ attributes: { POSITION: accessors.length - 2 }, indices: accessors.length - 1, material: looks.indexOf(look(p)), mode: 4 }] });
-    nodes.push({ name: names[i]!, mesh: meshes.length - 1, translation: at, extras: { id: p.id, role: p.role, stock: p.stock } });
+    meshes.push({ name: p.name, primitives: [{ attributes: { POSITION: accessors.length - 2 }, indices: accessors.length - 1, material: looks.indexOf(p.look), mode: 4 }] });
+    nodes.push({ name: p.node, mesh: meshes.length - 1, translation: at, extras: p.extras });
   }
   const materials = looks.map((l) => {
     const { color, metalness, roughness } = LOOKS[l];
     const rgb = [(color >> 16) & 255, (color >> 8) & 255, color & 255].map((c) => Math.round(srgbToLinear(c / 255) * 1e6) / 1e6);
     return { name: l, pbrMetallicRoughness: { baseColorFactor: [...rgb, 1], metallicFactor: metalness, roughnessFactor: roughness } };
   });
-  nodes.push({ name, children: solids.map((_, i) => i) });
+  nodes.push({ name, children: all.map((_, i) => i) });
   const json = {
     asset: { version: "2.0", generator: "Ivaldi CAD" },
     scene: 0, scenes: [{ name, nodes: [nodes.length - 1] }],

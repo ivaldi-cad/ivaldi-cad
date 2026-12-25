@@ -124,6 +124,9 @@ function runOf(es: Entity[]): { way: number[]; turn: number } {
   const n = es.length;
   const way = es.map((e, i) => {
     const [s, t] = endsOf(e) as [P2, P2], next = endsOf(es[(i + 1) % n]!);
+    // Of two pieces (a D, a lens) each meets the other at both ends, so nearness says nothing: the first runs as stored, and
+    // the second from where the first ends.
+    if (n === 2) { if (!i) return 1; const end = endsOf(es[0]!)[1]!; return gap(s, end) <= gap(t, end) ? 1 : -1; }
     return Math.min(...next.map((p) => gap(t, p))) <= Math.min(...next.map((p) => gap(s, p))) ? 1 : -1;
   });
   // Twice the signed area, from points along each entity in the way it runs.

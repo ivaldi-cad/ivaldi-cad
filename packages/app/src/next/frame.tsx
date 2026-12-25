@@ -96,12 +96,13 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   latest.current = { c, s, place };
   useLayoutEffect(place);
   useLayoutEffect(() => { if (viewer.current) viewer.current.waiting = c.modelled.pending; });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onSize = () => latest.current.place();
     addEventListener("resize", onSize);
+    // Right after this turn the old screen's style is off (switch.ts), so the view has its own size before anything is looked at. Not
+    // later: a key could come first, and what Esc had let go of would be back in the hand (step S13).
+    queueMicrotask(() => { latest.current.place(); comeBack(latest.current.c, latest.current.s); });
     // On the way back to the old screen the view is as it was: nothing over it, and the mouse it always had.
-    place(); // the old screen's style is off by now, so the view has its own size before anything is looked at
-    comeBack(c, s);
     return () => { removeEventListener("resize", onSize); goAway(latest.current.c, latest.current.s); if (viewer.current) viewer.current.waiting = false; viewer.current?.setCover(null); viewer.current?.pageMouse(false); };
   }, []);
 
@@ -146,8 +147,9 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   // The old screen opens a new design on an empty plate, and may leave a box open that only it can draw.
   useLayoutEffect(() => { if (s.began.current && c.plateEd) { s.began.current = false; c.setPlateEd(null); s.set({ page: null }); } }, [c.plateEd]);
 
-  // The left button only picks, so dragging with it says what does move the view.
-  useEffect(() => {
+  // The left button only picks, so dragging with it says what does move the view. This and the keys below listen before the next key
+  // or click can come, not after the next picture (step S13).
+  useLayoutEffect(() => {
     const view = c.host.current!;
     let from: PointerEvent | null = null;
     const down = (e: PointerEvent) => { from = e.button === 0 ? e : null; };
@@ -174,7 +176,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   useLayoutEffect(() => { root.current!.parentElement!.dataset.look = s.look; }, [s.look]);
 
   // Every key comes from the list of tools. The old screen's own keys sleep: only Esc goes on to the app.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { c, s } = latest.current, box = isBox(e.target as HTMLElement);
       if (e.key === "Escape") return letGo(c, s);
