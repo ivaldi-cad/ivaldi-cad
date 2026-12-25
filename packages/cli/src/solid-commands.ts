@@ -7,7 +7,7 @@ import { buildAround, checkKept, COUNTERSINK, decimal, PrecisionRefusal, Refusal
 import { either, FARTHEST, SMALLEST } from "@gerarden-cad/core/drawn-common";
 import { placeShape, type Caught } from "@gerarden-cad/core/sketch-draw";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
-import { about, follow, kept, mustBeSeen, mustBuild, named, refused, SETTING, settings, stillBuilds, useInstead, without, type DrawnArgs } from "./drawn-commands.ts";
+import { about, follow, kept, mustBeSeen, mustBuild, named, refused, SETTING, settings, SIZE_HINT, stillBuilds, useInstead, without, type DrawnArgs } from "./drawn-commands.ts";
 import { COMMANDS } from "./guide.ts";
 import { saveVersion, solvedDrawing, type Answer } from "./index.ts";
 
@@ -27,7 +27,10 @@ const sized = (box: string, text: string, most = FARTHEST, unit?: string, least 
   try { if (typeof typedSize(text) === "string") return text.trim(); } catch { /* number() refuses it, with the range */ }
   return number(box, text, least, most, unit);
 };
-const length = (box: string, text: string) => sized(box, text);
+const length = (box: string, text: string) => {
+  if (!text.trim()) throw new Refusal(`${box} is empty. ${SIZE_HINT} ${box} is more than 0 and at most ${FARTHEST} inches.`);
+  return sized(box, text);
+};
 /** A hole's wider top (step 2.8g): its sizes with commas between, each a key, what it is called and how it is read; none takes it off. */
 const topOf = (box: string, typed: string, how: string, least: number, sizes: [key: string, called: string, read: (box: string, text: string) => unknown][]) => {
   if (/^none$/i.test(typed.trim())) return undefined;

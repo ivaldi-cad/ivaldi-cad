@@ -162,6 +162,15 @@ for (const [tool, box, typed, step, volume, wrong, why] of [
   }));
 }
 
+test("every size of a step that is left empty says so, how a size is typed and its range", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT]), bolt = ["hole", file, "add", "New", "sketch=Bolt", "into=Block"], edge = ["add", "New", "into=Block", "edges=Z"];
+  for (const [argv, box] of [
+    [["extrude", file, "add", "New", "sketch=Outline", "distance="], "distance="], [[...bolt, "depth="], "depth= \\(or through\\)"], [[...bolt, "counterbore=,1/4"], "counterbore= across"],
+    [[...bolt, "counterbore=1,"], "counterbore= deep"], [[...bolt, "countersink="], "countersink= across"], [["fillet", file, ...edge, "r="], "r="], [["chamfer", file, ...edge, "d="], "d="],
+    [["shell", file, "add", "New", "into=Block", "open=top", "thickness="], "thickness="],
+  ] as const) await no(dir, [...argv], new RegExp(`${box} is empty\\. Type a size in inches, such as 12, 12-1/2 or 12\\.5, or the name of a named size\\. ${box} is more than 0 and at most 1000 inches\\.`));
+}));
+
 test("a size cannot be renamed to the word for a hole that goes all the way: a depth of that name would turn into it", () => inTemp(async (dir) => {
   const { file } = await build(await blank(), [["size", "add", "deep", "value=1/2"], OUTLINE, BLOCK, BOLT, [...DRILL, "depth=deep"]]);
   await no(dir, ["size", file, "change", "deep", "name=through"], /"through" is the word for a hole that goes all the way/);
