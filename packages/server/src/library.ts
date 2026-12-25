@@ -7,7 +7,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { buildDesign, checkKept, checkRange, Refusal, safeName, SCHEMA, type Design } from "@gerarden-cad/core";
-import { backupJob, dataDir, designRecord, hashOf, history, jobName, oneAtATime, preflightVersionRecords, readWords, realOf, record, recording, type Backup, type Kind, type Who } from "./journal.ts";
+import { backupJob, dataDir, designRecord, hashOf, history, jobName, oneAtATime, preflightVersionRecords, readWords, realOf, record, recording, versions, type Backup, type Entry, type Kind, type Who } from "./journal.ts";
 
 const WINDOWS = process.platform === "win32";
 /** Larger than any design by far (they are thousands of bytes), and small enough to read without a wait. */
@@ -487,6 +487,25 @@ interface Copy { file: string; design: Design; by: string; at: string }
 interface Saved { saved: Copy; choices: Copy[]; message: string; backup: Backup }
 
 /**
+ * The design a change comes from goes in the job record, for a command and the library alike (step L2b). It is known by its
+ * contents, never by its version: another design may have that version, from another computer, and then both are kept.
+ * Gives the words that tell the two apart, or "" when the version is one design. Run it inside recording().
+ */
+export function recordSource(input: Design, next: string, by: string, dir = dataDir()): string {
+  const old = checkKept(input), sha256 = hashOf(old), sha = (e: Entry) => (e.data as { sha256: string }).sha256;
+  const past = versions(jobName(old), old.item, dir);
+  let mine = past.find((e) => sha(e) === sha256);
+  if (!mine) {
+    mine = record(designRecord(old, { by, why: `The version before ${next}, recorded when it was changed` }, sha256, undefined, past.at(-1)?.data as { design: Design } | undefined), dir);
+    past.push(mine);
+  }
+  const same = past.filter((e, i) => e.version === old.version && past.findIndex((p) => sha(p) === sha(e)) === i);
+  if (same.length < 2) return "";
+  const said = (e: Entry) => `the one ${e.by} recorded at ${e.at} (${mark(sha(e))})`;
+  return `The job record has ${same.length} different designs called ${old.item} ${old.version}: ${same.map(said).join(", ")}. All are kept. ${next} comes from ${said(mine)}.`;
+}
+
+/**
  * The original is never touched. Each edit is a file of its own, also when two computers picked the same version offline.
  * Save pressed again finishes the save that was stopped, as the command does (savedAlready in packages/cli): a file with this
  * very edit, by this person, of the design they opened, is that save. Only its version and its time may differ.
@@ -540,11 +559,10 @@ export async function saveLibraryDesign(opened: Opened, edited: Design, who: Who
       });
     } catch (e) { throw e instanceof Refusal ? e : new Refusal(`Nothing was saved in "${place}": ${readWords(e, "write to")}. Put that right and save again.`); }
     const saved = again ? copy(again) : { file: path.posix.join(path.posix.dirname(here.file), name), design, by, at };
-    let backup;
+    let backup, twins = "";
     try {
       ({ backup } = recording(() => {
-        // Asked by its contents, never by its version: another design may have that one, and then both are kept.
-        if (!kept("design", from)) record(designRecord(old, sourceWho, from, undefined, past.map(held).at(-1)), dir);
+        twins = recordSource(old, design.version, by, dir);
         if (!kept("design", sha256)) record(designRecord(design, who, sha256, old), dir);
         if (!kept("check", sha256)) record(check, dir);
       }));
@@ -555,6 +573,7 @@ export async function saveLibraryDesign(opened: Opened, edited: Design, who: Who
     const choices = [...siblings.filter((s) => s !== again && !opened.seen.includes(s.row.sha256)).map(copy), saved];
     const words = choices.map(c => `${c.by} saved ${c.design.item} ${c.design.version} at ${c.at}.`);
     if (choices.length > 1) words.push("Another copy arrived while you worked. All copies are kept. Choose which one to continue.");
+    if (twins) words.push(twins);
     if (!backup.ok) words.push(backup.message);
     return { saved, choices, message: words.join(" "), backup };
   }, dir);

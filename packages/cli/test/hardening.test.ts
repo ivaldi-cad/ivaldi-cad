@@ -170,7 +170,7 @@ test("H4: two changes from v1 become v2 and v3, each recorded against the versio
   refused(ivaldi(["set", made.body.file, "slats=12", "--version", "v2", "--by", "QA", "--why", "t", "--out", "other v2.json"], dir), /v2/, "a used version");
 });
 
-test("QA 12 Dec BUG-10: a change from a different v1 of the same item is refused before any file is written", () => {
+test("QA 12 Dec BUG-10, step L2b: a change from a different v1 of the same item is recorded with its file, and the answer names both", () => {
   const dir = temp();
   const made = json(["new", "bed.platform@1", "--param", "size=queen", "--param", "finish=black-matte", "--customer", "T", "--job", "J", "--item", "Bed Queen", "--by", "QA", "--why", "test", "--out", "Bed Queen v1.json"], dir);
   assert.equal(made.code, 0, made.out + made.err);
@@ -182,10 +182,13 @@ test("QA 12 Dec BUG-10: a change from a different v1 of the same item is refused
   const otherFile = path.join(dir, "other", "Bed Queen v1.json");
   fs.mkdirSync(path.dirname(otherFile));
   fs.writeFileSync(otherFile, JSON.stringify(other, null, 2) + "\n");
-  const before = [...tree(dir).keys()].filter((f) => f.endsWith(".json")).sort();
-  refused(ivaldi(["set", otherFile, "slats=14", "--by", "QA", "--why", "from the other v1"], dir), /v1 is already in the job record/, "a change from another v1");
-  const after = [...tree(dir).keys()].filter((f) => f.endsWith(".json")).sort();
-  assert.deepEqual(after, before, "nothing was written");
+  const b = json(["set", otherFile, "slats=14", "--by", "QA", "--why", "from the other v1"], dir);
+  assert.equal(b.code, 0, b.out + b.err);
+  assert.equal(b.body.version, "v3");
+  assert.match(b.body.sameVersion, /^The job record has 2 different designs called Bed Queen v1: /);
+  const designs = json(["history", made.body.file], dir).body.entries.filter((e: Body) => e.kind === "design");
+  assert.deepEqual(designs.map((e: Body) => e.version), ["v1", "v2", "v1", "v3"], "the file that was written is in the record");
+  assert.equal(designs[3].from.sha256, designs[2].sha256, "v3 comes from the other v1");
 });
 
 test("M6: shop checks every option before writing anything: no em dash, and --date is a date", { timeout: 120000 }, () => {

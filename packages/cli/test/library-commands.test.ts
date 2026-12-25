@@ -5,8 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SCHEMA, type Design } from "@gerarden-cad/core";
-import { readJournal } from "@gerarden-cad/server/src/journal.ts";
-import { designFolder, readDesign, saveVersion } from "../src/index.ts";
+import { hashOf, history, readJournal, record, designRecord, verify } from "@gerarden-cad/server/src/journal.ts";
+import { openLibraryDesign, saveLibraryDesign, scan } from "@gerarden-cad/server/src/library.ts";
+import { designFolder, readDesign, run, saveVersion } from "../src/index.ts";
 import { libraryCommand } from "../src/library-commands.ts";
 import { madeUp } from "../../../tools/library-designs.ts";
 
@@ -103,4 +104,52 @@ test("Part of E44 (the library; the screen's Save and saving for another item ar
   const bytes = fs.statSync(cache).size;
   await type();
   assert.ok(fs.statSync(cache).size <= bytes, "listing again adds nothing to the cache");
+});
+
+test("L2b: with two designs of one version in the record, set, override and the library each take a change from either one, keep both and say which one it came from", async (t) => {
+  const { root, put } = place(t), folder = path.join(root, "data", "shared"); // a command writes only in the data folder
+  const v2 = (qty: number): Design => ({ schema: SCHEMA, customer: "QA", job: "Room", item: "Shelf", version: "v2", qty, template: "table.leg@1", params: { kind: "coffee", L: 48 }, overrides: [] });
+  const red = v2(2), blue = v2(3), green = v2(4); // green is in a file only: its record is on another computer
+  put("data/shared/red.json", red); put("data/shared/blue.json", blue); put("data/shared/green.json", green);
+  await type(["add", folder]);
+  record(designRecord(red, { by: "Red", why: "test" }, hashOf(red)));
+  record(designRecord(blue, { by: "Blue", why: "test" }, hashOf(blue)));
+  const files = () => Object.fromEntries(["red", "blue", "green"].map((n) => [n, fs.readFileSync(path.join(folder, `${n}.json`), "utf8")])), before = files();
+  const w = { by: "QA", why: "Longer" };
+  const ways: Record<string, (name: string, d: Design) => Promise<string>> = {
+    set: async (name) => {
+      const r = await run(["set", path.join(folder, `${name}.json`), "L=50", "--by", w.by, "--why", w.why]);
+      assert.equal(r.exit, 0, r.text);
+      assert.ok(r.text.includes(r.json.sameVersion as string), r.text);
+      return r.json.sameVersion as string;
+    },
+    override: async (name) => {
+      const r = await run(["override", path.join(folder, `${name}.json`), "add", "top.slab", "--move", "0,0,0.01", "--force", "--by", w.by, "--why", w.why]);
+      assert.notEqual(r.exit, 2, r.text);
+      assert.ok(r.text.includes(r.json.sameVersion as string), r.text);
+      return r.json.sameVersion as string;
+    },
+    library: async (name, d) => {
+      const row = (await scan()).designs.flatMap((x) => [x, ...x.copies ?? []]).find((x) => x.file === `${name}.json`)!;
+      const { message } = await saveLibraryDesign(await openLibraryDesign(row), { ...d, params: { ...d.params, L: 52 } }, w);
+      return message.slice(message.indexOf("The job record has"));
+    },
+  };
+  let made = 2;
+  for (const [name, d] of [["red", red], ["blue", blue], ["green", green]] as const) {
+    const said: string[] = [];
+    for (const [way, save] of Object.entries(ways)) {
+      const words = await save(name, d), last = history("QA Room").filter((e) => e.kind === "design").at(-1)!;
+      made++;
+      assert.equal(last.version, `v${made}`, `${way} from ${name}`);
+      assert.equal((last.data as { from: { sha256: string } }).from.sha256, hashOf(d), `${way}: from ${name} and no other`);
+      assert.match(words, new RegExp(`^The job record has ${name === "green" ? 3 : 2} different designs called Shelf v2: the one Red recorded at .*, the one Blue recorded at .*\\. All are kept\\. v${made} comes from the one .* recorded at .* \\(${hashOf(d).slice(0, 16)}\\)\\.$`));
+      said.push(words.replace(`v${made} comes`, "it comes"));
+    }
+    assert.equal(new Set(said).size, 1, `the same words each way: ${said.join("\n")}`);
+  }
+  const twos = history("QA Room").filter((e) => e.kind === "design" && e.version === "v2");
+  assert.deepEqual(twos.map((e) => [(e.data as { sha256: string }).sha256, e.version]), [red, blue, green].map((d) => [hashOf(d), "v2"]), "each once, none renamed");
+  assert.deepEqual(files(), before);
+  assert.ok(verify("QA Room").ok);
 });

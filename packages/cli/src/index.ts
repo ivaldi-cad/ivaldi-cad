@@ -18,6 +18,7 @@ import {
 } from "@gerarden-cad/server/src/journal.ts";
 import type { StepInfo } from "@gerarden-cad/core";
 import { stepWords } from "@gerarden-cad/core/words/steps";
+import { recordSource } from "@gerarden-cad/server/src/library.ts";
 import { lookOver, onlyIfBuilt, solidsLeftOut, stuckLines, stuckText } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
@@ -292,16 +293,6 @@ function versionFree(design: Design): void {
   const job = jobName(design), h = hashOf(design);
   const had = versions(job, design.item).find((e) => e.version === design.version && (e.data as { sha256?: string }).sha256 !== h);
   if (had) throw new Refusal(`${design.item} ${design.version} is already in the job record for "${job}" (${had.at}, by ${had.by}) as a different design. Give the new one its own version with --version, or leave --version out for the next free one.`);
-}
-
-/**
- * The version a change comes from is recorded with it, so it must be free too: another design already recorded under
- * that version is refused before any file is written (QA 2026-12-12, BUG-10: a refused save used to leave its new file).
- */
-function fromFree(old: Design): void {
-  const job = jobName(old), h = hashOf(old);
-  const had = versions(job, old.item).find((e) => e.version === old.version && (e.data as { sha256?: string }).sha256 !== h);
-  if (had) throw new Refusal(`${old.item} ${old.version} is already in the job record for "${job}" (${had.at}, by ${had.by}) as a different design, so this one cannot be recorded as the version the change came from. Nothing was written. Open the latest ${old.item} and change that, or give this design its own item name.`);
 }
 
 /**
@@ -695,6 +686,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const c = await checked(draft); // a change the template refuses writes nothing
   const first = where.first === true, job = jobName(old);
   // From looking for the version to the end of the record, one save at a time for a job, in this program or another, and nothing waits (E22).
+  let twins = "";
   const { again, version, next, out, arcs, known, backup } = oneAtATime(job, (mine) => {
     const again = where.out || where.version ? undefined : savedAlready(draft, where.folder, first);
     const version = again ?? (first ? old.version : where.version || freeVersion(old, where.folder));
@@ -706,7 +698,6 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     }
     const next: Design = { ...draft, version };
     const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
-    if (!first) fromFree(old);
     const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
     // What the job record would refuse is refused here, before the design is written.
     const check = preflightVersionRecords(first ? next : old, next, w, sourceWho);
@@ -718,7 +709,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     const kept = (kind: Entry["kind"], d: Design) => readJournal(job).entries.some((e) => e.kind === kind && e.item === d.item && (e.data as { sha256?: string }).sha256 === hashOf(d));
     const known = !!again && kept("design", next);
     const backup = recordWritten(out, next, () => {
-      if (!first && !kept("design", old)) recordDesign(old, sourceWho);
+      if (!first) twins = recordSource(old, version, w.by);
       if (!known) recordDesign(next, w, undefined, first ? undefined : old);
       if (!again || !kept("check", next)) record(check);
     });
@@ -734,8 +725,8 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
     exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
-    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), design: next, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
-    text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`),
+    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), ...(twins ? { sameVersion: twins } : {}), design: next, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
+    text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`), ...(twins ? [`  ${twins}`] : []),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
       known ? `  Already in the job record for "${job}".` : `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
@@ -1340,18 +1331,16 @@ async function override(a: Args): Promise<Answer> {
   }
   const why = broken.length ? `${w.why} (forced past a failed check${broken.length === 1 ? "" : "s"}: ${names})` : w.why;
   const job = jobName(old);
+  let twins = "";
   const { version, out, arcs, backup, made } = oneAtATime(job, (mine) => {
     const version = a.opt["--version"]?.trim() || freeVersion(old, path.dirname(path.resolve(a.opt["--out"] ?? file)));
     if (version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
     const made: Design = { ...draft, version };
     const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(made)));
-    fromFree(old);
     const arcs = arcsMoved(old, made);
     writeNew(out, made, mine, () => recordFound(old, made, path.dirname(out), w.by));
     const backup = recordWritten(out, made, () => {
-      if (!versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {
-        recordDesign(old, { by: w.by, why: `The version before ${version}, recorded when it was changed` });
-      }
+      twins = recordSource(old, version, w.by);
       recordDesign(made, { by: w.by, why }, undefined, old);
       recordCheck(made, w.by);
     });
@@ -1361,8 +1350,8 @@ async function override(a: Args): Promise<Answer> {
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
     exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
-    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), design: made, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
-    text: [`Wrote ${out}`, `  ${label(made)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`),
+    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), ...(twins ? { sameVersion: twins } : {}), design: made, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
+    text: [`Wrote ${out}`, `  ${label(made)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`), ...(twins ? [`  ${twins}`] : []),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
       ...(broken.length ? [`  FORCED past a failed check: ${names}. It is in the job record.`] : []),
       `  Recorded in the job record for "${job}", by ${w.by}: ${why}`, `  ${backupText(backup)}`].join("\n"),

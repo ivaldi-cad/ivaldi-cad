@@ -66,7 +66,7 @@ test("explicit removal saves one successor and invalid mixed requests write noth
       unknown: { removeParams: ["Z"] }, absent: { removeParams: ["D"] },
       required: { from: { ...source, template: "case.console@1", params: { W: 60, D: 24, H: 30 } }, params: {}, removeParams: ["H"] },
       overlap: { params: { L: 52, H: 18 } },
-      invalidBuild: { params: { L: -1 } }, wrongSource: { from: { ...source, params: { ...source.params, H: 20 } } },
+      invalidBuild: { params: { L: -1 } },
       invalidSource: { from: { ...source, qty: 0 } }, first: { first: true },
       as: { as: { customer: "Other", job: "Other", item: "Other" } }, checkpoint: { clearedParams: ["H"] },
     })) {
@@ -124,6 +124,14 @@ test("explicit removal saves one successor and invalid mixed requests write noth
     assert.equal(fromUnrecorded.answer.receipt.sourceSha256, hashOf(unrecorded));
     assert.deepEqual(readJournal(job).entries.filter((entry) => entry.item === unrecorded.item)
       .map(({ kind, version }) => [kind, version]), [["design", "v1"], ["design", "v2"], ["check", "v2"]]);
+
+    // Another design that is v1 too is kept beside the first, as by command and in the library (step L2b).
+    const other = { ...source, params: { ...source.params, H: 20 } }, fromOther = await post("/api/save/v2", { ...body, from: other });
+    assert.equal(fromOther.status, 200, fromOther.answer.refusal);
+    assert.match(fromOther.answer.sameVersion, /^The job record has 2 different designs called Coffee v1: /);
+    assert.equal(fromOther.answer.receipt.sourceSha256, hashOf(other));
+    assert.equal(fs.readFileSync(file, "utf8"), original);
+    assert.deepEqual(readJournal(job).entries.filter((e) => e.kind === "design" && e.item === source.item && e.version === "v1").map((e) => (e.data as { sha256: string }).sha256), [hashOf(source), hashOf(other)]);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(data, { recursive: true, force: true });
