@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fusion from "../src/bends-fusion.json" with { type: "json" };
 import bends from "../src/bends.json" with { type: "json" };
 import gerarden from "../src/rules/gerarden.json" with { type: "json" };
-import { bendDeduction, checkDrawn, checkKept, checkOutline, drawnParts, flangePart, loadBendTable, loadRuleSet, outsideSetback, Refusal, SCHEMA, sketchTools, type Design, type DrawnPlate, type DrawnStep, type Edge, type Flange, type Part, type Plate } from "../src/index.ts";
+import { bendDeduction, checkDrawn, checkKept, checkOutline, drawnParts, flangePart, loadBendTable, loadRuleSet, outsideSetback, Refusal, SCHEMA, sketchTools, stepList, type Design, type DrawnPlate, type DrawnStep, type Edge, type Flange, type Part, type Plate } from "../src/index.ts";
 
 const table = loadBendTable(fusion);
 const rectangle: DrawnPlate = { kind: "plate", name: "Control", stock: "sheet 16ga", plane: "front", at: [2, 3, 4], w: 12, h: 6 };
@@ -209,6 +209,8 @@ test("no change that a message offers is refused by the next check: made-up plat
     const m = said(() => checkDrawn(steps(stock, p, list)));
     if (!m) { const { w, h } = (drawnParts(checkDrawn(steps(stock, p, list)), 1)[0] as ReturnType<typeof flangePart>).sheetMetal.flat; assert.ok(Math.min(w, h) <= 60 + 1e-6 && Math.max(w, h) <= 120 + 1e-6, `${w} x ${h} is past the sheet`); made++; continue; }
     if (/largest sheet/.test(m)) tooBig++;
+    // Step 3.1f: the timeline's first broken step says the same. One plate in four, for time: all 2,000 did when it was written.
+    if (n % 4 === 0) assert.equal(stepList({ schema: SCHEMA, customer: "Shop Stock", job: "Bends", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: steps(stock, p, list) as DrawnStep[] }).find((s) => s.state === "broken")?.why, m);
     const all = changes(m, p, list);
     if (!all.length) continue;
     // The step that said it: the first that is refused with its own lips built, and those after it counted for size.

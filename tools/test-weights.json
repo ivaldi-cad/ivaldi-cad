@@ -211,6 +211,7 @@
  "packages/server/test/errors.e15.test.ts": 10,
  "packages/server/test/errors.e41.test.ts": 100,
  "packages/server/test/compare.test.ts": 1,
+ "packages/server/test/customer-sizes.test.ts": 2,
  "packages/server/test/drawn-save.test.ts": 1,
  "packages/server/test/first-version.test.ts": 1,
  "packages/server/test/library.test.ts": 9,
