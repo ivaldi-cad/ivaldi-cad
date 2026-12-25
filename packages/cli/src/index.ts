@@ -184,7 +184,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "precedents": return precedents(a);
     case "compare": return compare(a);
     case "override": return override(a);
-    case "plate": case "member": case "step": return drawnCommand(a, () => who(a));
+    case "plate": case "member": case "step": case "size": return drawnCommand(a, () => who(a));
     case "open": case "bought": return openCommand(a, () => who(a));
   }
   throw new Error(`no handler for ${command}`);

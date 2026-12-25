@@ -136,6 +136,24 @@ const entries: Record<string, CommandWords> = {
     ],
     examples: ['ivaldi step "Stand v3.json" list', 'ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"'],
   },
+  size: {
+    tool: { name: "Change a named size", line: "List the named sizes and what uses each, add or change one, or take one out." },
+    usage: 'ivaldi size <design.json> list   or   ivaldi size <design.json> add|change|remove <name> [value=size] [note="..."] [name=new] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: [
+      "A named size can stand in any size of a plate or a member, how far a sketch is pulled, a flange and a template's settings. Change it and everything that uses it follows, in one new version. A sketch's own sizes take plain numbers.",
+      "<name> is letters, digits and underscores, starting with a letter. Capitals do not count, and no two named sizes may share one, nor may one have the name of a template setting.",
+      'value= is inches (12, 12-1/2 or 12.5, at most four decimals) or a formula with other named sizes and settings, such as value="deck / 2 - 1", which is kept as typed. add needs it. note= is a few words about it.', // CAD: how a size is typed
+      "change takes only what you give it. name= renames it, and every formula that uses it follows.",
+      "remove is refused while anything uses it, and the answer names what does.",
+      "A value that a part, a solid or the template cannot be built with is refused: the answer names the part and why, and nothing is written.",
+      WHO,
+    ],
+    examples: [
+      'ivaldi size "Stand v3.json" list',
+      'ivaldi size "Stand v3.json" add deck value=24 --by Dave --why "The top and the rails share it"', // CAD: an example line
+      'ivaldi size "Stand v4.json" change deck value=30 --by Dave --why "A wider stand"', // CAD: an example line
+    ],
+  },
   open: {
     tool: { name: "Open a STEP or DXF", line: "Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited." },
     usage: 'ivaldi open <design.json> <file.step|file.dxf> [name="..."] [unit=in|ft|mm|cm|m] [at=x,y,z] [turn=x,y,z] [weight=pounds | material="..."] [plane=front|top|side] --by "Name" --why "..." [--version v3] [--out file.json]',
