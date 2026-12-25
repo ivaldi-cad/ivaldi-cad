@@ -151,8 +151,8 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   // or click can come, not after the next picture (step S13).
   useLayoutEffect(() => {
     const view = c.host.current!;
-    let from: PointerEvent | null = null;
-    const down = (e: PointerEvent) => { from = e.button === 0 ? e : null; };
+    let from: PointerEvent | null = null, asked = false; // the click that gives a tool the face it asked for picks nothing
+    const down = (e: PointerEvent) => { from = e.button === 0 ? e : null; asked = latest.current.c.facing; };
     const move = (e: PointerEvent) => {
       if (!from || !e.buttons || Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < FAR) return;
       from = null;
@@ -161,7 +161,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     // The view has picked the part by now; the face that was clicked is this screen's own.
     const up = (e: PointerEvent) => {
       const { c, s } = latest.current;
-      if (e.button || !from || s.doing || c.preview || c.facing || c.measuring) return;
+      if (e.button || !from || s.doing || c.preview || asked || c.facing || c.measuring) return;
       from = null;
       const face = viewer.current?.faceAt(e.clientX, e.clientY);
       s.pick(face ? { face } : {});

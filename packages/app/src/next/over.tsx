@@ -4,10 +4,11 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
-import { flat, nameOf, nearer, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.tsx";
+import { flat, nameOf, nearer, onFace, PLANES, planeSpan, putPlate, startSketch, usersOf } from "./draw.tsx";
 import { behind } from "./lists.tsx";
 import { Line, path } from "./marks.tsx";
 import { at3, band, pixel, type Lens } from "./page.ts";
+import { Plating } from "./plate.tsx";
 import { corners, PickBar, sideOf } from "./pickbar.tsx";
 import type { Screen } from "./screen.ts";
 import type { FaceHit } from "../viewer.ts";
@@ -65,7 +66,8 @@ const bare = (c: Ctx, s: Screen): DrawnSketch[] => c.sketches.filter((k) => !k.o
 export function Over({ c, s }: { c: Ctx; s: Screen }) {
   const [lens, setLens] = useState<Lens | null>(null), v = c.viewer.current;
   const solid = c.preview?.kind === "extrude" || c.preview?.kind === "hole" ? c.preview : null, sketches = s.doing?.kind === "sketch" || s.job ? [] : bare(c, s);
-  const picks = !s.doing && !solid && !s.job && !c.menu && !s.menu && !c.measuring && !!(s.step || c.selected), busy = !s.job && !!(s.doing || solid || sketches.length || picks);
+  const drawn = c.plateEd && c.base && !s.doing && !solid && !s.job ? c.plateEd : null; // another tool in the hand: the plate waits
+  const picks = !s.doing && !solid && !s.job && !drawn && !c.menu && !s.menu && !c.measuring && !!(s.step || c.selected), busy = !s.job && !!(s.doing || solid || sketches.length || picks || drawn);
   useLayoutEffect(() => {
     if (!v?.ok || !busy) return setLens(null);
     v.watch((m) => setLens({ m, w: c.host.current!.clientWidth, h: c.host.current!.clientHeight }));
@@ -78,8 +80,7 @@ export function Over({ c, s }: { c: Ctx; s: Screen }) {
     view.ariaBusy = old ? "true" : null;
     return () => { view.ariaBusy = null; };
   }, [old]);
-  if (!lens || !busy) return null;
-  return <>
+  return <>{lens && busy && <>
     {sketches.length > 0 && <svg class="over" aria-hidden="true">{sketches.flatMap((k) => outlines(k).map((o) => <Line class={k.name === s.step ? "shape on" : "shape"} d={path(o.pts.map((p) => pixel(lens, at3(flat(k), p))), o.closed)} />))}</svg>}
     {s.doing?.kind === "plane" && <Planes c={c} s={s} lens={lens} />}
     {s.doing?.kind === "sketch" && <Sketching key={s.doing.name} c={c} s={s} lens={lens} />}
@@ -88,5 +89,7 @@ export function Over({ c, s }: { c: Ctx; s: Screen }) {
       <HoleSpot c={c} s={s} /></>}
     {solid && <SolidBox key={c.solidDialogKey} c={c} s={s} lens={lens} step={solid} />}
     {picks && <PickBar c={c} s={s} lens={lens} />}
-  </>;
+    {drawn && c.facing && <svg class="over" role="group" aria-label="Faces to sit on"><Faces c={c} s={s} lens={lens} id={faced(c, c.solids.filter((p) => nameOf(c, p.id) !== drawn.orig?.name))} take={(f) => putPlate(c, f)} /></svg>}
+  </>}
+    {drawn && <Plating key={drawn.orig?.name ?? "new"} c={c} s={s} lens={lens} ed={drawn} />}</>;
 }
