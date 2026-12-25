@@ -27,6 +27,7 @@ const DOUBLE_CLICK_MS = 500;
 const PICKED = { hex: 0x0ba0cc, of: 0.5 }; // CAD: the approved page's own tint of what is picked, so the steel still shows through
 const LEAST_CLEAR = 1 / 3; // CAD: the share of the view a piece is framed in when windows cover the rest
 const NOTCH = 120; // CAD: one notch of a mouse wheel, as every browser counts it
+const dots = () => Math.min(2, window.devicePixelRatio || 1); // CAD: dots drawn for each pixel of the page, as the screen the window is on has them
 const SLIDE_MS = 300; // CAD: a touch pad's slide sends its next step sooner than this, in milliseconds
 
 /** What the quick view adds to each house look (LOOKS stays the colour, metalness and roughness): powder coat is a pigment in a cured resin skin, so it carries a thin satin coat. */
@@ -161,7 +162,14 @@ export class Viewer {
   /** The new screen draws its sizes over the view (step S3): told the whole camera, model inches to the view, 4 by 4 and column by column, at once and at each change. */
   private onLens: ((m: number[]) => void) | null = null;
   private lensSaid = "";
-  watch(tell: ((m: number[]) => void) | null): void { this.onLens = tell; this.lensSaid = ""; }
+  watch(tell: ((m: number[]) => void) | null): void { this.onLens = tell; this.lensSaid = ""; this.sayLens(); }
+  /** Says it now, not at the next picture: what is drawn over the view stands right before the next key or click can come (step S13). */
+  private sayLens(): void {
+    if (!this.onLens) return;
+    this.camera.updateMatrixWorld();
+    const m = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements.slice(), says = m.map((x) => x.toFixed(5)).join(","); // CAD: decimals enough to tell one picture from the next
+    if (says !== this.lensSaid) { this.lensSaid = says; this.onLens(m); }
+  }
   /** Called as the pointer moves over the view: the part under it (or null) and where the pointer is in the view. */
   onHover: (id: string | null, x: number, y: number) => void = () => {};
   /** Right-click on a part (not a right-drag, which pans): the part and where, on the page. */
@@ -192,7 +200,7 @@ export class Viewer {
       return;
     }
     this.ok = true;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(dots());
     this.renderer.setClearColor(0x000000, 0);
     el.appendChild(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
@@ -299,6 +307,8 @@ export class Viewer {
       try {
         // The camera moving or gliding (OrbitControls says so) is a change too.
         if (this.controls.update()) this.dirty = true;
+        // Moved to a screen with other dots, or zoomed: the view can keep its size, and then nothing else tells of it (E54).
+        if (this.renderer.getPixelRatio() !== dots()) { this.renderer.setPixelRatio(dots()); this.dirty = true; }
         if (!this.dirty) return;
         this.dirty = false;
         draw();
@@ -310,10 +320,7 @@ export class Viewer {
       const key = rot.map((x) => x.toFixed(3)).join(",");
       if (key !== turned) { turned = key; this.onCamera(rot); }
       if (this.dimsOn) this.placeLabels();
-      if (this.onLens) {
-        const m = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements.slice(), says = m.map((x) => x.toFixed(5)).join(","); // CAD: decimals enough to tell one picture from the next
-        if (says !== this.lensSaid) { this.lensSaid = says; this.onLens(m); }
-      }
+      this.sayLens();
       // For the tests: how many parts shown are not wholly in sight, written when the camera or the parts change.
       const seen = `${this.camera.matrixWorld.elements.map((x) => x.toFixed(3)).join(",")} ${this.camera.aspect.toFixed(3)} ${this.shownStamp}`;
       if (seen !== sight) {
@@ -627,6 +634,7 @@ export class Viewer {
     this.el.dataset.far = this.camera.position.distanceTo(c).toFixed(3);
     this.straight = !!only && v !== "iso";
     this.framedAt = only ? null : this.cameraKey(); // a page looked at stays as it is when a panel or the window changes
+    this.sayLens();
   }
 
   /** The box round a part, or round the whole piece as it is shown; null for nothing. */

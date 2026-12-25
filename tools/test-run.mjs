@@ -91,3 +91,24 @@ export function brief(stdout) {
     return failing || /^\s*[✖﹣]/.test(l) || /^ℹ (tests|pass|fail|cancelled|skipped|todo) /.test(l);
   }).join("\n") + "\n";
 }
+
+/**
+ * Whether GitHub took a job's machine away before its tests ended (step GP3b). `log` is the job's log, "" when GitHub has
+ * none, and `notes` what GitHub wrote beside the job. Two ways, both seen: the runner says it was shut down and the log
+ * stops, or the whole machine is gone and only GitHub's note is left. A time limit or a stopped run ends "cancelled"; a run
+ * of ours that broke has neither line; a RESULT, or a test that failed before the machine went, is an answer.
+ */
+export function machineLost({ conclusion, log, notes }) {
+  const [before, after] = log.split(/^\S+Z ##\[error\]The runner has received a shutdown signal\b/m);
+  const gone = after !== undefined || notes.some((n) => /^The hosted runner\b.* lost communication with the server\./.test(n));
+  return conclusion === "failure" && gone && !/^\S+Z RESULT /m.test(log) && !/^\S+Z (\s*✖ |TYPE CHECK FAILED)/m.test(before);
+}
+
+/** What is wrong when each test file did not run in full in exactly one job that finished, or "". `ran` holds each finished job's files. */
+export function ranOnce(files, ran) {
+  const times = new Map(files.map((f) => [f, 0]));
+  for (const f of ran.flat()) times.set(f, (times.get(f) ?? 0) + 1);
+  const list = (is) => [...times].filter(([, n]) => is(n)).map(([f]) => f).join(", ");
+  const none = list((n) => n === 0), more = list((n) => n > 1);
+  return [none && `no job finished ${none}`, more && `more than one job ran ${more}`].filter(Boolean).join("; ");
+}

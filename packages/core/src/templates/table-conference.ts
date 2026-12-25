@@ -58,13 +58,13 @@ const maxL = () => v("CONF_TOP_MAX_L"), maxW = () => v("CONF_TOP_MAX_W"); // the
 
 /** Each setting's house range, shown by "ivaldi templates". */
 export const LIMITS: Readonly<Record<string, string>> = live(() => ({
-  size: "8, 10 or 12 ft, 42 wide, 31 high: the height is fixed by the pedestal's laser shape (DECISIONS 2026-12-09); 14 ft is a different build",
-  feet: "threaded hex feet; casters wait on a caster size from Kyle",
+  size: "8, 10 or 12 ft, 42 wide, 31 high: the height is fixed by the pedestal's laser shape; 14 ft is a different build",
+  feet: "threaded hex feet; casters are not available yet",
   top_l: `at least the pedestals' outside to outside and at least the subframe, at most ${maxL()}; left out, the size's (96, 120 or 144)`,
   top_w: `at least the subframe and the pedestals' 27, at most ${maxW()}; left out, 42`,
   sub_l: "far enough past each pedestal for its mounting plate inside the channels; left out, the size's (80, 96 or 120)",
   sub_w: "the mounting plate is its inside width, at least 18 to take both bolts; left out, 26",
-  plate_holes: "slots, 3/4 x 1-1/4 along the plate (Brandon 2026-12-10), the standard; round 1/2 holes only where a job was drawn so (Client W, Dave 2026-12-10)",
+  plate_holes: "slots, 3/4 x 1-1/4 along the plate, the standard; round 1/2 holes only where a job was drawn so",
   color: "the powder coat's colour by name, with finish powder-coat",
 }));
 

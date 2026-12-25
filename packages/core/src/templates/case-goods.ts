@@ -1313,7 +1313,7 @@ export const minH = (): number => 100 - (ref().zt - ref().zb) + 1;
 export const LIMITS: Readonly<Record<string, string>> = live(() => ({
   W: `at most ${asSize(maxW())}" (the front and back rails are cut whole from a ${stickWords()}, R16), and wide enough for its stiles, bays and gussets (R17)`,
   D: `at least 8"; at most ${asSize(maxD())}" (the side rails are cut whole from a ${stickWords()}, R16), and at most ${asSize(maxDStrappedSides())}" with wood or HRPO side panels `
-    + `(their straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36); with drawers, ${asSize(minDrawerD())}" to ${asSize(maxDrawerD())}" (each slide plate within its Blum mount blank, R16; deeper waits on Dave)`,
+    + `(their straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36); with drawers, ${asSize(minDrawerD())}" to ${asSize(maxDrawerD())}" (each slide plate within its Blum mount blank, R16)`,
   H: `at least ${asSize(minH())}" (room for the frame); at most ${asSize(maxH())}" (the legs are cut whole from a ${stickWords()}, R16)`,
   bays: `a drawer bay at most ${asSize(maxDrawerBay())}" wide (its faces' straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36, R16); a door at most ${fraction(v("DOOR_MAX_W"))}" wide (R58); a door with a shelf behind it over an opening at least ${fraction(v("SHELF_CATCH_MIN_BAY"))}" (its magnet catches on the shelf, R59, R68)`,
 }));
