@@ -2,8 +2,8 @@
 // named the way Kyle receives them ("<part> <size> - <gauge> - QTY n.dxf"),
 // a ProNest_Part_List.csv with the Gorilla Tables columns, and a zip of it all.
 // Nothing is written if any part has a web of steel too thin to cut.
-import { decimal, nearestStep, Refusal, safeName, stock, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
-import { dxfText, flatProfile, MIN_WEB, profile, thinnestWeb, type Profile, type Web } from "./dxf.ts";
+import { decimal, nearestStep, Refusal, safeName, stock, thinText, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
+import { dxfText, flatProfile, MIN_WEB, profile, thinnestWeb, type Profile } from "./dxf.ts";
 import { csvCell } from "./csvcell.ts";
 import type { ShopSolid } from "./solids.ts";
 
@@ -29,18 +29,6 @@ const sig = (p: Profile) => JSON.stringify(p.entities, (_k, v) => typeof v === "
 
 /** A size in a file name: the model decimal, kept to 1/32 where it is one (Fusion's "Floor End Bay 15.21875 x 13.875"), else 4 places. */
 const nameSize = (x: number) => Math.abs(x * 32 - Math.round(x * 32)) < 1e-9 ? String(Math.round(x * 32) / 32) : decimal(x);
-
-/** Steel too thin to cut, in plain words (QA R-09): what, how thin, where on the plate from its lower left corner, and what to do. */
-function thinText(name: string, w: Web): string {
-  const at = w.at ? `${decimal(w.at[0])}, ${decimal(w.at[1])}` : "";
-  const none = "No laser files were written.";
-  if (w.off) return `${name}: ${w.between} at ${at} is off the plate, outside its edge, so the laser would cut it in the air. ${none} Move it onto the plate.`;
-  const where = w.at ? ` ${w.point !== undefined ? "The point" : "It"} is at ${at} from the plate's lower left corner${w.point !== undefined ? ` and is ${w.point} degrees` : ""}: ${w.fix}` : "";
-  if (w.point !== undefined) return `${name}: the steel at ${w.between} narrows to 0", under the ${MIN_WEB}" the laser can cut. ${none}${where}`;
-  // A hair under the limit reads as the limit at four places ("0.0625, under the 0.0625"): said to five then.
-  const thin = decimal(w.web) === decimal(MIN_WEB) ? w.web.toFixed(5) : decimal(w.web);
-  return `${name}: the steel between ${w.between} is ${thin}", under the ${MIN_WEB}" the laser can cut. ${none}${where}`;
-}
 
 export function laserPack(pieces: JobPiece[], folder?: string): LaserPack {
   if (pieces.length === 0) throw new Refusal("A laser pack needs at least one piece.");
