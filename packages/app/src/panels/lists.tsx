@@ -1,5 +1,5 @@
 import { useEffect } from "preact/hooks";
-import { solidsNotInText, weightLine } from "@gerarden-cad/core/solids";
+import { madeText, solidsNotInText, weightLine } from "@gerarden-cad/core/solids";
 import type { CutList } from "@gerarden-cad/core/cutlist";
 import type { Check } from "@gerarden-cad/geom";
 import { foldedNote, materialsFor, onCutList, SLIDE_PLATES, solidChecked, solidFacts, solidWeight, STRAPS } from "../part-facts.ts";
@@ -34,8 +34,8 @@ export function Cut({ cut, hover, selected }: { cut: CutList; hover: (ids: strin
         <tbody>{cut.drawerBoxes.map((l) => row(l.ids, [l.line, l.orderedBy, l.where]))}</tbody></table>}
       {cut.hardware.length > 0 && <table class="list"><caption>Hardware</caption><thead><tr><th>Qty</th><th>Item</th><th>Ordered by</th><th>Where</th></tr></thead>
         <tbody>{cut.hardware.map((l) => row([], [l.qty, l.item, l.orderedBy, l.where]))}</tbody></table>}
-      {cut.solids?.some((s) => !s.bought) && <table class="list"><caption>Modelled solids (not in the shop files yet)</caption><thead><tr><th>Part</th><th>Size</th><th>Material</th><th>Weight</th><th>How it is made</th></tr></thead>
-        <tbody>{cut.solids.filter((s) => !s.bought).map((s) => row([s.id], [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]))}</tbody></table>}
+      {cut.solids?.some((s) => !s.bought) && <table class="list"><caption>Modelled solids</caption><thead><tr><th>Part</th><th>Size</th><th>Material</th><th>Weight</th><th>How it is made</th></tr></thead>
+        <tbody>{cut.solids.filter((s) => !s.bought).map((s) => row([s.id], [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, madeText(s.made)]))}</tbody></table>}
       <p class="hint">{weightLine(cut.weightLb, cut.solids)}. Point at a line to see its parts.</p>
     </div>
   );
@@ -58,7 +58,7 @@ export function SolidProps({ c }: { c: Ctx }) {
     <tr><th><label for="solid-material">Material</label></th><td><select id="solid-material" value={s.material} disabled={c.drawHeld || c.saving || !!c.preview}
       onChange={(e) => { if (!c.setMaterial(s.name, e.currentTarget.value)) e.currentTarget.value = s.material; }}>{materialsFor(s).map(({ m, label }) => <option value={m}>{label}</option>)}</select></td></tr>
     <tr><th>Weight</th><td data-solid-weight>{solidWeight(s)}</td></tr>
-    <tr><th>Made</th><td>{s.made}</td></tr>
+    <tr><th>Made</th><td>{madeText(s.made)}</td></tr>
     <tr><th>Checks</th><td>{solidChecked(s, c.notChecked)}</td></tr>
   </tbody></table>;
 }

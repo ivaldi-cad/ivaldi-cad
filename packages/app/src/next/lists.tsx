@@ -4,9 +4,9 @@ import type { VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { activeRules } from "@gerarden-cad/core/rules/active";
 import { CHECK_IDS } from "@gerarden-cad/core/rules/schema";
-import { solidsNotCheckedNamed, solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
+import { madeText, solidsNotCheckedNamed, solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
 import type { Check } from "@gerarden-cad/geom";
-import { foldedNote, hasFlanged, partFacts, SLIDE_PLATES, STRAPS } from "../part-facts.ts";
+import { firstFew, foldedNote, hasFlanged, partFacts, SLIDE_PLATES, STRAPS, totalCovers } from "../part-facts.ts";
 import type { Ctx } from "../state.tsx";
 import { failingFirst } from "../words.ts";
 import { About, useInSight } from "./part.tsx";
@@ -118,16 +118,16 @@ function CutTable({ c }: { c: Ctx }) {
   // A line may stand for several parts alike: pressed, it picks the first, unless one of them is picked already.
   const row = (ids: string[], what: string, size: string, more: string, right: string | number | undefined) => {
     const on = !!c.selected && ids.includes(c.selected), pick = () => { if (!on && ids.length) c.setSelected(ids[0]!); };
-    return <><tr class={on ? "on" : undefined} {...lights(c, ids)} onClick={pick}><td><button class="show" aria-pressed={on} onClick={pick}><b>{what}</b> <span class="mono">{size}</span><small>{more}</small></button></td><td class="r mono">{right}</td></tr>
+    return <><tr class={on ? "on" : undefined} {...lights(c, ids)} onClick={pick}><td><button class="show" aria-pressed={on} onClick={pick}><b>{what}</b> <span class="mono">{size}</span><small title={more}>{firstFew(more)}</small></button></td><td class="r mono">{right}</td></tr>
       {on && <tr><td colSpan={2}><About c={c} busy={pending(c)} /></td></tr>}</>;
   };
   return (
     <table class="cut" ref={ref}>
       {shown.map(([title, lines]) => <tbody><tr><th colSpan={2} scope="rowgroup">{title}</th></tr>
         {lines.map((l) => row(l.ids, l.what, l.size, l.where, l.qty))}</tbody>)}
-      {made.length > 0 && <tbody><tr><th colSpan={2} scope="rowgroup">Modelled solids, not in the shop files yet</th></tr>
-        {made.map((p) => row([p.id], p.name, p.sizeText, `${p.material}. Made: ${p.made}`, p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb`))}</tbody>}
-      <tfoot><tr><th>Total weight</th><td class="r mono">{weightText(cut.weightLb, cut.solids, false)}</td></tr></tfoot>
+      {made.length > 0 && <tbody><tr><th colSpan={2} scope="rowgroup">Modelled solids</th></tr>
+        {made.map((p) => row([p.id], p.name, p.sizeText, `${p.material}. Made: ${pending(c) ?? madeText(p.made)}`, p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb`))}</tbody>}
+      <tfoot><tr><th>Total weight{totalCovers(c.model.parts, cut.solids)}</th><td class="r mono">{weightText(cut.weightLb, cut.solids, false)}</td></tr></tfoot>
     </table>
   );
 }
