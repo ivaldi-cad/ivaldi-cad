@@ -8,6 +8,7 @@
 import path from "node:path";
 import { buildDesign, templateKind } from "@gerarden-cad/core";
 import { boughtMeshes, isSolid, look, mesh } from "@gerarden-cad/geom";
+import { solidLook, solidMesh, type ShopSolid } from "@gerarden-cad/shop";
 import type { CoverPart, CoverScene } from "./cover-scene.ts";
 
 type V3 = [number, number, number];
@@ -68,14 +69,14 @@ export function coverCamera(box: Box, view: CoverView = COVER_VIEW, px = COVER_P
 /**
  * The parts of a design as meshes with their house look, and the box of its steel and wood. The bought parts that
  * show (handles, hinges, catches, drawer boxes) are drawn as the render draws them (geom boughtMeshes; Dave, 9 Dec
- * 2026: the cover had no handles); the box, which the view is fitted to, is the steel and wood alone.
+ * 2026: the cover had no handles); the box, which the view is fitted to, is the steel and wood alone. modelled: the solids and
+ * the parts bought with a shape, in the look of their material and counted in the box, as the overall size counts them.
  */
-export function coverParts(design: unknown): { parts: CoverPart[]; box: Box } {
+export function coverParts(design: unknown, modelled: readonly ShopSolid[] = []): { parts: CoverPart[]; box: Box } {
   const all = buildDesign(design).parts;
   const solids = all.filter(isSolid);
   const box: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
-  const parts = solids.map((p) => {
-    const m = mesh(p);
+  const take = (m: { positions: number[]; indices: number[] }, l: CoverPart["look"]): CoverPart => {
     for (let i = 0; i < m.positions.length; i += 3) {
       for (let a = 0; a < 3; a++) {
         const v = m.positions[i + a]!;
@@ -83,8 +84,9 @@ export function coverParts(design: unknown): { parts: CoverPart[]; box: Box } {
         if (v > box.max[a]!) box.max[a] = v;
       }
     }
-    return { positions: m.positions, indices: m.indices, look: look(p) } as CoverPart;
-  });
+    return { positions: m.positions, indices: m.indices, look: l };
+  };
+  const parts = [...solids.map((p) => take(mesh(p), look(p))), ...modelled.map((s) => take(solidMesh(s), solidLook(s)))];
   for (const m of boughtMeshes(all).meshes) parts.push({ positions: m.positions, indices: m.indices, look: m.look });
   return { parts, box };
 }
@@ -135,10 +137,10 @@ export function fitView(points: readonly number[][], box: Box, view: CoverView, 
  * a case, always (cropped to the piece, as Client D's), the view is fitted to the piece (fitView). A piece the usual angle
  * would show end on is seen from another and fitted.
  */
-export function coverShot(design: unknown, size?: { width: number; height: number }): { parts: CoverPart[]; box: Box; px: { width: number; height: number }; camera: CoverScene["camera"] } {
+export function coverShot(design: unknown, size?: { width: number; height: number }, modelled?: readonly ShopSolid[]): { parts: CoverPart[]; box: Box; px: { width: number; height: number }; camera: CoverScene["camera"] } {
   const style = coverStyle(String((design as { template?: unknown }).template ?? ""));
   const px = size ?? style.px;
-  const { parts, box } = coverParts(design);
+  const { parts, box } = coverParts(design, modelled);
   const points: number[][] = [];
   for (const p of parts) for (let i = 0; i < p.positions.length; i += 3) points.push([p.positions[i]!, p.positions[i + 1]!, p.positions[i + 2]!]);
   const k = px.width / CONSOLE_COVER.px.width;
@@ -169,9 +171,9 @@ async function sceneScript(): Promise<string> {
 }
 
 /** The cover picture of a design as PNG bytes, its kind's cover size (coverStyle) unless asked otherwise. */
-export async function renderCover(design: unknown, size?: { width: number; height: number }): Promise<Buffer> {
+export async function renderCover(design: unknown, size?: { width: number; height: number }, modelled?: readonly ShopSolid[]): Promise<Buffer> {
   const style = coverStyle(String((design as { template?: unknown }).template ?? ""));
-  const { parts, box, px, camera } = coverShot(design, size);
+  const { parts, box, px, camera } = coverShot(design, size, modelled);
   const scene: CoverScene = {
     parts, box, width: px.width, height: px.height, camera,
     // Nearly overhead, as Fusion's ground shadow: on the golden the side rail's

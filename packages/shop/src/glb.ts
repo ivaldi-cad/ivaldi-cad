@@ -38,6 +38,7 @@ function nodeNames(parts: Part[], all: Part[]): string[] {
 
 /** A solid's look by what it is made of. Its finish is not known, so a metal with no look of its own is drawn raw. */
 const SOLID_LOOKS: ReadonlyMap<string, HouseLook> = new Map([["stainless steel", "stainless"], ["pine", "pine"], ["black walnut", "walnut"], ["red oak", "red-oak"], ["white oak", "white-oak"], ["sugar maple", "maple"]]);
+export const solidLook = (s: ShopSolid): HouseLook => SOLID_LOOKS.get(s.line.material) ?? "raw";
 
 export function glb(parts: Part[], name: string, modelled: readonly ShopSolid[] = []): Uint8Array {
   requireFoldedGeometry(parts);
@@ -45,7 +46,7 @@ export function glb(parts: Part[], name: string, modelled: readonly ShopSolid[] 
   const names = nodeNames(solids, parts);
   const all = [
     ...solids.map((p, i) => ({ name: p.name, node: names[i]!, look: look(p) as HouseLook, mesh: () => mesh(p), extras: { id: p.id, role: p.role, stock: p.stock } as object })),
-    ...modelled.map((s) => ({ name: s.line.name, node: solidName(s), look: SOLID_LOOKS.get(s.line.material) ?? "raw", mesh: () => solidMesh(s), extras: { id: s.line.id, material: s.line.material } })),
+    ...modelled.map((s) => ({ name: s.line.name, node: solidName(s), look: solidLook(s), mesh: () => solidMesh(s), extras: { id: s.line.id, material: s.line.material } })),
   ];
   const looks = [...new Set(all.map((p) => p.look))];
   const chunks: Uint8Array[] = [];

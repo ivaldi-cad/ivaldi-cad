@@ -304,7 +304,7 @@ test("Part of E28: a thing that cannot be drawn is named and stops the file: the
     === `"Base" is made from "Sketch 1", and the shop drawing set cannot draw a plate made from a sketch yet; draw it with the plate form for now. The cut list and laser files take it as it is.`);
 });
 
-// PLAN.md step 2.8a: a solid is on no sheet yet, so the cut list sheet names it and the customer signs beside a line saying so.
+// PLAN.md steps 2.8a and 2.8f: a solid the set is given no shape of is named on the cut list sheet, and the customer signs beside a line saying so.
 test("a solid the sheets do not show is said on the cut list sheet and beside the customer's signature; without one nothing is added", async () => {
   const { approvalSet } = await import("@gerarden-cad/drawings");
   const plate = { kind: "plate", name: "Pad", stock: "sheet 11ga", plane: "top", at: [0, 0, 0], w: 4, h: 4 };

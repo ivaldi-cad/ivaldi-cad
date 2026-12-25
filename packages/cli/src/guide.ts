@@ -21,8 +21,11 @@ const argumentsOf: Record<string, Pick<CommandInfo, "options" | "repeat" | "flag
   override: { options: ["--move", "--why", "--by", "--version", "--out"], flags: ["--force"] },
   plate: { options: ["--by", "--why", "--version", "--out"], repeat: ["--hole", "--slot", "--notch", "--corner"] },
   member: { options: ["--by", "--why", "--version", "--out"] },
+  flange: { options: ["--by", "--why", "--version", "--out"] },
   step: { options: ["--by", "--why", "--version", "--out"] },
   size: { options: ["--by", "--why", "--version", "--out"] },
+  sketch: { options: ["--by", "--why", "--version", "--out"], repeat: ["--rect", "--circle", "--slot", "--polygon"] },
+  ...Object.fromEntries(["extrude", "revolve", "hole", "fillet", "chamfer", "shell", "combine"].map((c) => [c, { options: ["--by", "--why", "--version", "--out"] }])),
   open: { options: ["--by", "--why", "--version", "--out"] },
   bought: { options: ["--by", "--why", "--version", "--out"] },
   record: { options: ["--by", "--why", "--set"] },
@@ -67,8 +70,15 @@ export function guide(): string {
     '  ivaldi new blank@1 --customer "Test" --job "Stand" --item "Stand" --by Claude --why "From scratch" --out "Stand v1.json"   nothing built yet',
     '  ivaldi member "Stand v1.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Claude --why "A side"   a mitred frame; writes Stand v2.json', // CAD: an example line
     '  ivaldi plate "Stand v2.json" add "Top" stock="sheet 11ga" plane=top at=0,0,30 w=18 h=12 --hole 2,2,3/8 --by Claude --why "The top"', // CAD: an example line
+    '  ivaldi flange "Stand v3.json" add "Lip" plate="Top" edge=bottom height=2 --by Claude --why "A lip at the front"   an edge bent up (the plate has no holes); the answer gives the flat, the fold lines and the weight', // CAD: an example line
     '  ivaldi step "Stand v3.json" list                   the drawn steps; ivaldi step moves, turns off or takes out one',
     '  ivaldi open "Stand v3.json" "caster.step" at=0,0,0 --by Claude --why "The caster we buy"   a supplier\'s STEP as a bought part, or a DXF as a sketch',
+    "",
+    "Solids by typing them",
+    '  ivaldi sketch "Foot v1.json" add "Outline" plane=top at=0,0,0 --rect 0,0,6,4 --by Claude --why "The block"   a sketch to stand a solid on; writes Foot v2.json', // CAD: an example line
+    '  ivaldi extrude "Foot v2.json" add "Block" sketch="Outline" distance=1 --by Claude --why "The block"   steel, unless material= says another', // CAD: an example line
+    '  ivaldi sketch "Foot v3.json" add "Bolt" plane=top at=0,0,1 --circle 3,2,1/2 --by Claude --why "The bolt hole"', // CAD: an example line
+    '  ivaldi hole "Foot v4.json" add "Bolt hole" sketch="Bolt" into="Block" --by Claude --why "The bolt hole"   each answer gives the volume, the weight, the count and the checks',
     "",
     'Run "ivaldi help <command>" for one command in full.',
   ].join("\n");

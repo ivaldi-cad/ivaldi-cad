@@ -9,15 +9,16 @@
 //     of the title block on that sheet.
 // Ours is real text where Fusion placed pictures of text.
 import type PDFDocument from "pdfkit";
-import { activeSolids, buildDesign, FINISH_WORDS, fractionWithDecimal, nothingToMake, Refusal, safeName, stock, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
-import { initKernel, solids } from "@gerarden-cad/brep";
-import { exportName, PaperDocument } from "@gerarden-cad/shop";
+import { buildDesign, dimensionSize, FINISH_WORDS, fraction, fractionWithDecimal, parseInches, Refusal, safeName, stock, templateKind, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
+import { boxOf, initKernel, solids, type Built } from "@gerarden-cad/brep";
+import { exportName, modelledOf, PaperDocument, type ShopSolid } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
 import { drawViewSheet, VIEW_AREA } from "./beds.ts";
 import { overSheets, wrapText, type NoteLine } from "./notes.ts";
 import { coverImage, drawCover } from "./cover.ts";
 import { renderCover } from "./render.ts";
-import { SCRATCH_TEMPLATE, setLayout, viewSheets, type SetOptions } from "./shopset.ts";
+import { needSomething, SCRATCH_TEMPLATE, setLayout, solidsLeft, viewSheets, type SetOptions } from "./shopset.ts";
+import { builtSolids, isSolidRole } from "./whole.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
 
@@ -195,14 +196,62 @@ const finishWords = (p: Part) => `${p.finish === "powder-coat" && "color" in p &
  */
 const woodFinish = (p: Part) => (p.finish === "stain per job" ? woodOf(p) : FINISH_WORDS[p.finish]);
 
+/** The parts modelled as solids, in the customer's words: what each is made of, never how the shop makes it. */
+function solidWords(modelled: readonly ShopSolid[]): { made: string[]; confirm: string[] } {
+  const ours = modelledOf(modelled), bought = modelled.length - ours.length, of = new Map<string, number>();
+  for (const { line: { material } } of ours) of.set(material, (of.get(material) ?? 0) + 1);
+  const some = [...of].map(([m, n]) => ({ part: `${m} ${n === 1 ? "part" : "parts"}`, n }));
+  return {
+    made: [...some.map(({ part, n }) => `${n} ${part}`), ...(bought ? [`${bought} ${bought === 1 ? "piece" : "pieces"} of hardware`] : [])],
+    // Nobody has said a solid's finish (a solid has none in the design), so it is asked and never read into the piece's own.
+    confirm: some.map(({ part }) => `Finish of the ${part}: not chosen yet.`),
+  };
+}
+
+const reach = (spans: readonly (readonly [number, number])[]) => [Math.min(...spans.map(([lo]) => lo)), Math.max(...spans.map(([, hi]) => hi))] as const;
+
+/**
+ * The size of a template's piece with its solids along X, Y and Z, in words. own: the template's own line with its size. What it
+ * states is more than is built where a part waits (a conference table's border), and stands in the template's corner, at 0, so
+ * the outside is of both together. A way the solids do not make longer reads as the template has it.
+ */
+function sizeWith(own: string, names: string, built: readonly Built[]): { size: string; bigger: boolean } {
+  const ways = [...names].map((name, k) => {
+    const spans = (bs: readonly Built[]) => bs.map((b) => { const x = boxOf(b.shape); return [name === "H" && !isSolidRole(b.part.role) ? 0 : x[2 * k]!, x[2 * k + 1]!] as const; }); // CAD: a box is x0 x1 y0 y1 z0 z1; the piece stands on the floor
+    const alone = reach(spans(built.filter((b) => !isSolidRole(b.part.role)))), said = own.match(new RegExp(`([\\d/-]+)" ${name}\\b`))?.[1];
+    const stated = said === undefined || said === fraction(alone[1] - alone[0]) ? [] : [[0, parseInches(said)] as const];
+    const long = ([lo, hi]: readonly [number, number]) => hi - lo, piece = reach([alone, ...stated]), all = long(reach([piece, ...spans(built)]));
+    if (dimensionSize(all) !== dimensionSize(long(piece))) return { bigger: true, words: `${fractionWithDecimal(all)}" ${name}` };
+    return { bigger: false, words: `${said !== undefined && said === fraction(long(piece)) ? said : fractionWithDecimal(long(piece))}" ${name}` };
+  });
+  return { size: ways.map((w) => w.words).join(" x "), bigger: ways.some((w) => w.bigger) };
+}
+
+/**
+ * A template's customer notes with its solids: they are named, and where they make the piece bigger the size the customer
+ * signs is the whole one. Lists a person typed for this design are drawn as typed, as on any set.
+ */
+export function withSolids(design: Design, notes: CustomerNotes, modelled: readonly ShopSolid[], built: readonly Built[]): CustomerNotes {
+  if (!modelled.length) return notes;
+  const typed = design.drawing?.customer, { made, confirm } = solidWords(modelled), kind = templateKind(design.template), added = `Added to it: ${listed(made)}.`;
+  // A size a person typed is not the template's.
+  const own = (typed?.spec ? buildDesign({ ...design, drawing: undefined }).customer! : notes).spec[0]!;
+  const { size, bigger } = sizeWith(own, kind === "bed" ? "WLH" : kind === "table" ? "LWH" : "WDH", built);
+  // The template's own first line has the size of the piece without them, which stays true as that.
+  const more = notes.spec.slice(1), spec = bigger ? [`Overall ${size}, with the added parts.`, added, own.replace(/^Overall /, "Without the added parts: "), ...more] : [own, added, ...more];
+  // The size that was asked about, a table's too, is not the one that is signed.
+  const asked = bigger ? [`Overall size (${size} shown, with the added parts).`, ...notes.confirm.filter((l) => !/^(Overall|Table) size \(/.test(l))] : notes.confirm;
+  return { spec: typed?.spec ?? spec, confirm: typed?.confirm ?? [...asked, ...confirm] };
+}
+
 /**
  * The customer notes of a design drawn from scratch (QA NEW-05, Dave 12 Dec 2026), made from what is drawn as the template
  * sets make theirs from their settings: its overall size, what it is made of and its finish, in the customer's words (no
  * gauges, sections, cuts or hole sizes). A design's own drawing.customer lists are drawn in place of these, as on any set.
  */
-export function scratchNotes(design: Design, parts: Part[]): CustomerNotes {
+export function scratchNotes(design: Design, parts: Part[], modelled: readonly ShopSolid[] = []): CustomerNotes {
   const solid = parts.filter((p): p is Exclude<Part, { shape: "item" }> => p.shape !== "item");
-  const boxes = solid.map(worldBox);
+  const boxes = [...solid.map(worldBox), ...builtSolids(modelled).map((b) => boxOf(b.shape))], more = solidWords(modelled);
   const span = (k: number) => Math.max(...boxes.map((b) => b[2 * k + 1]!)) - Math.min(...boxes.map((b) => b[2 * k]!));
   const size = `${fractionWithDecimal(span(0))}" W x ${fractionWithDecimal(span(1))}" D x ${fractionWithDecimal(span(2))}" H`;
   const steel = solid.filter((p) => stock(p.stock).kind !== "wood"), wood = solid.filter((p) => stock(p.stock).kind === "wood");
@@ -212,6 +261,7 @@ export function scratchNotes(design: Design, parts: Part[]): CustomerNotes {
   const made = [
     ...Object.entries(STEEL_WORDS).map(([k, [one, many]]) => counted(steel.filter((p) => steelKind(p) === k).length, one, many)).filter((t) => !t.startsWith("0 ")),
     ...pieces.map(([one, many]) => counted(wood.filter((p) => woodPiece(p)[0] === one).length, one, many)),
+    ...more.made,
   ];
   const steelFinish = [...new Set(steel.map(finishWords))], woods = [...new Set(wood.map(woodFinish))];
   const own = design.drawing?.customer;
@@ -227,6 +277,7 @@ export function scratchNotes(design: Design, parts: Part[]): CustomerNotes {
       `Overall size (${size} shown).`,
       ...(species.length ? [`Wood (${listed(species)} shown).`] : []),
       ...(steelFinish.length === 1 ? [`Finish: ${steelFinish[0]}, or another colour?`] : steelFinish.length ? ["Each finish, as the picture shows it."] : []),
+      ...more.confirm,
     ],
   };
 }
@@ -236,9 +287,11 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   if (!scratch && !setLayout(design.template)) throw new Error(`Approval sets are only laid out for beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
   await initKernel();
   const b = buildDesign(design);
-  const left = o.solids ?? activeSolids(b.design.drawn);
-  if (scratch && b.parts.length === 0) throw nothingToMake(design.item, left, "approval set");
-  const customer = scratch ? scratchNotes(design, b.parts) : b.customer;
+  const modelled = o.modelled ?? [], left = solidsLeft(b.design, o);
+  needSomething(b.design, b.parts, o, "approval set");
+  // Every part's exact solid is made, as for the shop set, so a part that cannot be made stops the set here.
+  const built = [...solids(b.parts), ...builtSolids(modelled)];
+  const customer = scratch ? scratchNotes(design, b.parts, modelled) : b.customer && withSolids(design, b.customer, modelled, built);
   if (!customer) throw new Error(`${design.item} has no customer notes; add drawing.customer to the design.`);
   for (const line of [...customer.spec, ...customer.confirm]) shopOnly("A customer note", line, "change those words in the design, or ask Dave");
   // The title block: the project line and the title (customer, item, version). Drawn is whoever drew it, as on Fusion's sets.
@@ -247,12 +300,10 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   shopOnly("The title", exportName(design), "rename the customer or the item, or ask Dave");
   // DRAWN is in the title block a customer reads, and is the PDF's author (QA R2-05): no shop names, paths or phone numbers.
   shopOnly("The drawn-by name", o.drawn, "give a name the customer may read as who drew it, or ask Dave");
-  // Every part's exact solid is made, as for the shop set, so a part that cannot be made stops the set here.
-  const built = solids(b.parts);
-  // A design drawn from scratch has no view sheets (its members get no assembly view yet, Dave 12 Dec 2026) and its plate
-  // sheets carry the shop's callouts, so its set is the cover alone, carrying the notes and the approval block.
-  const sheets = scratch ? [] : viewSheets(design, b.parts, b.notes, built, "Approval sets").sheets.filter((s) => !s.shop);
-  const png = o.cover ?? await renderCover(design);
+  // A design drawn from scratch with no solid has no view sheets (its members get no assembly view yet, Dave 12 Dec 2026) and its
+  // plate sheets carry the shop's callouts, so its set is the cover alone, carrying the notes and the approval block.
+  const sheets = viewSheets(design, b.parts, b.notes, built, "Approval sets").sheets.filter((s) => !s.shop);
+  const png = o.cover ?? await renderCover(design, undefined, modelled);
   const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Customer Approval`, Author: o.drawn, Creator: "Ivaldi CAD" } });
   const [lines, ...more] = customerPages(doc, customer);
   const field = (sheet: number, scale: string): TitleFields => ({

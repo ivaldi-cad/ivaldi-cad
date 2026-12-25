@@ -4,12 +4,13 @@
 //   sheet 3: the table from the end, beside the base seen from above with the top off; the top's width,
 //            the pedestal's width and height, the subframe's length and width, and where the stringers sit.
 // The threaded hex feet are bought: they are in the parts list, not drawn; the floor is Z = 0.
-import { fractionWithDecimal } from "@gerarden-cad/core";
+import { EPS, fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { clearNumbers } from "./clear.ts";
 import { DIM, type Dim } from "./dims.ts";
 import { layout, pickScale, VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { at, boxInView, project, type Box2, type ViewDir } from "./views.ts";
+import { floorOf, isSolidRole, whole } from "./whole.ts";
 
 interface Seen { role: string; box: Box2 }
 const seen = (built: Built[], dir: ViewDir): Seen[] => built.map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) }));
@@ -23,7 +24,7 @@ const FLOOR = 0;
 /** Sheet 2: the whole table from the front. */
 export function tableFrontSheet(built: Built[], past = 0): ViewSheet {
   const dir: ViewDir = "front";
-  const lines = project(built.map((b) => b.shape), dir);
+  const lines = whole(built, dir);
   const n = pickScale([lines.box], past);
   const [P] = layout([lines.box], n);
   const pt = (u: number, v: number) => at(P!, u, v);
@@ -44,8 +45,10 @@ export function tableFrontSheet(built: Built[], past = 0): ViewSheet {
 
 /** Sheet 3: the table from the end, and the base from above with the top off. */
 export function tableEndSheet(built: Built[], past = 0): ViewSheet {
-  const base = built.filter((b) => !b.part.role.startsWith("top."));
-  const end = project(built.map((b) => b.shape), "right"), plan = project(base.map((b) => b.shape), "top");
+  // What stands on the top goes off with it, or it would hide the base.
+  const under = Math.min(...built.filter((b) => b.part.role.startsWith("top.")).map((b) => boxOf(b.shape)[4])); // CAD: a box is x0 x1 y0 y1 z0 z1
+  const base = built.filter((b) => !b.part.role.startsWith("top.") && !(isSolidRole(b.part.role) && boxOf(b.shape)[4] > under - EPS)); // CAD: as above
+  const end = whole(built, "right"), plan = project(base.map((b) => b.shape), "top");
   const n = pickScale([end.box, plan.box], past);
   const [E, T] = layout([end.box, plan.box], n);
   const pe = (u: number, v: number) => at(E!, u, v), pp = (u: number, v: number) => at(T!, u, v);
@@ -74,7 +77,7 @@ export function tableEndSheet(built: Built[], past = 0): ViewSheet {
 export function tableNotes(item: string, qty: number, built: Built[], notes: string[]): string[][] {
   const bs = built.map((b) => boxOf(b.shape));
   const span = (i: number) => Math.max(...bs.map((b) => b[i + 1]!)) - Math.min(...bs.map((b) => b[i]!));
-  const first = `${item}: ${fractionWithDecimal(span(0))} L x ${fractionWithDecimal(span(2))} W x ${fractionWithDecimal(Math.max(...bs.map((b) => b[5])))} H overall. BUILD QTY ${qty}.`;
+  const first = `${item}: ${fractionWithDecimal(span(0))} L x ${fractionWithDecimal(span(2))} W x ${fractionWithDecimal(Math.max(...bs.map((b) => b[5])) - floorOf(built))} H overall. BUILD QTY ${qty}.`;
   const feet = "Threaded hex feet are bought (parts list), not drawn: the floor is under their 1/4 pads.";
   return [[first, ...notes, feet], [first, feet, "Cut list on sheet 4."]];
 }
