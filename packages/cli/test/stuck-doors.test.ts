@@ -16,7 +16,7 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-doors-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { run } = await import("../src/index.ts");
-const { start } = await import("@gerarden-cad/server/src/server.ts");
+const { designs, start } = await import("@gerarden-cad/server/src/server.ts");
 let server: http.Server, port = 0;
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
@@ -70,7 +70,7 @@ test("a design with a step only the modeller knows is not built goes out of no d
     assert.deepEqual(whole(), was, "it wrote something");
     assert.deepEqual(r, want);
   });
-  for (const at of ["shop", "render"]) await door(`the screen's /api/${at}`, async () => { const { status, ok, refusal } = await call(at, { saved: stuck.place, view: "front", by: "Test", why: "let it out" }); return { status, ok, refusal }; }, { status: 400, ok: false, refusal: words });
+  for (const at of ["shop", "render"]) await door(`the screen's /api/${at}`, async () => { const { status, ok, refusal } = await call(at, { saved: stuck.place, print: designs().find((d) => d.saved === stuck.place)!.print, view: "front", by: "Test", why: "let it out" }); return { status, ok, refusal }; }, { status: 400, ok: false, refusal: words });
   const command = async (args: string[]) => { const { exit, text } = await run(args); return { exit, text }; };
   for (const args of DOORS(stuck.file)) await door(`ivaldi ${args[0]}`, () => command(args), { exit: 2, text: words });
   await door("ivaldi shop, with a good piece before it", () => command(["shop", good, stuck.file, "--drawn", "Test", "--out", OUT]), { exit: 2, text: words });
