@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { NO_LIGATURES } from "../tools/fonts.mjs";
-import { countJobs, markOpen, now, pageOf, problems, progress, readErrors, readFiles, readPlan, readResults, readStep, stateOf, stepsOf, untested } from "../tools/roadmap.mjs";
+import { countJobs, mainResults, markOpen, now, pageOf, problems, progress, readErrors, readFiles, readPlan, readResults, readStep, stateOf, stepsOf, untested } from "../tools/roadmap.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const text = fs.readFileSync(path.join(ROOT, "PLAN.md"), "utf8");
@@ -113,6 +113,18 @@ test("pass and fail come from a run's log, and no test yet never reads as a pass
   assert.equal(is("E05", {}, main, { E05: "pass" }), "no test yet", "a pass only a pull request has is not a pass");
   assert.equal(is("E01", {}, main, { E01: "fail" }), "fail");
   assert.equal(is("E01", {}, null), "not known");
+});
+
+test("the error list reads the run that tested main's commit: the merge run, else the run on main, else not known", () => {
+  const tests = (mark) => `test (1)\tTest suite\tZ ${mark} E01: a join (6.1ms)\ntest (1)\tTest suite\tZ RESULT passed 1, failed 0, skipped 0`;
+  const left = "pick\tZ every test passed on this commit in merge run 7\npick\tZ push: run passed", logs = (all) => (id) => all[id] ?? "";
+  const says = (id, all) => stateOf({ n: "E01", tools: ["today"] }, {}, mainResults(id, logs(all)));
+  assert.equal(says(8, { 8: left, 7: tests("✔") }), "pass", "the merge run");
+  assert.equal(says(8, { 8: left, 7: tests("✖") }), "fail", "the merge run");
+  assert.equal(says(8, { 8: `no merge run passed this commit\n${tests("✔")}` }), "pass", "a direct push: the run on main");
+  assert.equal(says(8, { 8: left }), "not known", "the merge run's log is gone");
+  assert.equal(says(8, { 8: "pick\tZ push: run all" }), "not known", "no tests in it");
+  assert.equal(says(undefined, {}), "not known", "no run at all");
 });
 
 test("a tool finished from now on has a test for each kind of error it could have, or Dave accepted the gap", () => {

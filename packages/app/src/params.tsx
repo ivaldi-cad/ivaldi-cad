@@ -2,6 +2,7 @@
 // value, changed in place with the piece rebuilt at once; a change the template refuses is said in its words and the
 // last good piece stays on screen. Save writes the next version with who and why, through the server, by the code
 // "ivaldi set" runs (packages/cli saveVersion), so the app and the command can never save differently.
+import { useHistoryHold } from "./next/history.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { editableInches, PrecisionRefusal, LIST_HINT, typedList, typedSize } from "@gerarden-cad/core/units";
 import { invalidSize, SAVING } from "./boxes.tsx";
@@ -122,7 +123,7 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
   );
 }
 
-export function Params({ info, params, draft, setDraft, refused, onSave, saving, others = 0, onUndo = () => {}, saveFor, first, form, setForm }: {
+export function Params({ info, params, draft, setDraft, refused, onSave, saving, others = 0, onUndo = () => setDraft({}), saveFor, first, form, setForm }: {
   info: TemplateInfo | undefined; params: Record<string, unknown>; draft: Draft; setDraft: (d: Draft) => void; refused: string;
   onSave: (by: string, why: string, as?: SaveFor) => Promise<SaveAnswer>; saving: boolean; saveFor?: { item: string } | undefined; first?: boolean | undefined;
   form: SaveForm; setForm: SetSaveForm;
@@ -132,6 +133,7 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const bad = Object.values(errors).find(Boolean);
+  useHistoryHold(!!bad || Object.keys(typed).length > 0);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // A new design or an undo clears what was being typed. Not on opening: this runs after the first frame, which on a busy
   // PC comes late, and it wiped a size typed in that moment (found on Dave's PC, 13 Dec 2026).
@@ -156,12 +158,13 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
     if (had === Object.hasOwn(next, p.name) && (!had || sameParamValue(draft[p.name], next[p.name]))) return;
     setDraft(next);
   };
+  const clearTyped = (name: string) => setTyped((t) => { const n = { ...t }; delete n[name]; return n; });
   const commit = (p: ParamInfo, text: string) => {
     if (typed[p.name] === undefined && text === show(p, value(p))) return;
     try {
       setErrors((x) => ({ ...x, [p.name]: "" }));
       set(p, text.trim() === "" && !p.required ? undefined : read(p, text));
-      setTyped((t) => { const n = { ...t }; delete n[p.name]; return n; });
+      clearTyped(p.name);
     } catch (e) { setErrors((x) => ({ ...x, [p.name]: (e as Error).message })); }
   };
   // While a version is being saved the settings are held: a change made then would be dropped when the saved version
@@ -184,7 +187,9 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
                   {...invalidSize(!!errors[p.name])} value={typed[p.name] ?? show(p, v)} placeholder={fallback(p) !== undefined ? inUse(p) : p.required ? "required" : "default"}
                   onInput={(e) => { const t = (e.target as HTMLInputElement).value; setTyped((x) => ({ ...x, [p.name]: t })); }}
                   onChange={(e) => commit(p, (e.target as HTMLInputElement).value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") commit(p, (e.target as HTMLInputElement).value); if (e.key === "Escape") { setErrors((x) => ({ ...x, [p.name]: "" })); setTyped((x) => { const n = { ...x }; delete n[p.name]; return n; }); } }} />;
+                  // The browser sends no change if the user types the original text back before leaving.
+                  onBlur={() => { if (!errors[p.name] && typed[p.name] === show(p, v)) clearTyped(p.name); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") commit(p, (e.target as HTMLInputElement).value); if (e.key === "Escape") { setErrors((x) => ({ ...x, [p.name]: "" })); clearTyped(p.name); } }} />;
           const { short, rest } = foldHelp(p.about), more = !!open[p.name];
           return (
             <tr class={`param${p.name in draft ? " changed" : ""}`} data-name={p.name}>
@@ -196,7 +201,7 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
           );
         })}
       </tbody></table>
-      <SaveBar count={changed.length + others} held={!!refused || !!bad} onUndo={() => { setDraft({}); setErrors({}); onUndo(); }} onSave={onSave} saving={saving} saveFor={saveFor} first={first}
+      <SaveBar count={changed.length + others} held={!!refused || !!bad} onUndo={() => { setTyped({}); setErrors({}); onUndo(); }} onSave={onSave} saving={saving} saveFor={saveFor} first={first}
         form={form} setForm={setForm} />
     </div>
   );
