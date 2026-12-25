@@ -252,8 +252,8 @@ test("a refusal of a solid says nothing about plates, and a plate's own still sa
 
 test("a plate or member command on a solid names the solid's own command", () => inTemp(async (dir) => {
   const { file } = await build(await blank(), [OUTLINE, BLOCK]);
-  await no(dir, ["plate", file, "change", "Block", "w=5"], /"Block" is made with extrude, not plate: use ivaldi extrude /);
-  await no(dir, ["member", file, "change", "Outline", "stock=tube 1x1 16ga"], /"Outline" is made with sketch, not member: use ivaldi sketch /);
+  await no(dir, ["plate", file, "change", "Block", "w=5"], /"Block" is an extrude, not a plate: use ivaldi extrude /);
+  await no(dir, ["member", file, "change", "Outline", "stock=tube 1x1 16ga"], /"Outline" is a sketch, not a member: use ivaldi sketch /);
 }));
 
 test("a sketch opened from a DXF is pushed away from you when the way is not said, as on screen, and the help says so", () => inTemp(async (dir) => {

@@ -322,7 +322,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   } else {
     const found = named(list, name, `${unnamed}.\n${usage}`), i = list.indexOf(found);
     if (a.command !== "step" && found.kind !== a.command) {
-      throw new Refusal(`"${found.name}" is made with ${found.kind}, not ${a.command}: ${useInstead(found, file)}`);
+      throw new Refusal(`"${found.name}" is ${found.kind === "extrude" ? "an" : "a"} ${found.kind}, not a ${a.command}: ${useInstead(found, file)}`);
     }
     if (action === "change") {
       if (!typedMore) throw new Refusal(`Say what to change, as name=value.\n${usage}`);
