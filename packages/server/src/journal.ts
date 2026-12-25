@@ -160,6 +160,19 @@ export function journalFile(job: string, dir = dataDir()): string {
   return locateJournal(job, dir).file;
 }
 
+function markedName(job: string, mark: string): string {
+  const end = ` ${mark}.jsonl`;
+  // The temporary backup suffix is shorter than a lock set aside with its UUID.
+  let room = 255 - ".new.lock.".length - 36 - 1 - end.length; // CAD: disk bytes less the lock, UUID, device prefix and ending
+  let start = "";
+  for (const letter of job) {
+    room -= Buffer.byteLength(letter);
+    if (room < 0) break;
+    start += letter;
+  }
+  return safeName(start) + end;
+}
+
 /** An old file belongs to every job actually named in it. Keep appending to that one chain, never split or rewrite it. */
 function locateJournal(job: string, dir: string): { file: string; claim?: string } {
   // Exactly the old spelling, including a dot or space left at the cut.
@@ -167,26 +180,31 @@ function locateJournal(job: string, dir: string): { file: string; claim?: string
   if (!safe) throw new Refusal(`"${job}" cannot be used as a job name: give it some letters or numbers.`);
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(safe)) safe = "_" + safe;
   const folder = path.join(dir, "journal"), old = `${safe}.jsonl`;
-  const folded = old.toLowerCase();
-  let taken = false;
-  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
-    if (name.toLowerCase() !== folded) continue;
-    if (name !== old) taken = true;
-    const file = path.join(folder, name);
-    for (const { l } of linesOf(fs.readFileSync(file, "utf8"))) {
-      let owner: unknown;
-      try { owner = JSON.parse(l)?.job; } catch { continue; } // readJournal reports broken lines, even a cut first line
-      if (owner === job) return { file };
-      if (typeof owner === "string") taken = true;
+  const hash = crypto.hash("sha512", JSON.stringify(job));
+  const fold = (s: string) => s.normalize().toLowerCase();
+  const files = (fs.existsSync(folder) ? fs.readdirSync(folder) : []).map((name) => ({ name, key: fold(name) }));
+  // Remember the first free name, but look for this job even under a longer mark. A restore may leave a shorter one free.
+  let free: string | undefined;
+  for (const n of [0, 16, 32, 64, 128]) { // CAD: old spelling, then double the number of hex digits through the full hash
+    const candidate = n ? markedName(job, hash.slice(0, n)) : old;
+    const folded = fold(candidate);
+    let taken = false;
+    for (const { name, key } of files) {
+      if (key !== folded) continue;
+      if (name !== candidate) taken = true;
+      const file = path.join(folder, name);
+      for (const { l } of linesOf(fs.readFileSync(file, "utf8"))) {
+        let owner: unknown;
+        try { owner = JSON.parse(l)?.job; } catch { continue; } // readJournal reports broken lines, even a cut first line
+        if (owner === job) return { file };
+        if (typeof owner === "string") taken = true;
+      }
     }
+    if (!taken && (n > 0 || (safe === job && safeName(job, ".jsonl") === old))) free ??= candidate;
   }
-  // storedName can give two marks the same spelling. A full SHA-512 in hex is longer than any old stem
-  // (even one with a device prefix), with room for the lock and backup suffixes on every disk.
-  const unique = path.join(folder, `${crypto.hash("sha512", JSON.stringify(job))}.jsonl`);
-  if (!taken && safe === job && safeName(job, ".jsonl") === old && !fs.existsSync(unique)) {
-    return { file: path.join(folder, old), claim: path.join(folder, folded + ".new") };
-  }
-  return { file: unique };
+  if (!free) throw new Refusal(`Every record name for "${job}" is already taken by another job. Nothing was written.`);
+  // Folding a Unicode name can make it longer. Keep the claim itself a fixed length.
+  return { file: path.join(folder, free), claim: path.join(folder, sha256(fold(free)) + ".new") };
 }
 
 /** JSON with every object's keys sorted, so the same design always reads the same. */
@@ -378,7 +396,7 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
   let entry: Entry;
   try {
     // Two first writes differing only in case can take separate locks here, then meet on a Windows backup.
-    // Claim that spelling once, and check again in case the other writer got there while we waited.
+    // Claim the plain or marked spelling once, then check again in case another writer got there while we waited.
     if (claim) {
       release = lockJournal(claim, e.job).unlock;
       if (journalFile(e.job, dir) !== file) return record(e, dir, backup);

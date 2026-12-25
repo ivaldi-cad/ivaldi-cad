@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { safeName } from "@gerarden-cad/core";
 import { backupAll, backupJob, history, journalFile, readJournal, record, recording, verify, versions } from "../src/journal.ts";
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-journal-"));
@@ -18,6 +19,7 @@ const lines = (dir: string, job = base.job) => fs.readFileSync(journalFile(job, 
 
 const design = (job: string, version: string) => ({ ...base, kind: "design" as const, job, version, by: "Test" });
 const prefix = "A".repeat(120);
+const mark = (job: string, length = 16) => crypto.hash("sha512", JSON.stringify(job)).slice(0, length);
 for (const [what, a, b] of [
   ["120 letters in common", prefix + "a", prefix + "b"],
   ["short Japanese names", "机", "棚"],
@@ -38,6 +40,10 @@ for (const [what, a, b] of [
   record(design(a, "v2"), dir, false);
   assert.deepEqual(fs.readdirSync(path.join(dir, "journal")).sort(), [path.basename(first), path.basename(second)].sort());
   for (const [job, expected] of [[a, ["v1", "v2"]], [b, ["v1"]]] as const) {
+    const name = path.basename(journalFile(job, dir));
+    if (job === "Test Room" || job === "_CON") assert.equal(name, job + ".jsonl");
+    else if (job.startsWith("棚")) assert.match(name, new RegExp(`^棚+ ${mark(job)}[.]jsonl$`));
+    else assert.equal(name, `${safeName(job)} ${mark(job)}.jsonl`);
     assert.deepEqual(versions(job, base.item, dir).map((e) => e.version), expected);
     assert.ok(lines(dir, job).every((l) => JSON.parse(l).job === job));
     assert.ok(verify(job, dir).ok);
@@ -48,11 +54,13 @@ test("E37: a plain name stays byte for byte and a new record and its lock fit on
   const dir = temp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   assert.equal(path.basename(journalFile("Test Room 12-A", dir)), "Test Room 12-A.jsonl");
-  for (const job of ["con .x", "NUl.log", "COM1", "LPT²", "CONIN$", "Room .", "机".repeat(300)]) {
+  for (const job of ["con .x", "NUl.log", "COM1", "LPT²", "CONIN$", "Room .", "机".repeat(300), "A".repeat(300)]) {
     const name = path.basename(journalFile(job, dir));
     assert.doesNotMatch(name, /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[\d¹²³]) *(\.|$)|[ .]\.jsonl$/i);
-    assert.ok(Buffer.byteLength(name + ".lock." + crypto.randomUUID()) <= 255);
+    assert.ok(Buffer.byteLength(name + ".new.lock." + crypto.randomUUID()) <= 255);
+    assert.ok(Buffer.byteLength(name + ".4294967295.12345678.tmp") <= 255);
   }
+  assert.notEqual(journalFile("机 A", dir).toLowerCase(), journalFile("机 a", dir).toLowerCase());
 });
 
 // The old writer chained the physical lines, even when two jobs landed in the same file.
@@ -130,8 +138,13 @@ test("E18, E37: back up both jobs, restore to an empty folder and keep writing e
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const a = prefix + " East", b = prefix + " West";
   oldRecord(dir, prefix, design(a, "v1"));
+  const occupied = oldRecord(dir, `${b} ${mark(b)}`, design("Other job", "v7"));
+  const before = fs.readFileSync(occupied);
   record(design(b, "v2"), dir, false);
+  assert.deepEqual(fs.readFileSync(occupied), before);
+  assert.equal(path.basename(journalFile(b, dir)), `${b} ${mark(b, 32)}.jsonl`);
   assert.ok(backupJob(b, dir, backup).ok);
+  fs.unlinkSync(occupied); // The shorter spelling is now free. The job must still find its longer mark.
   assert.deepEqual(backupAll(dir, backup), { copied: 2, files: 0, failed: [] });
   fs.cpSync(backup, path.join(restored, "journal"), { recursive: true });
   for (const [job, version] of [[a, "v1"], [b, "v2"]] as const) {
