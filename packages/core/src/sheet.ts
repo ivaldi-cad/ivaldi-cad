@@ -62,9 +62,30 @@ function lastGood(good: number, bad: number, per: number, ok: (v: number) => boo
   return a / per;
 }
 
-/** Works out every flange of a plate, or refuses in plain words. */
-export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[]): SheetGeom {
-  return build(row, plate, flanges, true);
+/** The least height that clears its own bend. */
+const lowest = (row: BendRow, angle: number) => up(Math.max(outsideSetback(row, angle), bendDeduction(row, angle)) + 1e-4); // CAD: one place past the bound
+
+/** What lips add to a flat across and up, whatever their stops and corners; a lip refused as too low for its bend counts as high as it must be. */
+export function growth(row: BendRow, flanges: readonly Flange[]): readonly [w: number, h: number] {
+  const counted = new Set<Edge>();
+  let w = 0, h = 0;
+  for (const { edge, angle, height } of flanges) {
+    // A lip further down a design's list may be wrong in itself: that is said at its own step, and it adds nothing here.
+    if (!EDGES.includes(edge) || counted.has(edge) || !(Number.isFinite(angle) && angle >= 1 && angle <= MAX_ANGLE) || !Number.isFinite(height)) continue;
+    counted.add(edge);
+    const deduction = bendDeduction(row, angle), clears = height > outsideSetback(row, angle) && height > deduction;
+    const add = (clears ? height : lowest(row, angle)) - deduction;
+    if (edge === "left" || edge === "right") w += add; else h += add;
+  }
+  return [w, h];
+}
+
+/** What the largest sheet says of a flat of w by h that is too big for it. */
+type TooBig = (w: number, h: number) => string | undefined;
+
+/** Works out every flange of a plate, or refuses in plain words. A flat that is `tooBig` is refused, and so no message offers a change that makes one. */
+export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[], tooBig: TooBig = () => undefined): SheetGeom {
+  return build(row, plate, flanges, tooBig, true);
 }
 
 /** The finished flat must be one boundary the laser can cut, by the laser file's own rule: nothing crossed, doubled or too thin. */
@@ -80,26 +101,38 @@ function cuttable(g: SheetGeom): Web | undefined {
 }
 
 /** `say` is off for a trial build, whose refusal nobody reads: a message names a number only after the plate built with it. */
-function build(row: BendRow, plate: Plate, flanges: readonly Flange[], say: boolean): SheetGeom {
+function build(row: BendRow, plate: Plate, flanges: readonly Flange[], tooBig: TooBig, say: boolean): SheetGeom {
   const builds = (p: Plate, fl: readonly Flange[]): boolean => {
     if (!say) return false;
-    try { build(row, p, fl, false); return true; } catch (e) { if (e instanceof Refusal) return false; throw e; }
+    try { build(row, p, fl, tooBig, false); return true; } catch (e) { if (e instanceof Refusal) return false; throw e; }
   };
   const builtWith = (edge: Edge, change: Partial<Flange>) => builds(plate, flanges.map((f) => (f.edge === edge ? { ...f, ...change } : f)));
   if (!(fin(plate.w, "The plate's width") > 0 && fin(plate.h, "The plate's height") > 0)) throw new Refusal("A plate with flanges needs a width and a height above 0.");
   const rel = row.t; // bend relief width: the thickness, the usual practice
   const seen = new Set<Edge>();
-  const raw = flanges.map((f) => {
+  for (const f of flanges) {
     if (!EDGES.includes(f.edge)) throw new Refusal(`A flange goes on the bottom, right, top or left edge, not "${String(f.edge)}".`);
     if (seen.has(f.edge)) throw new Refusal(`The ${f.edge} edge already has a flange; an edge holds one.`);
     seen.add(f.edge);
     const who = `The ${f.edge} flange`;
-    const angle = fin(f.angle, `${who}'s angle`), height = fin(f.height, `${who}'s height`);
+    const angle = fin(f.angle, `${who}'s angle`); fin(f.height, `${who}'s height`);
     if (!(angle >= 1 && angle <= MAX_ANGLE)) throw new Refusal(`${who}'s angle must be 1 to ${MAX_ANGLE} degrees, not ${angle}.`);
     if (f.way !== "up" && f.way !== "down") throw new Refusal(`${who} bends "up" or "down".`);
+  }
+  // The flat's size comes before what a bend, a stop or a corner is refused for, as none of the changes offered for those,
+  // but a lower lip, makes it smaller.
+  const sheet = (p: Plate, fl: readonly Flange[]) => { const [w, h] = growth(row, fl); return tooBig(p.w + w, p.h + h); };
+  const big = sheet(plate, flanges);
+  if (big) {
+    // A design saved with a step that is only kept, as its flat cannot be cut, still opens when that flat is too big as well.
+    if (say) try { build(row, plate, flanges, () => undefined, false); } catch (e) { if (e instanceof KeptRefusal) throw new KeptRefusal(big); }
+    throw new Refusal(big);
+  }
+  const raw = flanges.map((f) => {
+    const { angle, height } = f, who = `The ${f.edge} flange`;
     const setback = outsideSetback(row, angle), allowance = bendAllowance(row, angle), deduction = bendDeduction(row, angle);
     if (!(height > setback)) {
-      const least = up(Math.max(setback, deduction) + 1e-4); // CAD: one place past the bound
+      const least = lowest(row, angle);
       throw new Refusal(`${who} is ${height} in high, which does not clear its own bend: ${builtWith(f.edge, { height: least }) ? `make it at least ${least} in` : "make it taller"}.`); // CAD: geometry index and bound arithmetic, no shop numbers
     }
     const from = fin(f.from ?? 0, `${who}'s "from"`), to = fin(f.to ?? 0, `${who}'s "to"`);
@@ -125,7 +158,8 @@ function build(row: BendRow, plate: Plate, flanges: readonly Flange[], say: bool
     const need = g.setback + (g.relief ? rel : 0) + (o ? o.setback + (o.relief ? rel : 0) : 0); // a relief's width counts only for a flange that has reliefs
     // shortcut: on a plate under about a quarter inch across, a corner relief arc can still meet a partial flange's slot; refuse such plates by eye, check the arcs against the slots if thin parts matter.
     if (need >= across) {
-      const least = up(need + 1e-4), wider = e === "bottom" || e === "top" ? { w: plate.w, h: least } : { w: least, h: plate.h }; // CAD: one place past the bound
+      const least = up(need + 1e-4), wider = e === "bottom" || e === "top" ? { w: plate.w, h: least } : { w: least, h: plate.h }, past = sheet(wider, flanges); // CAD: one place past the bound
+      if (past) throw new Refusal(past);
       throw new Refusal(`The ${e} flange${o ? ` and the ${o.flange.edge} flange` : ""} need a plate over their bends and reliefs: this one is ${across} in across, so ${builds(wider, flanges) ? `make it at least ${least} in` : "make it wider or lose a flange"}.`); // CAD: geometry index and bound arithmetic, no shop numbers
     }
   }
@@ -209,23 +243,22 @@ function build(row: BendRow, plate: Plate, flanges: readonly Flange[], say: bool
     const p = by.get(e), q = by.get(o);
     if (!p || !q || !meet(g, p, q)) continue;
     const pair = [p.flange, q.flange], ways: string[] = [];
+    // Both held to one number: a flange already under it stays as it is, and is not named.
+    const held = (key: "height" | "angle", most: number) => flanges.map((f) => (pair.includes(f) ? { ...f, [key]: Math.min(f[key], most) } : f));
     if (say) {
-      // Both held to one number: a flange already under it stays as it is, and is not named.
-      const held = (key: "height" | "angle", most: number) => flanges.map((f) => (pair.includes(f) ? { ...f, [key]: Math.min(f[key], most) } : f));
       const offer = (key: "height" | "angle", per: number, good: number, unit: string) => {
         const most = lastGood(good, Math.max(p.flange[key], q.flange[key]), per, (v) => builds(plate, held(key, v)));
         const over = pair.filter((f) => most !== undefined && f[key] > most);
         if (over.length) ways.push(`make ${over.length > 1 ? "both flanges" : `the ${over[0]!.edge} flange`} at most ${most} ${unit}`);
       };
-      offer("height", 1e4, up(Math.max(p.setback, p.deduction, q.setback, q.deduction) + 1e-4), "in high"); // CAD: four decimals, one place past the bound
+      offer("height", 1e4, Math.max(lowest(row, p.flange.angle), lowest(row, q.flange.angle)), "in high"); // CAD: four decimals
       offer("angle", 1, 90, "degrees"); // CAD: whole degrees; square flanges never meet
       const across = e === "bottom" ? plate.h : plate.w, wide = (v: number) => (e === "bottom" ? { w: plate.w, h: v } : { w: v, h: plate.h });
-      // shortcut: not held against the largest sheet the laser takes, which flangePart refuses by its own words; pass that size in with step 3.1e.
       const least = lastGood(up(leans(g, p) + leans(g, q)), across, 1e4, (v) => builds(wide(v), flanges)); // CAD: four decimals
       if (least !== undefined) ways.push(`make the plate at least ${least} in from its ${e} edge to its ${o} edge`);
     }
     const lip = (x: Raw) => `${x.flange.edge} flange (${x.flange.height} in at ${x.flange.angle} degrees)`;
-    throw new Refusal(`The ${lip(p)} and the ${lip(q)} run into each other: ${ways.join(", or ") || "no one change builds the whole plate, so bring them back to 90 degrees first"}.`);
+    throw new Refusal(`The ${lip(p)} and the ${lip(q)} run into each other: ${ways.join(", or ") || `no one change builds the whole plate, so ${sheet(plate, held("angle", 90)) ? "make them lower" : "bring them back to 90 degrees"} first`}.`); // CAD: square flanges, which take more of the sheet
   }
   const web = cuttable(g);
   if (web) {
