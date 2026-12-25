@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright";
 import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import { readSize } from "../src/next/size.ts";
-import { box, built, done, drag, errors, find, frames, LOOKS, near, open, person, plate, size, tidy, use, word } from "./next.page.ts";
+import { box, built, done, drag, errors, find, frames, LOOKS, near, open, person, plate, size, tidy, use, word, middle, sides } from "./next.page.ts";
 import { begin, save } from "./next.plate.ts";
 import { focused, inSight, LONG, step, stepOf } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
@@ -443,6 +443,29 @@ test("by Tab alone, every box, button and list of the card is reached in the ord
   assert.notEqual((await holeOf(p)).copies.row.step[1], 0, "down the sketch now");
   await p.keyboard.press("h"); await size(p, "Size").waitFor();
   await round("Size", ["Deep", "All the way", "Let it go"]);
+});
+
+test("a hole or a page that is asked for while a save is on its way still waits for its face when the save lands, and the next click gives it", async (t) => {
+  const p = await opened(t, "Saved meanwhile", BLOCK), saving = p.getByRole("button", { name: "Saving", exact: true });
+  const landsUnder = async (tool: () => Promise<void>) => {
+    let land = () => {};
+    const free = new Promise<void>((r) => { land = r; });
+    await p.route("**/api/designs", async (r) => { await free; await r.continue(); }, { times: 1 });
+    await save(p); await saving.waitFor();
+    await tool();
+    land(); await saving.waitFor({ state: "detached" }); await frames(p);
+  };
+  await step(p, "Block").dblclick(); await size(p, "Thick").fill("1"); await keep(p, 2);
+  const m = await middle(p);
+  await landsUnder(async () => { await p.keyboard.press("h"); await size(p, "Size").fill("3/4"); });
+  assert.equal(await size(p, "Size").inputValue(), "3/4", "what was typed is there too");
+  await p.mouse.click(m.x + 20, m.y + 15);
+  await size(p, "X").waitFor(); await keep(p, 4);
+  await landsUnder(async () => { await use(p, "plane"); await p.locator(".plane").first().waitFor(); });
+  const n = await middle(p);
+  await p.mouse.click(n.x - 60, n.y + 15);
+  await p.locator(".tools.drawing").waitFor();
+  assert.equal(await sides(p), "top", "the page lies on the block");
 });
 
 test("a step that is open with something typed in it is asked about before another design, a file, a new design or the whole job takes it away", async (t) => {
