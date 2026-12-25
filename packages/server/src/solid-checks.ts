@@ -165,12 +165,16 @@ export interface Modelled { name: string; key: string; shape: Shape3D; left?: st
 
 /**
  * The most the checks do for bought parts, whose files nobody drew to be quick: a body of 1500 faces took 31 s against one plate, one of 500 took 6 s.
- * shortcut: the modeller cannot be stopped inside a pair, so these are looked at between pairs; raise them once the checks run on a thread of their own.
+ * shortcut: the modeller cannot be stopped inside a pair, so these are looked at between pairs. In the server the checks now run
+ * on a thread of their own (step 2.37), so these could be raised there; a command still waits on them.
  */
 const BOUGHT_MOST = { faces: 1000, seconds: 15 }; // CAD: from timing them, docs/steps/2.4a.md
 
-/** Every solid against every part and every other solid. The parts that hold no solid are the business of analyse() in geom. */
-export function checkSolids(solids: readonly Modelled[], parts: readonly Part[]): Map<string, SolidCheck> {
+/**
+ * Every solid against every part and every other solid. The parts that hold no solid are the business of analyse() in geom.
+ * stop: asked before each pair, and throws when nobody waits for the answer any more.
+ */
+export function checkSolids(solids: readonly Modelled[], parts: readonly Part[], stop: () => void = () => {}): Map<string, SolidCheck> {
   const found = new Map<string, SolidCheck>();
   const beside = others(parts);
   const each = solids.map((s): Other => ({ id: solidId(s.name), name: s.name, board: false, box: brep.boxOf(s.shape), bodies: [{ key: s.key, make: () => s.shape }], ...(s.bought ? { faces: s.shape.faces.length } : {}) }));
@@ -194,6 +198,7 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
       const other = b.id.startsWith("solid:") ? b.name : undefined;
       if (other !== undefined && found.get(other)!.bad) { unsure(s.name, other); continue; }
       for (const body of b.bodies) {
+        stop();
         const pair = `${a.bodies[0]!.key}|${body.key}`, slow = pairs.has(pair) ? undefined : tooSlow(a, b);
         if (slow) { found.get(s.name)!.why ??= slow; if (other !== undefined) found.get(other)!.why ??= tooSlow(b, a); continue; }
         const m = kept(pairs, pair, () => {

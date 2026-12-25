@@ -2,9 +2,12 @@
 // and gets back each modelled part as a mesh with its volume and weight. Nothing is read from or written to disk.
 // Step 2.8c: and with every check of the design, the solids in them, so the page shows the rows the commands give.
 // Step 2.4a: and the bought parts, each from the kept copy of its supplier's file.
+// Step 2.37: in the server this runs on a thread beside the program (modeller.ts), so nobody waits behind a long check.
 import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, resolveSizes, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, waitsWords, walk, type Box, type Design, type DrawnStep, type SolidMeasure, type StepInfo } from "@gerarden-cad/core";
 import type { Shape3D } from "replicad";
 import type { Modelled } from "./solid-checks.ts";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { askBeside, Dropped, MODELLER } from "./modeller.ts";
 import { meshBox, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string; waitsOn?: string }[] }
@@ -78,10 +81,32 @@ export async function onlyIfBuilt(design: Design): Promise<string[]> {
 
 const upTo = (o: { design?: unknown; marker?: unknown }) => { const source = checkKept(o.design); return { source, design: o.marker === undefined ? source : rollBack(source, Number(o.marker)) }; };
 
-/** Modelled solids and supported folded sheet parts, built to the marker if one is given. A failure takes away what an earlier look at the same steps found. */
-export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
-  try { return await lookAt(o); } catch (e) {
-    try { rememberSolids(buildAround(upTo(o).design).parts); } catch { /* it does not build, so nothing was kept of it */ }
+/** What one question to the modeller is. */
+export type Ask = { design?: unknown; marker?: unknown };
+/** What one look gives: the answer, what to remember of the design it was asked about (left out when there is nothing), and the shop rules it was built by. */
+export interface Looked { answer: SolidsAnswer; measures?: SolidMeasure[]; rules: string }
+
+// The program that answers the page is the one that is listening. In any other (a command, the connector) nobody waits behind
+// the modeller, and a thread would only make it start slower.
+const beside = () => process.getActiveResourcesInfo().includes("TCPServerWrap") && !MODELLER.here();
+
+/**
+ * Modelled solids and supported folded sheet parts, built to the marker if one is given. A failure takes away what an earlier
+ * look at the same steps found. gone: the one who asks has stopped waiting, so the question is dropped, and forgets nothing.
+ */
+export async function solidsOf(o: Ask, gone?: AbortSignal): Promise<SolidsAnswer> {
+  try {
+    if (!beside()) return (await modelled(o)).answer;
+    // The thread takes one question at a time, in the order asked, and each answer is remembered here as it arrives: of two
+    // looks at the same design, the one that looked last is the one remembered.
+    const { answer, measures, rules } = await askBeside<Looked>({ design: o.design, marker: o.marker }, gone);
+    // shortcut: the thread has the built-in shop rules only, so while another set is on here the work is done again here; send
+    // the set with the question when the server can turn one on.
+    if (rules !== activeRules().key) return (await modelled(o)).answer;
+    if (measures) rememberSolids(buildAround(upTo(o).design).parts, measures);
+    return answer;
+  } catch (e) {
+    if (!(e instanceof Dropped)) try { rememberSolids(buildAround(upTo(o).design).parts); } catch { /* it does not build, so nothing was kept of it */ }
     throw e;
   }
 }
@@ -102,7 +127,8 @@ function sized(design: Design, step: DrawnStep): DrawnStep {
   try { return resolveSizes({ ...design, drawn: [step] }).design.drawn![0]!; } catch (e) { if (e instanceof Refusal) return step; throw e; }
 }
 
-async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
+/** The modeller's own work, in whichever program or thread asks. stop: throws when nobody waits for the answer any more. */
+export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Looked> {
   const brep = await import("@gerarden-cad/brep");
   const { stepWords } = await import("./timeline.ts");
   const { checkSolids } = await import("./solid-checks.ts"); // it loads the kernel, as brep does
@@ -118,7 +144,8 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
   }
   await brep.initKernel();
   const { boughtShapes, readAll } = await import("./bought.ts"), bought = activeBought(built), files = await readAll(bought);
-  // Nothing waits from here to rememberSolids: of two looks at once, the one that ends last is the one that looked last.
+  stop();
+  // Nothing waits from here to rememberSolids: of two looks at once in one program, the one that ends last looked last.
   const replayed = Array.from(brep.replayDrawn(drawn));
   let around: ReturnType<typeof buildAround> | undefined;
   try { around = buildAround(design); } catch (e) { // the parts beside the solids are refused: the solids still show, and nothing says they are checked
@@ -126,6 +153,7 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
   }
   const measures: SolidMeasure[] = [], ready: Modelled[] = [];
   const solids: SolidOut[] = replayed.map(([name, r]) => {
+    stop();
     // The screen's timeline, the lists and the commands all give a step these words. One that waits names what stopped the part, once
     // however long the chain. The modeller calls every step the list left out turned off, and the list knows which only waits.
     const rows = (list: typeof r.steps) => {
@@ -154,6 +182,7 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
   });
   // One whose file is missing, was changed or cannot be read is named with the reason, and the rest is as it was.
   for (const step of bought) {
+    stop();
     const { name } = step, m: SolidMeasure = { name, volume: null, box: null, made: "bought" };
     let mesh = { positions: [] as number[], indices: [] as number[] };
     try {
@@ -166,17 +195,18 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
     const { material, weightLb, why } = solidPart(name, materialOf(step), m, step);
     solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material: step.weight === undefined ? material : "as typed", weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [] });
   }
-  let checks: Check[] | undefined;
+  let checks: Check[] | undefined, remember: SolidMeasure[] | undefined;
   if (around && (activeSolids(built).length || bought.length)) {
-    const found = checkSolids(ready, around.parts);
+    const found = checkSolids(ready, around.parts, stop);
     for (const m of measures) { const check = found.get(m.name); if (check && !m.bad) m.check = check; }
-    if (design === source) rememberSolids(around.parts, measures); // a rolled back preview may be sized by a step after the marker
+    if (design === source) rememberSolids(around.parts, remember = measures); // a rolled back preview may be sized by a step after the marker
     const listed = solidsMeasured(built, measures), { why } = solidsNotChecked(listed);
     for (const s of solids) if (Object.hasOwn(why, s.name)) s.notChecked = why[s.name]!;
     checks = [...runChecks(around.parts, intentOf(around.design), listed), ...stepChecks(around.steps)];
   }
   if (drawn.some((step) => step.kind === "flange" && !step.off)) {
     for (const part of around!.parts) {
+      stop();
       if (part.shape !== "sheet" || !part.sheetMetal) continue;
       try {
         const body = brep.foldedSolid(part.sheetMetal.geom);
@@ -194,5 +224,5 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
       }
     }
   }
-  return { solids, ...(checks ? { checks } : {}) };
+  return { answer: { solids, ...(checks ? { checks } : {}) }, ...(remember ? { measures: remember } : {}), rules: activeRules().key };
 }
