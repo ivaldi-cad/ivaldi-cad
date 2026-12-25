@@ -20,7 +20,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BROWSER, HANG, brief, fileLimit, machineLost, ranOnce, runsOf, shardFiles, tally } from "../tools/test-run.mjs";
+import { BROWSER, HANG, NO_PAGE, QUIET_GAIN, brief, fileLimit, isQuiet, machineLost, ranOnce, runsOf, shardFiles, tally } from "../tools/test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const runner = fs.readFileSync(path.join(ROOT, "tools/test.mjs"), "utf8");
@@ -127,7 +127,7 @@ test("the counts add up across runs, and a file cut off on time counts once, as 
 test("a run keeps the laptop usable: a few test files at a time, one full run at a time on this computer, its temporary files removed (9 Dec 2026)", () => {
   // Three full runs at once (the main folder and two helpers' worktrees), each with one test
   // file per processor thread, used about 7 GB of the laptop's 16 and slowed it to a crawl.
-  assert.match(runner, /--test-concurrency=\$\{CONCURRENCY\}/, "the run limits how many test files go at once");
+  assert.match(runner, /--test-concurrency=\$\{run\.quiet \? QUIET : CONCURRENCY\}/, "the run limits how many test files go at once");
   const m = runner.match(/IVALDI_TEST_CONCURRENCY[^\n]*\|\| (\d+)\)/);
   assert.ok(m && Number(m[1]) >= 1 && Number(m[1]) <= 4, "a few test files at a time by default, not one per processor thread");
   assert.match(runner, /await waitForTurn\(\)/, "a second full run waits for the first");
@@ -149,9 +149,31 @@ test("the 6 CI jobs together run every test file once, and none takes much longe
   const jobs = Array.from({ length: 6 }, (_, i) => shardFiles(files, i + 1, 6, weights));
   assert.deepEqual(jobs.flat().sort(), [...files].sort(), "every file lands in exactly one job");
   const load = jobs.map((j, i) => j.reduce((a, f) => a + (weights[f] ?? 3), 0) + (i === 5 ? 5 : 0));
+  // GitHub's jobs count the files that go side by side for what they take there.
+  const real = testFiles().map((f) => f.replaceAll("\\", "/")), quiet = (f) => isQuiet(f, read(f)), cost = (f) => weights[f] ?? 3, sum = (l) => l.reduce((a, f) => a + cost(f), 0);
+  const beside = Array.from({ length: 6 }, (_, i) => shardFiles(real, i + 1, 6, weights, 5, quiet));
+  assert.deepEqual(beside.flat().sort(), [...real].sort(), "every file lands in exactly one job, quiet ones too");
+  const took = beside.map((j) => { const q = j.filter(quiet); return sum(j.filter((f) => !quiet(f))) + Math.max(0, ...q.map(cost), sum(q) / QUIET_GAIN); });
+  assert.ok(Math.max(...took) - Math.min(...took) < 60, `jobs are balanced: ${took.map(Math.round).join(", ")}`);
   const mean = load.reduce((a, b) => a + b, 0) / 6;
   assert.ok(Math.max(...load) <= Math.max(...Object.values(weights) , mean) * 1.15 + 60, `jobs are balanced: ${load.join(", ")}`);
-  assert.match(runner, /shardFiles\(files, shard\[0\], shard\[1\], weights\)/, "tools/test.mjs deals files out by weight");
+  assert.match(runner, /shardFiles\(files, shard\[0\], shard\[1\], weights, /, "tools/test.mjs deals files out by weight");
+});
+
+test("only a file that names no page, clock, timer or time limit goes beside others, and doubt keeps it alone", () => {
+  const ok = 'import { test } from "node:test";\ntest("a", () => {});\n';
+  assert.equal(isQuiet("tests/a.test.mjs", ok), true);
+  for (const word of ['import { chromium } from "playwright"', "Date.now()", "performance.now()", "process.hrtime()", "setTimeout(f, 1)", "setInterval(f, 1)", "{ timeout: 5000 }", "// draws in a browser", "// a time limit of 5 s", 'from "node:timers/promises"', "await delay(5)", "renderCover(d)", "// Blender"]) assert.equal(isQuiet("tests/a.test.mjs", `${ok}${word}\n`), false, word);
+  assert.equal(isQuiet("packages/app/test/a.browser.test.ts", ok), false);
+  const runs = runsOf(testFiles(), read), quiet = runs.filter((r) => r.quiet).flatMap((r) => r.files);
+  assert.equal(runs.filter((r) => r.quiet).length, 1);
+  assert.deepEqual(quiet.filter((f) => /\.browser\.|packages\/render\//.test(f)), []);
+  for (const f of ["packages/mcp/test/progress.test.ts", "tests/speed-limits.test.ts", "tests/modelled-part-speed.test.ts", "packages/server/test/modeller.test.ts"]) assert.ok(!quiet.includes(path.normalize(f)), `${f} holds a time limit`);
+  // One that draws a page with no word of it finds no browser there, and the path it fails on says what to do.
+  assert.match(runner, /run\.quiet && \{ PLAYWRIGHT_BROWSERS_PATH: NO_PAGE \}/);
+  const r = spawnSync(process.execPath, ["-e", "require('playwright').chromium.launch().then(() => process.exit(3), (e) => { console.log(e.message); })"], { cwd: ROOT, env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: NO_PAGE }, encoding: "utf8" });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /this-test-file-draws-a-page/);
 });
 
 test("brief: keeps counts, failures and skips, drops passes and stack frames", () => {
