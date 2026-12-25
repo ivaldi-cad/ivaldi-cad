@@ -13,12 +13,18 @@ export function inside(root: HTMLElement, el: HTMLElement, p: Place): Place {
   return { x: Math.round(within(rim, p.x, root.clientWidth - el.offsetWidth - rim)), y: Math.round(within(rim, p.y, root.clientHeight - el.offsetHeight - rim)) };
 }
 
-/** Puts the panels, the cube and the middle of the view in place, and says how much of each edge is covered. */
-export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["current"]): NonNullable<Viewer["cover"]> {
+/** Every element inherits these, so each write makes the browser work out the style of all of them again: only what is new is written. */
+const write = (el: HTMLElement, name: string, value: string) => { if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value); };
+
+/**
+ * Puts the panels, the cube and the middle of the view in place, and says how much of each edge is covered. use: what reads the
+ * page with that answer; it comes before the last writes, or all of the page's style is worked out once more for it (step S13a).
+ */
+export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["current"], use: (cover: NonNullable<Viewer["cover"]>) => void): void {
   const W = root.clientWidth, H = root.clientHeight, m = px(root, "--m"), gap = px(root, "--gap");
   const bar = root.querySelector<HTMLElement>(".bar")!, rule = root.querySelector<HTMLElement>(".rule"), model = root.querySelector<HTMLElement>(".t-model"), view = root.parentElement!;
   const top = bar.offsetTop + bar.offsetHeight + gap, foot = rule ? H - rule.offsetTop + gap : m;
-  root.style.setProperty("--top", `${top}px`);
+  if (model) write(root, "--top", `${top}px`); // its place, read below, hangs on it
   const cover = { left: 0, top, right: 0, bottom: foot };
   const tree = root.querySelector<HTMLElement>("[data-pane=tree]"), back = root.querySelector<HTMLElement>(".treeback");
   let beside = 0; // what stands beside the cube; the short rules panel hangs under it
@@ -40,16 +46,17 @@ export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["curr
     // The whole job: the model's tile is a window onto the same live view, and the cube stands inside it.
     const o = root.getBoundingClientRect(), b = model.getBoundingClientRect(), head = model.firstElementChild!.getBoundingClientRect().height;
     Object.assign(cover, { left: b.left - o.left, top: b.top - o.top, right: o.right - b.right, bottom: o.bottom - b.bottom });
-    view.style.setProperty("--window", `${cover.top}px ${cover.right}px ${cover.bottom}px ${cover.left}px`);
+    write(view, "--window", `${cover.top}px ${cover.right}px ${cover.bottom}px ${cover.left}px`);
     cover.top += head;
     beside = cover.right;
   }
-  root.style.setProperty("--cube", `${cover.top}px`);
-  root.style.setProperty("--left", `${cover.left}px`);
-  root.style.setProperty("--right", `${beside}px`);
-  root.style.setProperty("--foot", `${cover.bottom}px`);
-  root.style.setProperty("--room", `${W - cover.left - cover.right}px`);
-  view.style.setProperty("--cx", `${(cover.left + W - cover.right) / 2}px`);
-  view.style.setProperty("--cy", `${(cover.top + H - cover.bottom) / 2}px`);
-  return cover;
+  use(cover);
+  write(root, "--top", `${top}px`);
+  write(root, "--cube", `${cover.top}px`);
+  write(root, "--left", `${cover.left}px`);
+  write(root, "--right", `${beside}px`);
+  write(root, "--foot", `${cover.bottom}px`);
+  write(root, "--room", `${W - cover.left - cover.right}px`);
+  write(view, "--cx", `${(cover.left + W - cover.right) / 2}px`);
+  write(view, "--cy", `${(cover.top + H - cover.bottom) / 2}px`);
 }

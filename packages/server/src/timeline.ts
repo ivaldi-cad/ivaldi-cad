@@ -1,8 +1,10 @@
 // V1 item 5 (docs/V1.md): what the timeline screen asks of the exact-solid kernel. OpenCascade runs here, on this
 // computer, not in the page, so the page sends a design and a part (to open it up into features) or a feature list
 // (to replay it) and gets each step's status and its plain words back. Nothing is read from or written to disk.
+// Step 2.37a: in the server this runs on threads beside the program (modeller.ts), so nobody waits behind a long build.
 import { buildDesign, checkDesign, Refusal } from "@gerarden-cad/core";
 import { isSolid } from "@gerarden-cad/geom";
+import { askBeside, beside } from "./modeller.ts";
 
 type Feature = import("@gerarden-cad/brep").Feature;
 export interface StepOut { words: string; status: string; message?: string; volume?: number }
@@ -45,8 +47,12 @@ function checkList(list: unknown, checkFeature: (step: unknown, i: number) => vo
   return steps as Feature[];
 }
 
-/** Opens a part of a design up into its steps, or replays a list given; `upTo` is the roll-back marker. */
-export async function timeline(o: { design?: unknown; part?: unknown; features?: unknown; upTo?: unknown; section?: unknown }): Promise<TimelineAnswer> {
+type Asked = { design?: unknown; part?: unknown; features?: unknown; upTo?: unknown; section?: unknown };
+/** Opens a part of a design up into its steps, or replays a list given; `upTo` is the roll-back marker. gone: the one who asks has stopped waiting. */
+export const timeline = async (o: Asked, gone?: AbortSignal): Promise<TimelineAnswer> => (beside() ? askBeside("timeline", o, gone) : built(o));
+
+/** The build itself, in whichever program or thread asks. stop: asked before each step, and throws when nobody waits for the answer any more. */
+export async function built(o: Asked, stop: () => void = () => {}): Promise<TimelineAnswer> {
   const brep = await import("@gerarden-cad/brep");
   let part: string | undefined, list: Feature[];
   if (o.features !== undefined) list = checkList(o.features, brep.checkFeature);
@@ -63,7 +69,13 @@ export async function timeline(o: { design?: unknown; part?: unknown; features?:
   const cut = o.section as { plane?: unknown; at?: unknown } | undefined;
   if (cut !== undefined && (!cut || !["XY", "XZ", "YZ"].includes(cut.plane as string) || typeof cut.at !== "number" || !Number.isFinite(cut.at))) throw new Refusal("A section needs a plane (XY, XZ or YZ) and a position in inches.");
   await brep.initKernel();
-  const r = brep.replay(list, upTo === undefined ? {} : { upTo });
+  // brep's replay(), with a look before each step at whether anyone still waits.
+  const r: import("@gerarden-cad/brep").Replay = { steps: [], body: null };
+  for (const [i, feature] of list.entries()) {
+    stop();
+    if (upTo !== undefined && i > upTo) r.steps.push({ feature, status: "rolled back" });
+    else brep.replayStep(r, feature);
+  }
   const section = cut && r.body ? brep.sectionAt(r.body, cut.plane as "XY" | "XZ" | "YZ", cut.at as number) : undefined;
   return { ...(part ? { part } : {}), features: list, measure: r.body ? brep.measure(r.body) : null, ...(section !== undefined ? { section } : {}), steps: r.steps.map((s) => ({ words: stepWords(s.feature), status: s.status, ...(s.message ? { message: s.message } : {}), ...(s.volume !== undefined ? { volume: s.volume } : {}) })) };
 }

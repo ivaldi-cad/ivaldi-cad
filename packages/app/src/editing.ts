@@ -2,6 +2,7 @@
 // itself, the text of each box until it is read, its refusal until it is fixed, and how a size is read. No screen in it.
 import type { Design } from "@gerarden-cad/core/design";
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
+import { Refusal } from "@gerarden-cad/core/refusal";
 import { resolveSizes } from "@gerarden-cad/core/sizes";
 import { fractionWithDecimal, PrecisionRefusal, typedInches, typedSize } from "@gerarden-cad/core/units";
 
@@ -50,9 +51,11 @@ export const drop = <T extends Boxes>(b: T, keys: (k: string) => boolean): T => 
 
 /** What is typed in a size box, in inches; or, where the box takes one, a formula of named sizes. Throws when it is neither. */
 export const readBox = (key: string, t: string, formula: boolean): number | string => (formula ? typedSize : inches)(t, key === "w" || key === "h" ? key + "=" : "");
+/** A size that is one, but that its box cannot take: it brings its own words. */
+export class BoxRefusal extends Refusal {}
 /** What is said of text that a size box could not take, by the box's name. */
 export const boxWords = (label: string, t: string, error: unknown): string =>
-  error instanceof PrecisionRefusal ? error.message : `${label}: "${t}" is not inches. Write 4, 4.5, 4-1/2 or 3/8; a sum such as 4-1/2 + 1/16 works too.`; // CAD: examples of how a size is written
+  error instanceof PrecisionRefusal || error instanceof BoxRefusal ? error.message : `${label}: "${t}" is not inches. Write 4, 4.5, 4-1/2 or 3/8; a sum such as 4-1/2 + 1/16 works too.`; // CAD: examples of how a size is written
 
 /** Every refusal the boxes hold, in the order they were made. */
 export const refusals = (b: Boxes): string[] => Object.values(b.bad);

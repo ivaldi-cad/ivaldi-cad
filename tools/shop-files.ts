@@ -20,9 +20,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { activeBought, buildDesign, cutList, intentOf, nameText, nothingToMake, Refusal, safeName, solidsNotChecked, solidsNotInText, solidsWith, walk, type Design, type Part } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
-import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, setName, shopDrawingSet } from "@gerarden-cad/drawings";
+import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, layShopSet, renderCover, setName, shopDrawingSet, type LaidSet } from "@gerarden-cad/drawings";
 import { renameSettled } from "./rename-settled.ts";
-import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
+import { backupJob, journalFile, jobName, plainOf, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
 import { boughtShapes, readAll } from "../packages/server/src/bought.ts";
 import { onlyIfBuilt } from "../packages/server/src/solids.ts";
 import { cutListCSV, exportName, exportsOf, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, shopSolids, zip, NO_SOLID, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type Shape, type ShopRun, type ShopSolid } from "@gerarden-cad/shop";
@@ -111,7 +111,13 @@ for (const { file, qty, tag, raw, b, no, solids } of read) {
     at = recordDesign(raw, who).entry.at;
     recordCheck(raw, who.by);
     if (no !== undefined) throw no;
-  } catch (e) { if (e instanceof Refusal) refuse(`${path.basename(file!)}: ${e.message}`); throw e; }
+  } catch (e) {
+    if (e instanceof Refusal) refuse(`${path.basename(file!)}: ${e.message}`);
+    // The job record that cannot be read or written: its own words, with the name of its file.
+    const plain = plainOf(e);
+    if (plain) refuse(`${plain.why} ${plain.todo}. No shop files were made.`);
+    throw e;
+  }
   const fails = failed(runChecks(b!.parts, intentOf(b!.design)));
   if (fails.length) bad.push(`${b!.design.item} ${b!.design.version}: ${fails.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}`);
   // A solid that is not checked, or so near a limit that it may be over, is no pass: the files wait until it is settled
@@ -147,9 +153,31 @@ const dayOf = (d: Date) => given ?? d.toLocaleDateString("en-US");
 const date = dayOf(new Date(Math.max(...[...saved.values()].map(Number))));
 // The papers carry the whole name; the folder and the files the name a disk takes.
 const title = name ?? `${first.customer} ${first.job}`, job = safeName(title);
+// Every sheet is laid out before anything is written, so a piece too big to draw is refused with nothing on the disk (step
+// 2.44c). The pictures, which need a browser, are made after the other files.
+const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
+const laid = new Map<Piece, LaidSet>();
+for (const pc of pieces) if (!flatOnly.has(pc) && hasShopSet(pc.design.template)) {
+  try { laid.set(pc, await layShopSet({ ...pc.design, qty: pc.qty ?? pc.design.qty }, { solids: modelled.get(pc)!, modelled: pc.solids ?? [] })); } catch (e) { if (e instanceof Refusal) refuse(`${e.message} No shop files were made.`); throw e; }
+}
+
+/** What a disk or a folder did not let be done, in words with the name of the file or folder; undefined for any other error. */
+const DISK: Record<string, string> = {
+  ENOSPC: "the disk is full", EDQUOT: "the disk is full", EACCES: "this computer does not let it be written there, or another program has it open", EPERM: "this computer does not let it be written there, or another program has it open",
+  EROFS: "the disk can only be read", EBUSY: "another program has it open", ENOTDIR: "a file stands where its folder should be", EEXIST: "a file of that name is there already",
+};
+const disk = (file: string, e: unknown): Refusal | undefined => {
+  const { code, message } = e as NodeJS.ErrnoException, why = DISK[code ?? ""] ?? Object.entries(DISK).find(([k]) => message?.includes(`${k}:`))?.[1];
+  return why && !(e instanceof Refusal) ? new Refusal(`"${file}" could not be written: ${why}. The shop files were stopped there.`) : undefined;
+};
+
 // The run is made in a folder of its own, then named "<job> - Run <n>" once every file is in it.
-fs.mkdirSync(out, { recursive: true });
-const making = fs.mkdtempSync(path.join(out, `${job} - partial `));
+const making = (() => {
+  try {
+    fs.mkdirSync(out, { recursive: true });
+    return fs.mkdtempSync(path.join(out, `${job} - partial `));
+  } catch (e) { const said = disk(out, e); if (said) refuse(`${said.message} Nothing was kept.`); throw e; }
+})();
 const root = path.resolve(making) + path.sep;
 const written: string[] = [];
 // What was not made, and why, in plain words: part of the run's record.
@@ -163,8 +191,7 @@ const put = (rel: string, data: string | Buffer, piece?: Piece) => {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, data, { flag: "wx" });
   } catch (e) {
-    const { code, message } = e as NodeJS.ErrnoException;
-    throw new Refusal(`"${rel}" could not be written: ${code === "ENOSPC" ? "the disk is full" : message}. The shop files were stopped there.`);
+    throw disk(rel, e) ?? new Refusal(`"${rel}" could not be written: ${(e as Error).message}. The shop files were stopped there.`);
   }
   written.push(rel); owner.set(rel, piece);
 };
@@ -188,7 +215,6 @@ try {
   put(`${job} - Steel list (Kyle and Tone).csv`, orderCSV(o.kyleTone));
   put(`${job} - Buy list (Brandon).csv`, orderCSV(o.brandon));
   notes.push(...notPrinted(pieces, { job: title, subtitle, saw, "drawn by": drawn }));
-  const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
   for (const pc of pieces) {
     if (flatOnly.has(pc)) {
       const d = pc.design;
@@ -211,8 +237,10 @@ try {
       continue;
     }
     const d = { ...pc.design, qty: pc.qty ?? pc.design.qty };
-    const cover = await renderCover(d, undefined, pc.solids), set = { drawn: drawn!, date: dayOf(saved.get(pc)!), cover, solids: modelled.get(pc)!, modelled: pc.solids ?? [] };
-    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, set)), pc);
+    // The browser that draws the picture keeps files of its own, so a full disk may be met there too.
+    const cover = await renderCover(d, undefined, pc.solids).catch((e: unknown) => { throw disk(path.join("Drawings", setName(d)), e) ?? e; });
+    const set = { drawn: drawn!, date: dayOf(saved.get(pc)!), cover, solids: modelled.get(pc)!, modelled: pc.solids ?? [] };
+    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, set, laid.get(pc))), pc);
     // The customer's set needs the words the customer reads (drawing.customer); leg tables have none yet (WORKLIST A9). A
     // design drawn from scratch has its words made from what is drawn (QA NEW-05, Dave 12 Dec 2026), so it always has one.
     if (!(d.template === SCRATCH_TEMPLATE || buildDesign(d).customer)) {
@@ -238,11 +266,14 @@ try {
   let n = Math.max(0, ...runs) + 1;
   while (fs.existsSync(path.join(out, `${job} - Run ${n}`))) n++;
   dir = path.join(out, `${job} - Run ${n}`);
-  renameSettled(making, dir); // a scanner holding a new file for a moment would otherwise lose the run
+  // A scanner holding a new file for a moment would otherwise lose the run.
+  try { renameSettled(making, dir); } catch (e) { throw disk(path.basename(dir), e) ?? e; }
 } catch (e) {
   // A run that stops part way leaves nothing behind: the folder it was made in is its own.
-  fs.rmSync(making, { recursive: true, force: true });
-  if (e instanceof Refusal) refuse(`${e.message}${/Nothing was/.test(e.message) ? "" : " Nothing was kept."}`);
+  let left = "";
+  try { fs.rmSync(making, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }); } catch { left = ` The unfinished folder "${path.basename(making)}" could not be taken away: delete it by hand.`; }
+  if (e instanceof Refusal) refuse(`${e.message}${left || (/Nothing was/.test(e.message) ? "" : " Nothing was kept.")}`);
+  if (left) console.error(left.trim());
   throw e;
 }
 function finishRun(dir: string): void {

@@ -6,14 +6,30 @@ import type { P2 } from "./page.ts";
 import { showSize } from "./size.ts";
 
 const OFF = 36, HEAD = 8, LEAD = 30; // CAD: pixels: how far a size stands off what it measures, its arrow, and a circle's leader
-const WIDE = { least: 5, more: 3 }; // CAD: how wide a size box is, in letters
+const WIDE = { least: 5, more: 3, most: 22 }; // CAD: how wide a size box is, in letters: at most 100-15/16 [100.9375], longer text runs on inside it
+const FREE = 10; // CAD: pixels a box keeps from the middle of a mark that is clicked
 
 export const pt = (p: P2) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
 export const path = (pts: P2[], shut = false) => `M${pts.map(pt).join("L")}${shut ? "Z" : ""}`;
 /** A line drawn twice: once wide in the ground's own colour, so it reads on any part behind it. That one is named in one word, so no style of the line itself reaches it. */
 export const Line = ({ d, class: name }: { d: string; class: string }) => <><path class={`case ${name.replaceAll(" ", "-")}-case`} d={d} /><path class={name} d={d} /></>;
-/** Something that sits at a place in the picture; next.css keeps it inside the clear part of the window. tag: its box's name, shown where the window is too small for it to stand at its place. */
-export const At = ({ p, class: name, tag, children }: { p: P2; class?: string; tag?: string; children: ComponentChildren }) => <div class={`spot ${name ?? ""}`} data-tag={tag} style={`--x:${p[0].toFixed(1)}px;--y:${p[1].toFixed(1)}px`}>{children}</div>;
+/**
+ * Something that sits at a place in the picture; the style sheets keep it inside the clear part of the window, by half its own width
+ * (--half). tag: its box's name, shown where the window is too small for it to stand at its place. off: marks it moves up or down from.
+ */
+export function At({ p, class: name, tag, off, children }: { p: P2; class?: string; tag?: string; off?: P2[]; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!, w = el.offsetWidth / 2, h = el.offsetHeight / 2 + FREE;
+    el.style.setProperty("--half", `${w}px`);
+    if (!off) return;
+    const stands = getComputedStyle(el), near = off.filter((m) => Math.abs(m[0] - parseFloat(stands.left)) < w + FREE), put = (y: number) => el.style.setProperty("--y", `${y}px`);
+    // Tried where it would stand: near the window's side the style sheet moves it back.
+    const free = [p[1], ...near.flatMap((m) => [m[1] - h - 1, m[1] + h + 1])].sort((a, b) => Math.abs(a - p[1]) - Math.abs(b - p[1])).some((y) => { put(y); return near.every((m) => Math.abs(m[1] - parseFloat(stands.top)) > h); });
+    if (!free) put(p[1]);
+  }); // its own width changes with what is typed in it
+  return <div ref={ref} class={`spot ${name ?? ""}`} data-tag={tag} style={`--x:${p[0].toFixed(1)}px;--y:${p[1].toFixed(1)}px`}>{children}</div>;
+}
 
 /** What a size line needs: its two ends in the model's page, which way it stands off, and how that page is seen. */
 type See = (p: P2) => P2;
@@ -37,7 +53,7 @@ export function Size({ label, value, text, first, bad, onText, onKeep, onLeave }
   const ref = useRef<HTMLInputElement>(null), shown = text ?? (typeof value === "number" ? showSize(value) : value);
   useLayoutEffect(() => { if (first) ref.current!.focus({ preventScroll: true }); }, [first]);
   useLayoutEffect(() => { if (text === undefined && document.activeElement === ref.current) ref.current!.select(); });
-  return <input ref={ref} class={`sz${text === undefined ? "" : " typed"}${bad ? " err" : ""}`} aria-label={label} aria-invalid={bad || undefined} autocomplete="off" spellcheck={false} value={shown} style={{ width: `${Math.max(WIDE.least, shown.length + WIDE.more)}ch` }}
+  return <input ref={ref} class={`sz${text === undefined ? "" : " typed"}${bad ? " err" : ""}`} aria-label={label} aria-invalid={bad || undefined} autocomplete="off" spellcheck={false} value={shown} style={{ width: `${Math.min(WIDE.most, Math.max(WIDE.least, shown.length + WIDE.more))}ch` }}
     onFocus={(e) => e.currentTarget.select()} onInput={(e) => onText(e.currentTarget.value)} onBlur={onLeave}
     onKeyDown={(e) => {
       if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); onKeep(); }

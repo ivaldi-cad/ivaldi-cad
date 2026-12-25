@@ -162,7 +162,7 @@ test("a second real thread answers as the first does, under the shop rules its q
     useRules(loadRuleSet(theirs));
     try { asked = overlap(); } finally { useRules(GERARDEN); }
     assert.equal(await asked, "FAIL");
-    assert.equal(inLine().threads, 2);
+    assert.equal(inLine().threads, 3); // and one ready for a save
     assert.equal((await long).solids.length, 20);
   } finally { MODELLER.patience = NEVER; }
 });

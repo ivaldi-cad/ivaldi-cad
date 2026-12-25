@@ -4,6 +4,7 @@
 import { useState } from "preact/hooks";
 import { solidsNotInText } from "@gerarden-cad/core/solids";
 import { heardBackup, notRecorded } from "./still-open.ts";
+import { store } from "./store.ts";
 import { ask } from "./words.ts";
 
 /** What cannot show a modelled solid yet: the same words as the run's own notes (packages/shop run.ts). */
@@ -23,13 +24,13 @@ export async function makeFiles(saved: string, job: Parameters<typeof heardBacku
 }
 
 export function ShopPanel({ saved, job, name, solids, onClose }: { saved: string; job: Parameters<typeof makeFiles>[1]; name: string; solids: string[]; onClose: () => void }) {
-  const [by, setBy] = useState(() => { try { return localStorage.getItem("ivaldi.by") ?? ""; } catch { return ""; } });
+  const [by, setBy] = useState(() => store("ivaldi.by") ?? "");
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<Made | null>(null);
   const make = async () => {
     setBusy(true);
-    try { localStorage.setItem("ivaldi.by", by.trim()); } catch { /* this computer keeps nothing */ }
+    store("ivaldi.by", by.trim());
     // A server that is off, or answers with a page of markup, is said in plain words (QA M19, final review).
     try { setMade(await makeFiles(saved, job, by.trim(), why.trim())); } finally { setBusy(false); }
   };

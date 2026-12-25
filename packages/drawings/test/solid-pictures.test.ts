@@ -189,7 +189,7 @@ test("a console with a block far behind it is drawn at a smaller scale, not refu
   assert.ok(sizes(sheets[1]!).includes("h 84"));
   assert.ok((await shopDrawingSet(design, { ...O, modelled: solids })).length > 0);
   // Too deep for any scale, it is still refused.
-  await assert.rejects(made({ ...consoleOf(), drawn: block("Block", [20, 900, 0], 4, 4, 4, { way: "away" }) } as Design), /not fit a drawing sheet at any standard scale, even 1:48/);
+  await assert.rejects(made({ ...consoleOf(), drawn: block("Block", [20, 900, 0], 4, 4, 4, { way: "away" }) } as Design), /Foot \(57 W x 904 D x 17-1\/4 H overall\) cannot be drawn\. The side and back views do not fit a drawing sheet at any standard scale, even 1:64\./);
 });
 
 test("only the size line of the customer's notes becomes the one without the added parts", async () => {
