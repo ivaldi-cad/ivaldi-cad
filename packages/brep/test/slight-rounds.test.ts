@@ -1,0 +1,139 @@
+// Steps 2.46b and 2.46c. The modeller takes a corner of under 0.01 rad for smooth, and rounded over it with a loose edge that made
+// the next cut or join fail or come out wrong. Each volume here is held to a sum worked by hand, to 0.000001 cubic inches.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { getOC, type Shape3D } from "replicad";
+import { initKernel, replay, type EdgeSel, type Feature, type PathStep, type PlaneSpec, type Profile } from "../src/index.ts";
+import { timeline } from "../../server/src/timeline.ts";
+
+await initKernel();
+
+const floor: PlaneSpec = { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, 0, 1] }, at = (x: number, z: number, y = 0): PlaneSpec => ({ ...floor, origin: [x, y, z] });
+const square = (half: number): Profile => ({ rect: [-half, -half, half, half] });
+const bar = (path: PathStep[], outer = square(0.5), holes: Profile[] = []): Feature => ({ op: "sweep", plane: floor, from: [0, 0], path, profile: { outer, holes }, mode: "new" });
+/** Two 5 in legs with this turn between them. */
+const legs = (turn: number): PathStep[] => [{ line: [5, 0] }, { line: [5 + 5 * Math.cos(turn), 5 * Math.sin(turn)] }];
+const long: EdgeSel = { dir: "X" }, top: EdgeSel = { plane: "XY", at: 0.5 };
+const dressed = (op: "fillet" | "chamfer", size: number, edges: EdgeSel): Feature => (op === "fillet" ? { op, r: size, edges } : { op, d: size, edges });
+/** What a round or a bevel takes off each inch of a square edge. */
+const off = (op: "fillet" | "chamfer", size: number) => (op === "fillet" ? 1 - Math.PI / 4 : 0.5) * size ** 2;
+const hole = (x: number, y = 0): Feature => ({ op: "hole", plane: at(x, 0.5, y), x: 0, y: 0, d: 0.25, depth: "through" }), HOLE = Math.PI / 64; // through 1 in
+const block: Feature = { op: "extrude", plane: at(7.5, 0.45), region: { outer: square(0.2) }, depth: 1, mode: "join" }, BLOCK = 0.16 * 0.95; // 0.05 in into the bar
+
+/** Builds the list and holds each step's volume to the one worked by hand. */
+function holds(what: string, list: Feature[], wants: number[]): Shape3D {
+  const { steps, body } = replay(list);
+  steps.forEach((s, i) => {
+    assert.equal(s.status, "ok", `${what}, step ${i + 1}: ${s.message}`);
+    assert.ok(Math.abs(s.volume! - wants[i]!) < 1e-6, `${what}, step ${i + 1}: ${s.volume} cu in, worked by hand ${wants[i]}`);
+  });
+  return body!;
+}
+/** How far the solid's edges may be from its faces, as the modeller itself says: the widest of them. */
+const loosest = (body: Shape3D) => Math.max(...body.edges.map((e) => getOC().BRep_Tool.Tolerance(getOC().TopoDS.Edge(e.wrapped))));
+
+for (const turn of [0.003, 0.009, -0.009, 0.0002]) for (const op of ["fillet", "chamfer"] as const) {
+  test(`a bar with a corner of ${turn} rad and a ${op} over it can be cut and joined`, () => {
+    const start = 10 - 40 * off(op, 0.1); // four edges, 10 in each: a mitre takes from one side what it gives the other
+    const list = [bar(legs(turn)), dressed(op, 0.1, long), hole(2), block], rounded = replay(list, { upTo: 1 }).body!;
+    holds("bar", list, [10, start, start - HOLE, start - HOLE + BLOCK]);
+    assert.ok(loosest(rounded) < 1e-5, `an edge is ${loosest(rounded)} in loose`);
+  });
+}
+
+test("a slot cut right across the rounded corner takes what the drawing says", () => {
+  const turn = 0.009, slot: Feature = { op: "extrude", plane: at(5, 0.2), region: { outer: { rect: [-0.2, -1, 0.2, 1] } }, depth: 1, mode: "cut" };
+  const start = 10 - 40 * off("fillet", 0.1);
+  // 0.3 in deep and 1 in wide, less its two rounded corners. The second leg runs a little further to cover the same 0.2 in.
+  holds("slot", [bar(legs(turn)), dressed("fillet", 0.1, long), slot], [10, start, start - (0.3 - 2 * off("fillet", 0.1)) * (0.2 + 0.2 / Math.cos(turn))]);
+});
+
+test("the rounds of the two legs meet on the mitre", () => {
+  const turn = 0.009, { body } = replay([bar(legs(turn)), dressed("fillet", 0.1, long)]);
+  const ends = body!.edges.flatMap((e) => [e.startPoint, e.endPoint]);
+  for (const side of [-1, 1]) for (const z of [-0.5, 0.5]) {
+    const y = side * 0.4, x = 5 - y * Math.tan(turn / 2); // the round leaves the flat 0.4 in to the side of the path
+    const gap = Math.min(...ends.map((p) => Math.hypot(p.x - x, p.y - y, p.z - z)));
+    assert.ok(gap < 1e-6, `the round ends ${gap} in from the mitre`);
+  }
+});
+
+test("a leg and a bend that meet at a slight corner are rounded as the same bend with no corner is", () => {
+  // The corner takes from one side what it gives the other, so the same is lost with it and without.
+  const [R, by] = [3, 1], bent = (turn: number): PathStep[] => {
+    const on = (a: number): [number, number] => [5 + R * (Math.sin(turn + a) - Math.sin(turn)), R * (Math.cos(turn) - Math.cos(turn + a))];
+    return [{ line: [5, 0] }, { arc: { via: on(by / 2), to: on(by) } }];
+  };
+  for (const [op, turn] of [["fillet", 0.0099], ["fillet", -0.0099], ["chamfer", 0.006]] as const) {
+    const lost = (t: number) => { const { steps: [a, b] } = replay([bar(bent(t)), dressed(op, 0.1, top)]); assert.equal(b!.status, "ok", b!.message); return a!.volume! - b!.volume!; };
+    const plain = lost(0), want = 8 - plain;
+    holds(`${op}, ${turn} rad`, [bar(bent(turn)), dressed(op, 0.1, top), hole(2)], [8, want, want - HOLE]);
+  }
+});
+
+test("a tube, two slight corners close together, an inside corner and an extruded top are rounded right", () => {
+  const near: PathStep[] = [{ line: [5, 0] }, { line: [5.06, 0.0003] }, { line: [10.06, 0.0503] }], run = 5 + Math.hypot(0.06, 0.0003) + Math.hypot(5, 0.05), round = off("fillet", 0.1);
+  const tube = (1 - Math.PI / 16) * run, wall = Math.PI / 16 * run;
+  assert.ok(Math.abs(tube + wall - run) < 1e-12);
+  holds("tube", [bar(near, square(0.5), [{ circle: { x: 0, y: 0, r: 0.25 } }]), dressed("fillet", 0.1, long)], [tube, tube - 4 * round * run]);
+  // An L outline: five outside corners lose, the inside one gains. Each corner is on a line of its own, longer or shorter by its side of the path.
+  const turn = 0.006, L: [number, number][] = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0], [0, 0], [0, 0.5], [-0.5, 0.5]], c = (10 - 3 * Math.PI) / (12 - 3 * Math.PI) * 0.1; // how far in from the corner the middle of what a round takes off lies
+  const along = (right: number) => 10 + 2 * right * Math.tan(turn / 2), area = 0.5 * along(0) + 0.25 * along(-0.25);
+  const lost = 2 * round * along(-0.5 + c) + 2 * round * along(0.5 - c) + round * along(-c) - round * along(c);
+  holds("L", [bar(legs(turn), { polygon: L }), dressed("fillet", 0.1, long)], [area, area - lost]);
+  // A 48 in top whose front edge is out of straight by 0.2 in, with a hole close to the corner.
+  const plate: Feature = { op: "extrude", plane: floor, region: { outer: { polygon: [[0, 0], [24, 0], [48, 0.2], [48, 24], [0, 24]] }, holes: [{ circle: { x: 24, y: 1.2, r: 0.5 } }] }, depth: 0.5, mode: "new" };
+  const { steps: [flat, rounded, drilled] } = replay([plate, dressed("fillet", 0.25, top), hole(40, 12)]);
+  assert.equal(drilled!.status, "ok", drilled!.message);
+  assert.ok(Math.abs(rounded!.volume! - drilled!.volume! - HOLE / 2) < 1e-6);
+  assert.ok(flat!.volume! > rounded!.volume!);
+});
+
+test("rounding over a slight corner leaves the step before as it was", () => {
+  const list = [bar(legs(0.009)), dressed("fillet", 0.1, long)], before = replay(list, { upTo: 0 }), kept = before.body!, faces = kept.faces.length;
+  const { steps } = replay([...list, dressed("fillet", 0.45, { dir: "Z" })]);
+  assert.equal(steps[1]!.status, "ok");
+  assert.equal(kept.faces.length, faces);
+  assert.ok(new (getOC().BRepCheck_Analyzer)(kept.wrapped).IsValid());
+});
+
+test("a round the modeller cannot carry over a slight corner is refused, and the words name the corner", () => {
+  // The walls lean, and not by the same on both sides of the corner, so the two rounds do not meet on a mitre.
+  const outline: [number, number][] = [[0, 0], [24, 0], [48, 0.2], [48, 24], [0, 24]], up = outline.map(([x, y]): [number, number] => [x * 0.9 + 2, y * 0.9 + 1]);
+  const loft: Feature = { op: "loft", ruled: true, mode: "new", sections: [{ plane: floor, region: { outer: { polygon: outline } } }, { plane: at(0, 2), region: { outer: { polygon: up } } }] };
+  const { steps: [, step] } = replay([loft, dressed("fillet", 0.25, { plane: "XY", at: 2 })]);
+  assert.equal(step!.status, "broken");
+  assert.match(step!.message!, /^Step 2 \(fillet\): .*meet at \(23\.6, 1, 2\) and turn there by only 0\.48 degrees.*Take that turn out/);
+  // A size too big for the bar is not the corner's fault, and is not laid at its door.
+  const { steps: [, big] } = replay([bar(legs(0.009)), dressed("fillet", 0.6, long)]);
+  assert.equal(big!.status, "broken");
+  assert.match(big!.message!, /does not fit on every edge picked\. The largest that fits, to 1\/16 in, is 7\/16 in\./);
+});
+
+/** A 10 in leg, a turn, and a quarter bend this wide. */
+const beside = (turn: number, r: number): PathStep[] => {
+  const on = (a: number): [number, number] => [10 + r * (Math.sin(turn + a) - Math.sin(turn)), r * (Math.cos(turn) - Math.cos(turn + a))];
+  return [{ line: [10, 0] }, { arc: { via: on(Math.PI / 4), to: on(Math.PI / 2) } }];
+};
+
+test("a path that cannot be swept for a corner beside a bend says which corner, in the timeline's answer that the screen shows", async () => {
+  const path = beside(0.011, 1.5), named = /^Step 1 \(sweep\): .*Corner 1 of the path, at \(10, 0\), is in the way: it turns by 0\.63 degrees\. Take that turn out/;
+  const { steps: [step] } = replay([bar(path)]);
+  assert.equal(step!.status, "broken");
+  assert.match(step!.message!, named);
+  const { steps: [shown] } = await timeline({ features: [bar(path)] });
+  assert.match(shown!.message!, named);
+  assert.equal(replay([bar(beside(0, 1.5))]).steps[0]!.status, "ok", "what the words advise works");
+  // The third of three corners, on a path that starts away from the corner of its plane.
+  const far = path.map((s): PathStep => ("line" in s ? { line: [s.line[0] + 4, s.line[1] + 8] } : { arc: { via: [s.arc.via[0] + 4, s.arc.via[1] + 8], to: [s.arc.to[0] + 4, s.arc.to[1] + 8] } }));
+  const { steps: [third] } = replay([{ ...bar([{ line: [2, 0] }, { line: [4, 8] }, ...far]), from: [-6, 0] } as Feature]);
+  assert.match(third!.message!, /Corner 3 of the path, at \(14, 8\), is in the way/);
+});
+
+test("a path that crosses itself, or a bend too tight in itself, blames no corner", () => {
+  for (const path of [[{ line: [5, 0] }, { line: [5, 3] }, { line: [2, 3] }, { line: [2, -3] }], [{ line: [5, 0] }, { arc: { via: [5.2, 0.05], to: [5.25, 0.25] } }]] as PathStep[][]) {
+    const { steps: [step] } = replay([bar(path)]);
+    assert.equal(step!.status, "broken");
+    assert.doesNotMatch(step!.message!, /in the way/);
+  }
+});
