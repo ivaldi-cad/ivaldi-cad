@@ -259,6 +259,7 @@ ivaldi step <design.json> list   or   ivaldi step <design.json> earlier|later|of
 - A step does not move above one it is made from, or below one made from it.
 - off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out the design is not finished: ivaldi check, cutlist, parts and set name each step that is not built, what it waits for and why, as the screen does, and exit 1, and nothing goes out of it (ivaldi shop, price, render and record approval refuse it).
 - remove is refused while another step is made from it.
+- earlier, later and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written.
 - It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
 
 Examples:
@@ -327,7 +328,8 @@ ivaldi extrude <design.json> add|change|remove <name> [sketch="..."] [distance=s
 
 - add needs sketch= and distance=. op=new (unless given) makes a new part; join adds to the part into= names, cut takes out of it.
 - op=intersect, with add only, keeps what the new shape and the part into= names share. It makes two steps: the new shape, and the Combine that crosses them.
-- way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect comes toward you and a cut goes away from you.
+- way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch, the other way round for one opened from a DXF, which does not say which side is out.
+- change keeps the way it goes, unless it turns a part or a join into a cut or a cut into one of those: then the way is as for a new one, and the answer says so.
 - distance= is inches or a formula with the design's named sizes, which is kept as typed so the part follows the size.
 - material= is what a new part is made of, from the list on screen: steel (unless given), aluminum, pine, black walnut, red oak, white oak, sugar maple, stainless steel or brass. Brass has no known weight yet, and the answer says so.
 - Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.

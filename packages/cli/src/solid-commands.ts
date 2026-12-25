@@ -2,11 +2,12 @@
 // This file only reads what was typed. Core draws the shapes (placeShape, the tools the screen draws with) and says what a
 // step may be, the solid modeller tries every change before it is kept, and saveVersion is the save.
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { buildAround, checkKept, decimal, PrecisionRefusal, Refusal, sketchTools as T, solidsWeight, solidsWith, SOLID_MATERIALS, typedSize, walk, weight, withMaterial, type Design, type DrawnSketch, type DrawnStep, type SolidPart } from "@gerarden-cad/core";
 import { either, FARTHEST, SMALLEST } from "@gerarden-cad/core/drawn-common";
 import { placeShape, type Caught } from "@gerarden-cad/core/sketch-draw";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
-import { follow, kept, mustBuild, named, refused, SETTING, settings, size, without, type DrawnArgs } from "./drawn-commands.ts";
+import { follow, kept, mustBuild, named, refused, SETTING, settings, size, stillBuilds, useInstead, without, type DrawnArgs } from "./drawn-commands.ts";
 import { COMMANDS } from "./guide.ts";
 import { saveVersion, solvedDrawing, type Answer } from "./index.ts";
 
@@ -126,6 +127,10 @@ function put(kind: string, step: Fields, words: [string, string][], adding: bool
       throw new Refusal(`"${name}": ${kind === "extrude" ? "an" : "a"} ${kind} takes ${Object.keys(reads).join("=, ")}=${adding ? "" : ", and name= to rename it"}, not ${key}=.`);
     } else step[key] = reads[key]!(`${key}=`, typed);
   }
+  const { op, into } = step;
+  if (kind !== "combine" && op !== undefined && op !== "new" && words.some(([k]) => k === "material")) {
+    throw new Refusal(`"${name}": op=${op} changes "${into ?? "a part"}", so it has no material of its own: give material= to that part.`);
+  }
   const missing = Object.keys(need).filter((k) => step[k] === undefined);
   if (missing.length) throw new Refusal(`"${name}": give ${missing.map((k) => `${k}=`).join(", ")} for a new ${kind}, for example ${missing.map((k) => need[k]).join(" ")}.`);
 }
@@ -146,9 +151,7 @@ async function modellerAgrees(old: Design, next: Design, made: Set<string>): Pro
   if (unseen) throw new Refusal(`The solid modeller did not look at this change, so it is not known whether it builds. ${unseen}`.replace(/\.?$/, "."));
   const mine = notBuilt.find((s) => made.has(s.name));
   if (mine) throw new Refusal(say(mine.name, mine.why!));
-  if (!notBuilt.length) return;
-  const before = new Set((await lookOver(old)).notBuilt.map((s) => s.name)), broke = notBuilt.find((s) => !before.has(s.name));
-  if (broke) throw new Refusal(`With this change "${broke.name}" would no longer build: ${broke.why!.replace(/\.$/, "")}.`);
+  await stillBuilds(old, notBuilt);
 }
 
 /** The solids of a design as the modeller measured them, and what the whole design weighs: null while one of them has no known weight. */
@@ -166,8 +169,12 @@ function changedSolids(before: SolidPart[], after: SolidPart[]): string[] {
     ...before.filter((s) => !after.some((x) => x.name === s.name)).map((s) => `  ${s.name} is no longer a part of its own (was ${was.get(s.name)})`)];
 }
 
-/** The drawn list after what was typed, the steps it made, and a new name if one was given. */
-async function changed(a: DrawnArgs, old: Design, action: string, name: string, words: [string, string][], unnamed: string): Promise<{ next: DrawnStep[]; made: Set<string>; renamed?: { from: string; to: string } }> {
+/** The design before, with the new name in it, to compare the one after with. */
+const renamedIn = (d: Design, renamed?: { from: string; to: string }): Design => (renamed
+  ? { ...d, drawn: follow(d.drawn!, renamed.from, renamed.to).map((s) => (s.name === renamed.from ? { ...s, name: renamed.to } : s)) } : d);
+
+/** The drawn list after what was typed, the steps it made, a new name if one was given, and what else to say. */
+async function changed(a: DrawnArgs, old: Design, action: string, name: string, words: [string, string][], unnamed: string): Promise<{ next: DrawnStep[]; made: Set<string>; renamed?: { from: string; to: string }; said?: string[] }> {
   const kind = a.command, list = old.drawn ?? [], shapes = Object.keys(a.many).length > 0;
   if (action === "add") {
     const step: Fields = kind === "sketch" ? { ...T.newSketch(name, "top", [0, 0, 0], true), plane: undefined } : { kind, name };
@@ -186,22 +193,34 @@ async function changed(a: DrawnArgs, old: Design, action: string, name: string, 
     return { next: [...list, shape as unknown as DrawnStep, { kind: "combine", name: cross, into, tool: name, op } as DrawnStep], made: new Set([name, cross]) };
   }
   const found = named(list, name, unnamed);
-  if (found.kind !== kind) throw new Refusal(`"${found.name}" is made with ${found.kind}, not ${kind}: use ivaldi ${found.kind in COMMANDS ? found.kind : "step"} "${a.pos[0]}" ...`);
+  if (found.kind !== kind) throw new Refusal(`"${found.name}" is made with ${found.kind}, not ${kind}: ${useInstead(found, a.pos[0]!)}`);
   if (action === "remove") return { next: without(list, found, a.pos[0]!), made: new Set() };
   if (!words.length && !shapes) throw new Refusal(`Say what to change, as name=value.\nUsage: ${COMMANDS[kind]!.usage}`);
-  let step: Fields = { ...found };
-  // A material goes on last, by the rule the screen's list uses: what a Join used up follows.
-  const picked = words.findLast(([k]) => k === "material")?.[1];
-  put(kind, step, words.filter(([k]) => k !== "material"), false);
+  const was = found as unknown as Fields;
+  let step: Fields = { ...was };
+  put(kind, step, words, false);
   if (step.op === "intersect" && kind !== "combine") throw new Refusal(`"${found.name}": op=intersect works with add only. To cross it with another part, use ivaldi combine "${a.pos[0]}" add ... op=intersect.`);
-  if (step.op === "new") delete step.into;
-  if (kind === "extrude" && step.op !== (found as { op?: string }).op && !words.some(([k]) => k === "way")) step.way = wayOf(step, list); // as on screen, a new part turned into a cut goes the other way
+  if (step.op === "new") { delete step.into; if (was.op === undefined) delete step.op; } // a new part already
+  // As on screen, a new part or a join turned into a cut goes the other way, and back. Nothing else turns one round.
+  const said: string[] = [];
+  if (kind === "extrude" && (step.op === "cut") !== (was.op === "cut") && was.way !== "both" && !words.some(([k]) => k === "way")) {
+    step.way = wayOf(step, list);
+    if (step.way !== (was.way ?? "away")) said.push(`  "${String(step.name)}" now goes ${step.way === "toward" ? "toward you" : "away from you"}, as ${step.op === "cut" ? "a cut" : step.op === "join" ? "a join" : "a new part"} does unless way= says another.`);
+  }
   if (shapes) step = await draw(step as unknown as DrawnSketch, a.many) as unknown as Fields;
+  const to = String(step.name), made = new Set([to]), renamed = to === found.name ? undefined : { from: found.name, to };
+  // The new name and the rest first, the material last by the rule the screen's list uses: what a Join used up follows.
+  const picked = words.some(([k]) => k === "material") ? String(step.material) : undefined;
+  if (picked !== undefined) { if (was.material === undefined) delete step.material; else step.material = was.material; }
   let next = list.map((s) => (s === found ? step as unknown as DrawnStep : s));
-  const to = String(step.name);
-  if (picked !== undefined) next = withMaterial(next, (await measured(old)).solids.map((s) => (s.name === found.name ? to : s.name)), to, material("material=", picked));
-  if (to === found.name) return { next, made: new Set([to]) };
-  return { next: follow(next, found.name, to), made: new Set([to]), renamed: { from: found.name, to } };
+  if (renamed) next = follow(next, found.name, to);
+  if (picked !== undefined) {
+    const on = { ...old, drawn: next.map((s) => (s.name === to && s.off ? { ...s, off: false } as DrawnStep : s)) }, there = (await measured(on)).solids.map((s) => s.name);
+    if (!there.includes(to)) await modellerAgrees(renamedIn(old, renamed), on, made); // it does not build: that is said, not that it is no solid
+    next = withMaterial(next, there, to, picked);
+  }
+  if (isDeepStrictEqual(next, list)) throw new Refusal(`"${found.name}" is like that already, so nothing changes.`);
+  return { next, made, said, ...(renamed ? { renamed } : {}) };
 }
 
 /** ivaldi sketch, extrude, revolve, hole, fillet, chamfer, shell and combine: <design.json> add|change|remove <name> ... */
@@ -212,12 +231,13 @@ export async function solidCommand(a: DrawnArgs, who: () => { by: string; why: s
   if (action === "add" && SETTING.test(name)) throw new Refusal(`${unnamed}: "${name}" reads as a setting.\n${usage}`);
   if (action === "remove" && (more.length || Object.keys(a.many).length)) throw new Refusal(`"remove" takes only the name.\n${usage}`);
   const w = who(), old = kept(file), out = a.opt["--out"], version = a.opt["--version"]?.trim();
-  let next: DrawnStep[];
+  let next: DrawnStep[], said: string[] = [];
   try {
     const did = await changed(a, old, action, name, settings(more, TAKES[a.command]!.need[Object.keys(TAKES[a.command]!.need).at(-1)!]), `${unnamed}.\n${usage}`);
+    said = did.said ?? [];
     mustBuild(old, did.next, did.made, did.renamed);
     next = ((await solvedDrawing({ ...old, drawn: did.next })) as DrawnStep[] | undefined) ?? did.next;
-    await modellerAgrees(did.renamed ? { ...old, drawn: follow(old.drawn!, did.renamed.from, did.renamed.to).map((s) => (s.name === did.renamed!.from ? { ...s, name: did.renamed!.to } : s)) } : old, { ...old, drawn: next }, did.made);
+    await modellerAgrees(renamedIn(old, did.renamed), { ...old, drawn: next }, did.made);
   } catch (e) {
     if (!(e instanceof Refusal) || /Nothing was written\.$/.test(e.message)) throw e;
     throw refused(e.message.includes(`"${name}"`) ? e.message : `"${name}": ${e.message}`); // a box that is no good is said with its step
@@ -225,7 +245,7 @@ export async function solidCommand(a: DrawnArgs, who: () => { by: string; why: s
   const before = await measured(old);
   const answer = await saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);
   const after = await measured(answer.json.design as Design), lines = answer.text.split("\n");
-  lines.splice(lines.findIndex((l) => /^ {2}\d+ parts, /.test(l)), 0, ...changedSolids(before.solids, after.solids));
+  lines.splice(lines.findIndex((l) => /^ {2}\d+ parts, /.test(l)), 0, ...said, ...changedSolids(before.solids, after.solids));
   return {
     ...answer, text: lines.join("\n"),
     json: { ...answer.json, weightLb: after.weightLb, solids: after.solids.map(fact), before: { weightLb: before.weightLb, solids: before.solids.map(fact) } },

@@ -23,7 +23,8 @@ const VERBS: Record<string, string[]> = {
 const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
 /** Words added to core's refusal, saying what to type. */
 const HINTS: [RegExp, string][] = [
-  [/runs off the plate|runs into|overlap/, "Move it or make the plate bigger: --hole x,y,size or --slot x,y,long,wide, or w= and h=."],
+  [/runs off the plate|runs into|\d overlap\.$/, // core's words for the cut-outs of a plate, not the modeller's for two solids
+     "Move it or make the plate bigger: --hole x,y,size or --slot x,y,long,wide, or w= and h=."],
   [/are called "/, "Type another name."],
   [/is not a named size|was expected/, SIZE_HINT],
   [/which is not fully sized/, "Size the sketch on screen."],
@@ -228,7 +229,10 @@ function resized(old: Design, action: string, typed: string, words: [string, str
 /** A size reaches steps nobody named here, so the template, the list and the solid modeller all try it before the save: no step that built may stop. */
 async function sizesHold(old: Design, next: Design): Promise<void> {
   buildAround(checkKept(next));
-  const stuck = (await lookOver(next)).notBuilt;
+  await stillBuilds(old, (await lookOver(next)).notBuilt);
+}
+/** No step that built before may stop. stuck: the steps that do not build now. One that did not build before is let be, so a broken design can be mended step by step. */
+export async function stillBuilds(old: Design, stuck: readonly { name: string; why?: string }[]): Promise<void> {
   if (!stuck.length) return;
   const before = new Set((await lookOver(old)).notBuilt.map((s) => s.name)), broke = stuck.find((s) => !before.has(s.name));
   if (broke) throw new Refusal(`With this change "${broke.name}" would no longer build: ${broke.why!.replace(/\.$/, "")}.`);
@@ -244,6 +248,9 @@ export function named(list: readonly DrawnStep[], name: string, unnamed: string)
   if (SETTING.test(name)) throw new Refusal(unnamed);
   throw new Refusal(`There is no drawn step called "${name}". ${list.length ? `The steps are: ${list.map((s) => `${s.name} (${s.kind})`).join(", ")}.` : "There are no drawn steps yet."}`);
 }
+
+/** The command a step is changed with, for one typed after another command. */
+export const useInstead = (found: DrawnStep, file: string) => `use ivaldi ${found.kind in COMMANDS ? found.kind : "step"} "${file}" ...`;
 
 const USES = ["plate", "sketch", "into", "tool"];
 /** The list after a step got a new name: whatever is made from it follows (E16). */
@@ -315,7 +322,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   } else {
     const found = named(list, name, `${unnamed}.\n${usage}`), i = list.indexOf(found);
     if (a.command !== "step" && found.kind !== a.command) {
-      throw new Refusal(`"${found.name}" is a ${found.kind}, not a ${a.command}: use ivaldi ${found.kind === "plate" || found.kind === "member" ? found.kind : "step"} "${file}" ...`);
+      throw new Refusal(`"${found.name}" is made with ${found.kind}, not ${a.command}: ${useInstead(found, file)}`);
     }
     if (action === "change") {
       if (!typedMore) throw new Refusal(`Say what to change, as name=value.\n${usage}`);
@@ -347,6 +354,9 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   // never saved on. Turning a step off is how such a design is put right, so that is saved even while another step fails.
   try { next = ((await solvedDrawing({ ...old, drawn: next })) as DrawnStep[] | undefined) ?? next; }
   catch (e) { if (action !== "off") throw e instanceof Refusal ? refused(e.message) : e; }
+  if (action === "earlier" || action === "later" || action === "remove") {
+    try { await stillBuilds(old, (await lookOver({ ...old, drawn: next })).notBuilt); } catch (e) { throw e instanceof Refusal ? refused(e.message) : e; }
+  }
 
   return saveVersion(old, {}, w, where, next);
 }

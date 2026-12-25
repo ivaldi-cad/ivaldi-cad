@@ -41,7 +41,7 @@ async function no(dir: string, argv: string[], words: RegExp) {
   assert.match(r.text, words, argv.join(" "));
   assert.deepEqual(everything(dir), before, `${argv.join(" ")} was refused and still wrote`);
 }
-const blank = async () => (await ok(["new", "blank@1", "--customer", "Shop Stock", "--job", "Solids", "--item", "Foot"])).file;
+const blank = async (item = "Foot") => (await ok(["new", "blank@1", "--customer", "Shop Stock", "--job", "Solids", "--item", item])).file;
 const near = (got: number | null, want: number) => assert.ok(got !== null && Math.abs(got - want) < 1e-4, `${got}, not ${want}`);
 /** The one solid of an answer, by its hand worked volume and what it is made of. */
 function one(solids: Solid[], name: string, volume: number, density = STEEL) {
@@ -162,4 +162,104 @@ test("what cannot be done is refused by the step's name and the place, and nothi
     [["sketch", "change", "Bolt", "--circle", "30,2,1"], /Bolt hole/], // now it misses the block
     [["combine", "add", "One", "op=join", "into=Block", "tool=Block"], /"One"/],
   ] as [string[], RegExp][]) { const [command, ...rest] = argv; await no(dir, [command!, file, ...rest], words); }
+}));
+
+// ---- the review of this step, each one run as it was found
+const POST = ["sketch", "add", "Post outline", "plane=top", "at=0,0,1", "--rect", "1,1,2,2"], post = ["extrude", "add", "Post", "sketch=Post outline", "distance=2"];
+const step = (d: Design, name: string) => d.drawn!.find((s) => s.name === name) as unknown as Record<string, unknown>;
+
+test("a change keeps the way an extrude goes, and says so when a part turned into a cut goes the other way", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [OUTLINE, [...BLOCK, "way=away"], POST, [...post, "way=away"]]);
+  const deeper = await ok(["extrude", file, "change", "Block", "distance=2", "op=new", "--version", "v20"]);
+  assert.deepEqual(step(deeper.design, "Block"), { ...block, distance: 2, way: "away" });
+  const joined = await ok(["extrude", file, "change", "Post", "op=join", "into=Block", "distance=3/2", "--version", "v30"]);
+  assert.equal(step(joined.design, "Post").way, "away");
+  assert.doesNotMatch(joined.text, /now goes/);
+  assert.equal(step((await ok(["extrude", joined.file, "change", "Post", "op=new", "--version", "v40"])).design, "Post").way, "away");
+  await no(dir, ["extrude", file, "change", "Block", "op=new"], /"Block" is like that already, so nothing changes/);
+
+  const up = await build(await blank("Up"), [OUTLINE, BLOCK, POST, post]);
+  const cut = await ok(["extrude", up.file, "change", "Post", "op=cut", "into=Block", "distance=1/4"]);
+  assert.equal(step(cut.design, "Post").way, "away");
+  assert.match(cut.text, /"Post" now goes away from you, as a cut does unless way= says another/);
+  one(cut.solids, "Block", 24 - 4 / 4);
+  const back = await ok(["extrude", cut.file, "change", "Post", "op=new"]);
+  assert.match(back.text, /"Post" now goes toward you, as a new part does/);
+}));
+
+test("a material is refused where a step has none of its own: intersect, join and cut", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [OUTLINE, BLOCK, POST, HALF]);
+  for (const op of ["intersect", "join", "cut"]) for (const [tool, more] of [["extrude", ["sketch=Post outline", "distance=1"]], ["revolve", ["sketch=Half", "axis=y"]]] as const) for (const material of ["aluminum", "steel"]) {
+    await no(dir, [tool, file, "add", "Shared", ...more, `op=${op}`, "into=Block", `material=${material}`], new RegExp(`"Shared": op=${op} changes "Block", so it has no material of its own`));
+  }
+}));
+
+test("a material is not a setting of a sketch or of a tool that makes no part, with change as with add", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT, DRILL]);
+  for (const material of ["aluminum", "cheese"]) {
+    await no(dir, ["hole", file, "change", "Bolt hole", `material=${material}`], /"Bolt hole": a hole takes sketch=, into=, depth=, and name= to rename it, not material=/);
+    await no(dir, ["sketch", file, "change", "Outline", `material=${material}`], /"Outline": a sketch takes .* not material=/);
+  }
+  let versions = 20;
+  const plain = await build(await blank("Plain"), [OUTLINE, BLOCK, POST, post]);
+  for (const [tool, ...more] of [["fillet", "into=Block", "edges=Z", "r=1/4"], ["chamfer", "into=Block", "edges=Z", "d=1/4"], ["shell", "into=Block", "open=top", "thickness=1/4"], ["combine", "op=join", "into=Block", "tool=Post"]]) {
+    const made = await ok([tool!, plain.file, "add", "It", ...more, "--version", `v${versions++}`]);
+    await no(dir, [tool!, made.file, "change", "It", "material=aluminum"], new RegExp(`"It": a ${tool} takes .* not material=`));
+  }
+}));
+
+test("a joined solid takes a new name and a material in one change, and so does a step that is off", () => inTemp(async () => {
+  const joined = await build(await blank(), [OUTLINE, BLOCK, POST, post, ["combine", "add", "Joined", "op=join", "into=Block", "tool=Post"]]);
+  const foot = await ok(["extrude", joined.file, "change", "Block", "name=Foot", "material=aluminum", "--version", "v50"]);
+  assert.deepEqual(["Foot", "Post"].map((n) => step(foot.design, n).material), ["aluminum", "aluminum"]);
+  assert.equal(step(foot.design, "Joined").into, "Foot");
+  one(foot.solids, "Foot", 24 + 8, ALUMINUM);
+  const off = await ok(["step", joined.file, "off", "Block", "--version", "v60"]), painted = await ok(["extrude", off.file, "change", "Block", "material=aluminum"]);
+  assert.deepEqual([step(painted.design, "Block").off, step(painted.design, "Block").material, step(painted.design, "Post").material], [true, "aluminum", "aluminum"]);
+  one((await build(painted.file, [["step", "on", "Block"], ["extrude", "change", "Block", "distance=1", "name=Base"]])).solids, "Base", 32, ALUMINUM);
+}));
+
+test("a cut turned into a part of its own takes a material in the same change", () => inTemp(async () => {
+  const cut = await build(await blank("Pocket"), [OUTLINE, BLOCK, POST, ["extrude", "add", "Pocket", "sketch=Post outline", "distance=1/4", "op=cut", "into=Block"], ["extrude", "change", "Pocket", "op=new", "material=aluminum"]]);
+  one(cut.solids, "Pocket", 1, ALUMINUM);
+  one(cut.solids, "Block", 24);
+}));
+
+test("a step moved or taken out may not stop one that built before, and a design that is broken already can still be mended that way", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT, ["fillet", "add", "Round", "into=Block", "edges=Z", "r=1/4"], DRILL]);
+  await no(dir, ["step", file, "earlier", "Bolt hole"], /With this change "Round" would no longer build: /);
+  await no(dir, ["step", file, "later", "Round"], /With this change "Round" would no longer build: /);
+  const boss = await build(await blank("Boss"), [OUTLINE, BLOCK, POST, [...post, "op=join", "into=Block"], ["sketch", "add", "Pin", "plane=top", "at=0,0,3", "--circle", "2,2,1/2"], ["hole", "add", "Pin hole", "sketch=Pin", "into=Block", "depth=1"]]);
+  await no(dir, ["step", boss.file, "remove", "Post"], /With this change "Pin hole" would no longer build: /);
+
+  // The same list as an older program could have written it: the hole before the round, and a second hole in the air.
+  const drawn = (await ok(["extrude", file, "change", "Block", "distance=2", "--version", "v70"])).design.drawn!, at = drawn.findIndex((s) => s.name === "Round");
+  const broken = path.join(dir, "Broken v1.json"), air = [{ ...onScreen("Air", "top", [40, 0, 0], ["circle", [0, 0], [1, 0]]) }, { kind: "hole", name: "Missed", sketch: "Air", into: "Block", depth: "through" }];
+  fs.writeFileSync(broken, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Broken", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [...drawn.toSpliced(at, 1), drawn[at], ...air] }));
+  const mended = await build(broken, [["step", "earlier", "Round"], ["step", "remove", "Missed"]]);
+  assert.doesNotMatch(mended.text, /not built|does not build/);
+}));
+
+test("a refusal of a solid says nothing about plates, and a plate's own still says what to type", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [OUTLINE, BLOCK, POST, post]);
+  const hint = /--hole|w= and h=/;
+  for (const line of [["extrude", file, "add", "Wrong", "sketch=Post outline", "distance=1", "way=toward", "op=cut", "into=Block"], ["combine", file, "add", "Wrong", "op=cut", "into=Block", "tool=Post"], ["combine", file, "add", "Wrong", "op=intersect", "into=Block", "tool=Post"]]) {
+    await no(dir, line, /"Wrong".*overlap/);
+    assert.doesNotMatch((await run([...line, ...WHO])).text, hint);
+  }
+  await no(dir, ["plate", file, "add", "Base", "stock=sheet 11ga", "at=0,0,0", "w=12", "h=8", "--hole", "3,3,1", "--hole", "3.5,3,1"], /holes 1 and 2 overlap\. .*--hole x,y,size/);
+}));
+
+test("a plate or member command on a solid names the solid's own command", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [OUTLINE, BLOCK]);
+  await no(dir, ["plate", file, "change", "Block", "w=5"], /"Block" is made with extrude, not plate: use ivaldi extrude /);
+  await no(dir, ["member", file, "change", "Outline", "stock=tube 1x1 16ga"], /"Outline" is made with sketch, not member: use ivaldi sketch /);
+}));
+
+test("a sketch opened from a DXF is pushed away from you when the way is not said, as on screen, and the help says so", () => inTemp(async (dir) => {
+  // As ivaldi open keeps one: no side of it is said to be out. next/draw.tsx outOf reads the same thing on screen.
+  const { toward: _, ...from } = onScreen("rect", "top", [0, 0, 0], ["rect", [0, 0], [6, 4]]), file = path.join(dir, "Dxf v1.json");
+  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Dxf", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [from] }));
+  assert.equal(step((await ok(["extrude", file, "add", "Block", "sketch=rect", "distance=1"])).design, "Block").way, "away");
+  assert.match((await run(["help", "extrude"])).text, /the other way round for one opened from a DXF/);
 }));
