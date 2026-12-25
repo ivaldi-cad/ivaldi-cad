@@ -180,6 +180,25 @@ test("a path with a slight corner that crosses itself is told so", () => {
   assert.match(step!.message!, /runs through itself/);
 });
 
+test("a point of a path that is not two numbers is refused by name, not trimmed to fit", () => {
+  const rule = "each point of it is two numbers", refused = (path: unknown, from: unknown, ...words: string[]) => {
+    const { steps: [step] } = replay([{ op: "sweep", plane: floor, from, path, profile: { outer: rect(-0.5, -0.5, 0.5, 0.5) }, mode: "new" } as Feature]);
+    assert.equal(step!.status, "broken", `${JSON.stringify([from, path])} built ${step!.volume} cu in`);
+    for (const w of words) assert.ok(step!.message!.includes(w), `${JSON.stringify([from, path])}: ${step!.message}`);
+  };
+  // Drawn to rise 0.04 in, it came out flat.
+  refused([{ line: [5, 0, 0] }, { line: [10, 0, 0.04] }], [0, 0, 0], "the path starts at (0, 0, 0)", rule, "tilt the plane");
+  refused([{ line: [5, 0] }, { line: [10, 0, 0.04] }], [0, 0], "piece 2 of the path, a line, ends at (10, 0, 0.04)", rule);
+  refused([{ line: [5, 0, 0] }], [0, 0], "piece 1 of the path, a line, ends at (5, 0, 0)", rule);
+  refused([{ line: [5, 0] }, { arc: { via: [7, 1, 0.3], to: [8, 3] } }], [0, 0], "piece 2 of the path, an arc, passes through (7, 1, 0.3)", rule);
+  refused([{ line: [5, 0] }, { arc: { via: [7, 1], to: [8, 3, 0.3] } }], [0, 0], "piece 2 of the path, an arc, ends at (8, 3, 0.3)", rule);
+  refused([{ line: [5, 0] }], undefined, "the path starts at (nothing)", rule);
+  for (const [point, read] of [[[5], "(5)"], [[], "()"], [["5", "0"], '("5", "0")'], [[5, null], "(5, nothing)"], [[5, NaN], "(5, NaN)"], [[Infinity, 0], "(Infinity, 0)"], [7, "(7)"], ["far", '("far")']] as const) refused([{ line: point }], [0, 0], `ends at ${read}`, rule);
+  refused([{ arc: { to: [4, 0] } }], [0, 0], "passes through (nothing)", rule);
+  for (const piece of [{ line: [5, 0], arc: { via: [2, 1], to: [4, 0] } }, { spline: [[2, 1], [4, 0]] }, { line: null }, null, 5]) refused([{ line: [5, 0] }, piece], [0, 0], "piece 2 of the path is not one line or one arc");
+  for (const path of [[], undefined, {}]) refused(path, [0, 0], "the path is empty");
+});
+
 const over = (x: number, z: number): PlaneSpec => ({ origin: [x, 0, z], x: [1, 0, 0], normal: [0, 0, 1] });
 for (const [what, holes, moves, wall] of [
   ["bar along three legs", [], [{ go: 5 }, { turn: 0.003 }, { go: 5 }, { turn: 0.002 }, { go: 5 }], 1],
