@@ -374,3 +374,80 @@ test("a size that is refused says why until something else is said, also when th
   await p.locator(".nx .word").filter({ hasNotText: about }).waitFor();
   await who.close();
 });
+
+test("a size undone before the solver has answered stays undone when the answer comes, and Redo gives it again, in whatever order they come (step S12)", async () => {
+  const who = await person(), p = await open(who), A = "Block outline", B = "Slab outline";
+  await start(p, "Quick undo", [...held("Block", 6, 4, 1), ...held("Slab", 3, 2, 1)]);
+  let gate = Promise.resolve(), asks = 0, refused = false;
+  await p.route("**/api/solve", async (r) => {
+    asks++;
+    const wait = gate, got = await r.fetch();
+    await wait;
+    await r.fulfill(refused ? { json: { ok: false, refusal: "It cannot be there." } } : { response: got }).catch(() => {});
+  });
+  const edit = async (name: string) => { await step(p, name).dblclick(); await size(p, "Width").waitFor(); await p.locator(".tools.drawing").waitFor(); };
+  const sketch = async (name: string, words: RegExp | string) => { await step(p, name).locator(".mono").filter({ hasText: words }).waitFor(); await done(p, 4); };
+  /** These sizes are typed and the sketch is left, all before the solver answers. Gives back what lets the answers come. */
+  const typed = async (...sizes: [string, string][]) => {
+    await edit(A);
+    await p.locator(".tools [role=status]").getByText(/loose|Sizes set/).waitFor(); // it has answered for the sketch as it was
+    let go!: () => void;
+    gate = new Promise((r) => { go = r; });
+    for (const [label, n] of sizes) { await size(p, label).fill(n); await p.keyboard.press("Enter"); }
+    await use(p, "finish");
+    return async () => { const last = asks; go(); gate = Promise.resolve(); await p.waitForLoadState("networkidle"); await frames(p); return asks - last; };
+  };
+  const undone = () => p.locator('[data-tool="undo"]').isDisabled();
+
+  let answer = await typed(["Width", "7"]);
+  await use(p, "undo");
+  await sketch(A, "6 x 4");
+  assert.equal(await answer(), 0, "nothing goes round");
+  await sketch(A, "6 x 4");
+  assert.match((await word(p))!, /^Undid/, "the answer wipes nothing that was said since");
+  await use(p, "redo");
+  await sketch(A, "7 x 4");
+  await use(p, "undo");
+  await sketch(A, "6 x 4");
+  assert.ok(await undone(), "the size and its answer are one change");
+
+  answer = await typed(["Width", "8"]);
+  await use(p, "undo"); await use(p, "redo");
+  await answer();
+  await sketch(A, "8 x 4");
+  await use(p, "undo");
+
+  answer = await typed(["Width", "9"], ["Height", "5"]);
+  await use(p, "undo");
+  await answer();
+  await sketch(A, "9 x 4");
+  await use(p, "redo");
+  await sketch(A, "9 x 5");
+  await use(p, "undo"); await use(p, "undo");
+
+  answer = await typed(["Width", "10"]);
+  await edit(B);
+  await answer();
+  await use(p, "finish");
+  await sketch(A, "10 x 4");
+  await use(p, "undo");
+
+  answer = await typed(["Width", "11"]);
+  await use(p, "oldscreen");
+  await p.keyboard.press("Control+z"); await p.keyboard.press("Control+y");
+  await answer();
+  await p.getByRole("button", { name: "Try the new screen" }).click();
+  await sketch(A, "11 x 4");
+  await use(p, "undo");
+
+  // Redo gives a size that the solver then refuses: it is taken back and said, as when it was typed.
+  answer = await typed(["Width", "12"]);
+  await use(p, "undo");
+  await answer();
+  refused = true;
+  await use(p, "redo");
+  await says(p, /It cannot be there\./);
+  await sketch(A, "6 x 4");
+  assert.ok(await undone());
+  await who.close();
+});

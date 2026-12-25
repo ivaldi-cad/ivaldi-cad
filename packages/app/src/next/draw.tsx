@@ -75,15 +75,18 @@ function put(c: Ctx, s: Screen, k: DrawnSketch, good = k, group?: object): void 
  * fights the others is taken back and said. Only the newest ask is listened to.
  */
 export async function change(c: Ctx, s: Screen, was: DrawnSketch, now: DrawnSketch): Promise<void> {
-  const good = goodFor(s, was);
   if (JSON.stringify(now) === JSON.stringify(was)) now = was;
+  const owed = now === was ? s.live.owed.get(now) : undefined, good = owed?.good ?? goodFor(s, was);
   // What was said before goes now, not when the answer comes: that may be after a refusal nobody has read yet (step S12). A sketch that is just back has nothing old to wipe.
   if (s.good.current) s.say(null);
   // The empty sketch and its first shape are one change. A solver correction belongs to the same gesture.
-  const group = Object.keys(was.items).length ? {} : was;
+  const group = owed?.group ?? (Object.keys(was.items).length ? {} : was);
+  if (now !== was) s.live.owed.set(now, { good, group });
   put(c, s, now, good, group);
   const a = await ask(s, now);
   if (!a) return;
+  c = s.live.c; // Undo and Redo on the old screen made it another one, which alone may write
+  s.live.owed.delete(now);
   if (typeof a === "string" || a.status !== "solved") { put(c, s, good, good, group); s.say(typeof a === "string" ? a : refusal(a), true, true); return; }
   const solved = JSON.stringify(a.sketch) === JSON.stringify(now) ? now : a.sketch;
   put(c, s, solved, solved, group);

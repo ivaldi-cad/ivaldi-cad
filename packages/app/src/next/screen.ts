@@ -1,9 +1,10 @@
 // What the new screen holds besides the design itself (step S3): what it remembers (keep.ts), and what is open right now.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import type { At } from "@gerarden-cad/core/sketch-tools";
 import type { FaceHit } from "../viewer.ts";
+import { change } from "./draw.tsx";
 import type { P2 } from "./page.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
 import type { Shape } from "./shapes.ts";
@@ -38,12 +39,13 @@ export const EMPTY: Hand = { from: null, text: {}, tip: null };
 /**
  * What outlives this screen while the old one is open: the newest state of the app, for an answer or a click that comes later;
  * what the hands were on here; a box of the old screen that only it can draw, which waits for the way back; and, while the
- * Whole job is open, where the timeline's marker was, and the tool taken from the bar that waits for it.
+ * Whole job is open, where the timeline's marker was, and the tool taken from the bar that waits for it. And every sketch
+ * changed that the solver has not answered for: the one to go back to when it is refused, and the change it is to Undo.
  */
-export interface Live { c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
+export interface Live { owed: WeakMap<DrawnSketch, { good: DrawnSketch; group: object }>; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
 /** Kept by the app itself, over both screens. Another design has nothing in the hand; the same one, saved, goes on. */
 export function useLive(c: Ctx): Live {
-  const live = useRef<Live>({ c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, back: null, then: null }).current;
+  const live = useRef<Live>({ owed: new WeakMap(), c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, back: null, then: null }).current;
   live.c = c;
   if (live.steps !== c.savedDrawn) {
     live.steps = c.savedDrawn;
@@ -107,6 +109,9 @@ export function useScreen(live: Live, go: Go, lost: boolean) {
   const look = kept.look === "auto" ? (dark ? "dark" : "light") : kept.look;
   /** Room for the short rules panel beside the part. */
   const roomy = useMedia("(min-width: 1500px) and (min-height: 820px)");
-  return { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, live, go, dark, look, roomy };
+  const s = { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, live, go, dark, look, roomy };
+  // Undo took a size back before the solver had answered, or another sketch was opened: once the design holds it again and no tool is open, it is asked again (step S12).
+  useLayoutEffect(() => { const k = doing ? undefined : live.c.sketches.find((k) => live.owed.has(k) && good.current?.of !== k); if (k) void change(live.c, s, k, k); }, [live.c.sketches, doing]);
+  return s;
 }
 export type Screen = ReturnType<typeof useScreen>;
