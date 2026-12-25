@@ -21,7 +21,7 @@
 import { v } from "../constants.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
-import { decimal, dimensionSize, EPS, fraction, IN_PER_FT } from "../units.ts";
+import { decimal, dimensionSize, fraction, IN_PER_FT } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
 import { type Box, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { stock, THICK_TOPS, TOP_WOODS as ALL_TOPS, isButcherBlock } from "../stock.ts";
@@ -226,7 +226,7 @@ export function build(params: Record<string, unknown>): Build {
 
   const parts: Part[] = [];
   const notes: string[] = [];
-  const offFloor = (z: number) => z > EPS ? `${dimensionSize(z)} off the floor` : "on the floor";
+  const offFloor = (z: number) => dimensionSize(z) === "0" ? "on the floor" : `${dimensionSize(z)} off the floor`;
   const steel = { finish: P.finish, ...(P.color ? { color: P.color } : {}), orderedBy: "Kyle or Tone" as const };
   let n = 0;
   const id = () => `p${++n}`;

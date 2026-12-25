@@ -36,6 +36,7 @@
 // of the top at X = 0, Y front to back with the front face of the top at Y = 0,
 // Z up with the floor at Z = 0 (R83).
 import { SLIDE_BLANKS, SLIDE_SIZES, v } from "../constants.ts";
+import { boxSize, orderedSize } from "../cutlist.ts";
 import { live, perRules } from "../rules/active.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { decimal, dimensionSize, fraction, fractionWithDecimal } from "../units.ts";
@@ -1983,7 +1984,6 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   const PLT = v("SLIDE_PLATE_T"), PLH = v("SLIDE_PLATE_H"), RH = v("DRAWER_RAIL_H");
   const py0 = f.faceY + v("SLIDE_PLATE_SHORT") / 2, py1 = f.backY - v("SLIDE_PLATE_SHORT") / 2;
   const by0 = f.faceY + 1;
-  const n2 = (x: number) => String(Number(x.toFixed(2)));
   const boxStock = stock("drawer box");
   if (boxStock.kind !== "item") throw new Error("drawer box is not a bought item");
   // One drawer in an opening ox0..ox1 x rz0..rz1: its slide plates, face, box, slides, strap and handle.
@@ -2006,7 +2006,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     const d3 = (x: number) => String(Number(x.toFixed(3)));
     const mb = (what: string, nmPart: string, box: Box): ItemBody => ({ name: `Maple Drawer ${nmPart} ${nm} ${what}`, what: nmPart.split(" ")[0]!.toLowerCase(), box });
     const boxItem: ItemPart = {
-      id: id(), shape: "item", role: `${role}.box`, assembly: "Drawers", name: `Drawer box ${n2(bw)}w x ${n2(dep)}d x ${n2(bh)}h`, stock: "drawer box", finish: "raw", process: "bought",
+      id: id(), shape: "item", role: `${role}.box`, assembly: "Drawers", name: `Drawer box ${orderedSize(bw)}w x ${orderedSize(dep)}d x ${orderedSize(bh)}h`, stock: "drawer box", finish: "raw", process: "bought",
       orderedBy: boxStock.orderedBy,
       where: "Drawer box, maple dovetail, ordered W x D x H (R14, R53)", qty: 1,
       bodies: [
@@ -2047,8 +2047,8 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   };
   /** A box's width in the notes: all of it, and as the cut list orders it, to two decimals (R53), when that is not all of it. */
   const boxWide = (box: ItemPart): string => {
-    const xs = box.bodies!.flatMap((b) => [b.box[0], b.box[1]]), w = Math.max(...xs) - Math.min(...xs);
-    return `${dimensionSize(w)} wide${n2(w) === decimal(w) ? "" : ` (ordered as ${n2(w)})`}`;
+    const [w] = boxSize(box);
+    return `${dimensionSize(w)} wide${String(orderedSize(w)) === decimal(w) ? "" : ` (ordered as ${orderedSize(w)})`}`;
   };
   for (const { b, i } of drawerBays) {
     const dr = b.drawers!;

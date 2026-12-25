@@ -56,6 +56,8 @@ test("a size that is no sixteenth has its exact size beside it, and one that is 
   assert.equal(dimensionSize(18.34375), "18-3/8 [18.3438]");
   assert.equal(dimensionSize(0.0085), "0.0085");
   assert.equal(dimensionSize(0), "0");
+  // Held to four decimals: less than 0.00005 off a sixteenth is that sixteenth, and off nothing is 0.
+  assert.deepEqual([0.00004, -0.00004, 12.125016666667, 12.12504, 12.12506, 0.00006].map(dimensionSize), ["0", "0", "12-1/8", "12-1/8", "12-1/8 [12.1251]", "0.0001"]);
   // Sums that miss a sixteenth by a hair in the computer: 0.30000000000000004 + 0.2, and one a hundred thousand times worse.
   assert.equal(dimensionSize(0.1 + 0.2 + 0.2), "1/2");
   assert.equal(dimensionSize(3.7 - 0.2), "3-1/2");

@@ -70,6 +70,9 @@ test("a size that would round to nothing is said as its decimal, and a rail on t
   const spine = (stretcher_z: number) => build("table.leg@1", { kind: "coffee", L: 48, D: 24, H: 18, lower: "stretcher", stretcher_z }).notes.at(-1)!;
   assert.match(spine(0), /^Spine stretcher on the floor: /);
   assert.match(spine(0.01), /^Spine stretcher 0\.0100 off the floor: /);
+  // Four decimals is all a note says: under half of the last one a rail is on the floor, never "0.0000 off the floor".
+  assert.match(spine(0.00004), /^Spine stretcher on the floor: /);
+  assert.match(spine(0.00006), /^Spine stretcher 0\.0001 off the floor: /);
   assert.match(build("bed.picket@1", { finish: "gold-satin", size: "queen", pickets: 58 }).notes[0]!, /, 0\.0085 clear between$/);
   assert.match(build("table.conference@1", { finish: "raw-permalac", size: "10ft" }).notes[1]!, /77-5\/16 \[77\.3204\] long, 1-3\/4 \[1\.7393\] from/);
 });

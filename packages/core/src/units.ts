@@ -8,9 +8,21 @@ import { evalFormula } from "./sizes.ts";
 /** Tolerance for "the same length" inside the program (inches). */
 export const EPS = 1e-6;
 
+/**
+ * The nearest whole number of steps of 1/`perInch`, a half up. A size read off the model carries last digits that come from where
+ * the part stands (12.004999999999995, 12.005000000000003), so they go first, to a millionth of an inch: on the half of a step
+ * equal parts would round apart. The printed fraction, the cut and saw lists, the laser pack and the drawer order read this.
+ */
+export function nearestStep(inches: number, perInch: number): number {
+  return Math.round(Math.round(inches * 1e6) / (1e6 / perInch)); // CAD: a millionth of an inch
+}
+
+/** A size without those last digits, the same for equal parts wherever they stand. */
+export const settled = (inches: number): number => nearestStep(inches, 1e6) / 1e6; // CAD: a millionth of an inch
+
 /** Nearest whole number of sixteenths. */
 export function toSixteenths(inches: number): number {
-  return Math.round(inches * 16);
+  return nearestStep(inches, 16);
 }
 
 /** True when the value sits on a sixteenth (to 1e-4"). */
@@ -52,9 +64,14 @@ export function fractionWithDecimal(inches: number): string {
   return rounded === "?" || Number.isInteger(Number(exact) * 16) ? rounded : `${rounded} [${exact}]`; // CAD: sixteenths to the inch
 }
 
-/** A size in words, on a drawing's lines and in every note: a real one that would read as zero gets its decimal alone, 0.0100. */
+/**
+ * A size in words, on a drawing's lines and in every note: a real one that would read as zero gets its decimal alone, 0.0100.
+ * It is held to four decimals, and that is enough: a size less than 0.00005 off a sixteenth reads as that sixteenth, so one
+ * less than 0.00005 off nothing is 0.
+ */
 export function dimensionSize(inches: number): string {
-  return Math.abs(inches) > EPS && toSixteenths(inches) === 0 ? inches.toFixed(4) : fractionWithDecimal(inches); // CAD: four decimal places on paper
+  const exact = Number(decimal(inches));
+  return exact && toSixteenths(inches) === 0 ? exact.toFixed(4) : fractionWithDecimal(inches); // CAD: four decimal places on paper
 }
 
 /**
