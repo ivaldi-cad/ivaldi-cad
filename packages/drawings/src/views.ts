@@ -57,6 +57,8 @@ export interface ViewLines {
   /** SVG path data in inches, x = u and y = -v (SVG's y runs down). */
   paths: string[];
   box: Box2;
+  /** The whole piece's sizes this view has to give besides its own, each from one end of it to the other (whole.ts). */
+  overall?: { axis: "h" | "v"; a: [number, number]; b: [number, number] }[];
 }
 
 /** One projected edge as SVG path data: a line exactly, a curve as a fine polyline (chords of 0.02 in at most). */
