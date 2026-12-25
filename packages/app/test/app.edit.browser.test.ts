@@ -329,6 +329,26 @@ test("the Sizes table: a named size drives a template setting through a formula,
   await p.waitForFunction((w) => !document.querySelector(".meta")?.textContent?.includes(`${w} lb`), w1).catch(async (e) => {
     throw new Error(`${e.message} meta=${await p.locator(".meta").textContent()} said=${await p.locator("[role=alert]").allTextContents()} comes=${await p.locator(".sizes-table td:nth-child(3)").allTextContents()}`);
   });
+  // One that uses itself is refused in its box, and the size keeps the value it had (step 2.34a).
+  const w2 = await weight();
+  await p.getByLabel("Value of size1").fill("SIZE1 + 1");
+  await p.getByLabel("Value of size1").press("Enter");
+  assert.equal(await p.locator(".sizes-table .refusal").textContent(), "size1 uses itself in its own formula, so it has no value.");
+  assert.deepEqual([await p.locator(".sizes-table tr[data-name=size1] td:nth-child(4)").textContent(), await weight()], ["45", w2]);
+  assert.match((await p.locator(".params .refusal").textContent())!, /Fix or clear size1 in Sizes before saving/);
+  await p.getByLabel("Value of size1").fill("45");
+  await p.getByLabel("Value of size1").press("Enter");
+  await p.locator(".sizes-table .refusal").waitFor({ state: "detached" });
+  // Two that go round in a circle: said in one sentence, the piece stays as it was and Save waits, until either is put right.
+  await p.getByRole("button", { name: "Add a size" }).click();
+  for (const [name, value] of [["size2", "size1 / 3"], ["size1", "size2 * 3"]] as const) { await p.getByLabel(`Value of ${name}`).fill(value); await p.getByLabel(`Value of ${name}`).press("Enter"); }
+  assert.equal(await p.locator(".sizes-table .refusal").textContent(), "size1 uses size2, and size2 uses size1, so neither has a value.");
+  assert.equal(await weight(), w2);
+  assert.equal(await p.getByRole("button", { name: /^Save as v/ }).isDisabled(), true);
+  await p.getByLabel("Value of size1").fill("45");
+  await p.getByLabel("Value of size1").press("Enter");
+  await p.locator(".sizes-table .refusal").waitFor({ state: "detached" });
+  await p.getByRole("button", { name: "Delete size2" }).click();
   // A size in use is not deleted: the table says what uses it.
   await p.getByRole("button", { name: "Delete size1" }).click();
   assert.match((await p.locator(".sizes-table .refusal").textContent()) ?? "", /used by setting L/);

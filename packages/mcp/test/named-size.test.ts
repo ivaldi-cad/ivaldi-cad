@@ -147,7 +147,10 @@ test("Part of E16, E37 and E40: what cannot be is refused in words by command an
   }
   // A ring, and a name that is not there.
   await refused(f, ["change", "W", "value=deck * 2"], change("W", { value: "deck * 2" }), /W uses deck, and deck uses W, so neither has a value\. Nothing was written/);
-  await refused(f, ["change", "leg", "value=leg + 1"], change("leg", { value: "leg + 1" }), /leg uses leg.*Nothing was written/);
+  await refused(f, ["change", "leg", "value=leg + 1"], change("leg", { value: "leg + 1" }), /^leg uses itself in its own formula, so it has no value\. Nothing was written\.$/);
+  await refused(f, ["add", "gap", "value=GAP / 2"], add("gap", { value: "GAP / 2" }), /^gap uses itself in its own formula, so it has no value\. Nothing was written\.$/);
+  const ring = written(dir, "Ring", [PANEL], [{ name: "W", value: 24 }, { name: "deck", value: "W / 2" }, { name: "leg", value: "deck / 6" }]);
+  await refused(ring, ["change", "W", "value=leg * 12"], change("W", { value: "leg * 12" }), /^W uses leg, leg uses deck, and deck uses W, so none of them has a value\. Nothing was written\.$/);
   await refused(f, ["add", "gap", "value=dekc / 2"], add("gap", { value: "dekc / 2" }), /size gap: "dekc" is not a named size or a setting\. The named sizes are W, deck, leg, lip, gap\. Nothing was written/);
   // A value that is no size (E40).
   await refused(f, ["change", "leg", "value="], change("leg", { value: "" }), /value= is empty/);

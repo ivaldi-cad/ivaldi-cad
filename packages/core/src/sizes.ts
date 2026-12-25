@@ -156,6 +156,12 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit): DrawnStep[] {
   });
 }
 
+const usesItself = (name: string) => new Refusal(`${name} uses itself in its own formula, so it has no value.`);
+/** Refuses a value for a named size that has the size's own name in it: no change of another size can put that right. */
+export function notItself(name: string, value: unknown): void {
+  if (typeof value === "string" && formulaNames(value).some((n) => n.toLowerCase() === name.toLowerCase())) throw usesItself(name);
+}
+
 /** Checks the named sizes list and works every size box out. Throws a Refusal in plain words. */
 export function resolveSizes(design: Design): Resolved {
   const sizes = design.sizes ?? [];
@@ -182,6 +188,7 @@ export function resolveSizes(design: Design): Resolved {
     const at = stack.indexOf(s.name);
     if (at >= 0) {
       const loop = stack.slice(at);
+      if (loop.length === 1) throw usesItself(s.name);
       const says = loop.map((n, j) => `${n} uses ${loop[(j + 1) % loop.length]}`);
       throw new Refusal(`${loop.length === 2 ? `${says[0]}, and ${says[1]}, so neither` : `${says.slice(0, -1).join(", ")}, and ${says.at(-1)}, so none of them`} has a value.`);
     }
