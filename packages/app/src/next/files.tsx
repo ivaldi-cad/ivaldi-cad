@@ -6,6 +6,7 @@ import { SaveBar } from "../params.tsx";
 import { draftKept } from "../rescue.ts";
 import { NotRecorded } from "../shop.tsx";
 import type { Ctx } from "../state.tsx";
+import { saveWaits } from "../settings.ts";
 import { onStillOpen, settle, stillOpen } from "../still-open.ts";
 import type { Screen } from "./screen.ts";
 import { pressTool, tool } from "./tools.tsx";
@@ -41,7 +42,8 @@ export function Files({ c, s }: { c: Ctx; s: Screen }) {
   return <>
     <p>{c.unconfirmedSave ? "The last save is not certain." : c.changes ? `${c.changes} change${c.changes === 1 ? "" : "s"} not saved. This browser keeps ${c.changes === 1 ? "it" : "them"} until you save.` : c.designs[c.pick]?.saved ? "Saved." : "This one is not saved as a job yet."}</p>
     {/* Not only once the piece is built: the version just saved is built anew, and what Save said would go. */}
-    {c.base && <SaveBar count={c.changes} held={!!c.refused} onUndo={c.undoAll} onSave={c.saveVersion} saving={c.saving} saveFor={c.saveFor} first={c.firstSave} form={c.form} setForm={c.setForm} />}
+    {saveWaits(c) && <p class="warn" role="status">{saveWaits(c)}</p>}
+    {c.base && <SaveBar count={c.changes} held={!!c.refused || !!saveWaits(c)} onUndo={c.undoAll} onSave={c.saveVersion} saving={c.saving} saveFor={c.saveFor} first={c.firstSave} form={c.form} setForm={c.setForm} />}
     <StillOpen c={c} />
     <div class="btns">
       <button onClick={() => pressTool(tool("new"), c, s)}>New design</button>

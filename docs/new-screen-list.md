@@ -10,21 +10,21 @@ Step S4 moves every tool to the new screen, and step S5 then deletes the old one
 
 | Job | works | goes to the old screen | later | missing | all | no test |
 |---|---|---|---|---|---|---|
-| 1. Templates, sizes and named sizes | 2 | 21 | 0 | 0 | 23 | 7 |
+| 1. Templates, sizes and named sizes | 23 | 0 | 0 | 0 | 23 | 0 |
 | 2. Plates, members and frames | 20 | 30 | 0 | 3 | 53 | 2 |
 | 3. Extrude, revolve, hole, fillet, chamfer, shell and combine | 13 | 14 | 2 | 5 | 34 | 3 |
 | 4. Checks, cut list, shop files, approval and renders | 20 | 6 | 0 | 11 | 37 | 4 |
 | 5. Sheet metal and the flat view | 3 | 7 | 0 | 3 | 13 | 1 |
 | 6. Looks, window sizes and the switch | 9 | 0 | 0 | 0 | 9 | 1 |
-| 7. Fits none of the S4 jobs | 87 | 14 | 0 | 19 | 120 | 8 |
-| **All** | 154 | 92 | 2 | 41 | 289 | 26 |
+| 7. Fits none of the S4 jobs | 88 | 14 | 0 | 18 | 120 | 8 |
+| **All** | 176 | 71 | 2 | 40 | 289 | 19 |
 
 - **works**: you can do it in the new screen.
 - **goes to the old screen**: the new screen has the button, and it opens the old screen at that tool.
 - **later**: the new screen has the button, and it only says that it comes later, though the old screen can do it today.
 - **missing**: nothing in the new screen leads to it, or it does not tell you.
 
-Of the 154 lines that work, 65 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
+Of the 176 lines that work, 63 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
 
 ## The ten most likely to be forgotten
 
@@ -39,7 +39,7 @@ Of the 154 lines that work, 65 have a browser test for the old screen only. S5 d
 9. **An old arc that moves.** The old screen warns before it opens a sketch whose arc is not as it was typed. The new one moves it without a word. Dragging a point and sizing between two points are gone too.
 10. **Small habits.** The name and size at the mouse, the spacebar for finding a tool, the versions in a row on the timeline, and twelve letters that no longer do what they did (table 7g). None is a tool, so none is on a list of tools.
 
-Close behind: Extrude half each way and a new profile for an extrude that is there; Try again when the list of templates fails; what a passing check expects; and the slider that pulls a piece apart just as far as you want.
+Close behind: Extrude half each way and a new profile for an extrude that is there; Try again when the list of templates fails (**put right by piece B2**); what a passing check expects; and the slider that pulls a piece apart just as far as you want.
 
 ## Suggested order for S4
 
@@ -59,7 +59,7 @@ Two lanes that share no file after piece 0. Lane A is what you make, lane B is w
 | Lane B, what you read and hand out | Files |
 |---|---|
 | B1. What must never be wrong or lost: the count on the bar (S5 waits for it), damaged work, a save nobody confirmed, a backup that was missed, a job record that could not be confirmed. **Done** | `bar.tsx`, `lists.tsx`, `files.tsx`, `whole.tsx` |
-| B2. Settings and named sizes, with Try again | new `settings.tsx`, `lists.tsx`, `tools-read.tsx`; the rules out of `packages/app/src/params.tsx` and `sizes.tsx` |
+| B2. Settings and named sizes, with Try again. **Done** | new `settings.tsx`, `lists.tsx`, `tools-read.tsx`; the rules out of `packages/app/src/params.tsx` and `sizes.tsx` |
 | B3. Shop files, renders and What changed | new `shop.tsx`, `whole.tsx`, `frame.tsx`, `keep.ts`, `tools-read.tsx` |
 | B4. All about a part or a solid: its facts, material and volume, its steps, the cut list line, the right click menu | `lists.tsx`, `menu.tsx`, `tree.tsx` |
 | B5. The view: section, show only, X-ray, finished look, the pull apart slider, the name at the mouse, the spacebar | new `views.tsx`, `frame.tsx`, `tree.tsx`, `tools-read.tsx` |
@@ -86,29 +86,29 @@ Three things for whoever plans S5:
 
 | What | In the old screen | Code | Test | New screen | Later step |
 |---|---|---|---|---|---|
-| See every setting of the piece with its plain name and value | Parameters tab | `params.tsx`: Params | `app.edit`: the Parameters panel lists every setting of the template with its value; a ... | **works**: to read only, under Named sizes. A default that depends on the size or the kind of table reads "not set" there |  |
-| Change a size (50, 50.5 or 50-1/2) and the piece is built again at once | Parameters tab, the setting's box | `params.tsx`: Params, read | `app.edit`: the Parameters panel lists every setting of the template with its value; a ... | **goes to the old screen** |  |
-| Type a formula with a named size in a setting, such as width - 2 * leg | Parameters tab, the setting's box | `params.tsx`: read | `app.edit`: the Sizes table: a named size drives a template setting through a formula ... | **goes to the old screen** |  |
-| Pick a setting from a list (finish, wood, kind), with the default first | Parameters tab, the setting's list | `params.tsx`: Params | `app.edit`: the Parameters panel lists every setting of the template with its value; a ... | **goes to the old screen** |  |
-| Tick a yes or no setting (no toe space, hung on the wall) | Parameters tab, tick box | `params.tsx`: Params | no test | **goes to the old screen** |  |
-| Type a whole number (pickets, slats); anything else is refused | Parameters tab, the setting's box | `params.tsx`: read | no test | **goes to the old screen** |  |
-| Set the lists and groups of a cabinet (bays, doors, drawers, shelves, hutch, lights, cord holes) | Parameters tab, one box each, typed as the design file writes it | `params.tsx`: read | no test | **goes to the old screen** |  |
-| See which default is in use, also one that depends on the size or the kind | Parameters tab, grey words in and under the box | `params.tsx`: Params | `app.access`: UX-05: the coffee table's settings are named in plain words, show the default ... | **goes to the old screen** |  |
-| See that a setting is changed, and what it was | Parameters tab, marked row with "was ..." | `params.tsx`: Params | `app.edit`: the Parameters panel lists every setting of the template with its value; a ... | **goes to the old screen** |  |
-| Read more about a setting, and fold it away | Parameters tab, More and Less | `params.tsx`: foldHelp | `app.access`: UX-05: the coffee table's settings are named in plain words, show the default ... | **goes to the old screen** | K2 |
-| Enter makes the change, Escape drops what was typed | Parameters tab, in a box | `params.tsx`: Params | `app.edit`: a setting typed the moment the Parameters panel opens is kept, and Enter ... | **goes to the old screen** |  |
-| Empty a setting to go back to its default | Parameters tab, clear the box and press Enter | `params.tsx`: Params | `app.remove-params`: ... H clear with L... saves the live default and reopens it from disk; `app.keep`: cleared optional parameter survives a browser relaunch alone and with another ... | **goes to the old screen** |  |
-| A setting that cannot be built is refused in red, by the name on its box, and the last good piece stays | Parameters tab, red line on top | `params.tsx`: Params; `words.ts`: plainNames; `state.tsx`: useApp | `app.edit`: a setting the template refuses is said in plain words, and the last good ...; `app.access`: UX-04: the Parameters panel's refusals name each setting as its box does | **goes to the old screen**: the refusal itself also shows in the new screen, under the view |  |
-| Settings wait while a version is being saved | Parameters tab, boxes are grey | `params.tsx`: Params | no test | **goes to the old screen** |  |
-| See the named sizes with what was typed | Sizes table under the settings | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ... | **works**: name and value only |  |
-| Add a named size | Sizes table, Add a size | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ... | **goes to the old screen** |  |
-| Rename a named size; all that uses it follows | Sizes table, the name's box | `sizes.tsx`: SizesTable | `app.edit`: renaming a size that a template setting uses keeps the piece building ... | **goes to the old screen** |  |
-| Give a named size a number, a fraction or a formula | Sizes table, the value's box | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ...; `app.steps`: a named flange width refuses zero, saves its formula and rebuilds after ... | **goes to the old screen** |  |
-| See what a formula comes to, with the exact decimal | Sizes table, Comes to; hover for the decimal | `sizes.tsx`: SizesTable | no test | **goes to the old screen** |  |
-| Write a note on a named size | Sizes table, the note's box | `sizes.tsx`: SizesTable | no test | **goes to the old screen** |  |
-| See how many things use a named size, and which | Sizes table, Used by; hover for the names | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ... | **goes to the old screen** |  |
-| Delete a named size; one in use is refused, with what uses it | Sizes table, Delete | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ... | **goes to the old screen** |  |
-| See the template's own sizes listed beside the named ones | Sizes table, rows marked From the template | `sizes.tsx`: SizesTable | no test | **goes to the old screen** |  |
+| See every setting of the piece with its plain name and value | Parameters tab | `params.tsx`: Params | `app.edit`: the Parameters panel lists every setting of the template with its value; a ...; `next.settings`: by mouse: every setting by its plain name ...; `next.settings`: by keyboard alone ... | **works** |  |
+| Change a size (50, 50.5 or 50-1/2) and the piece is built again at once | Parameters tab, the setting's box | `params.tsx`: Params, read | `app.edit`: the Parameters panel lists every setting of the template with its value; a ...; `next.settings`: by mouse: every setting by its plain name ...; `next.settings`: by keyboard alone ...; `next.settings`: the same change on both screens is the same design file ... | **works** |  |
+| Type a formula with a named size in a setting, such as width - 2 * leg | Parameters tab, the setting's box | `params.tsx`: read | `app.edit`: the Sizes table: a named size drives a template setting through a formula ...; `next.sizes`: by mouse: add, name, a value or a formula ...; `next.sizes`: the same named sizes on both screens ... | **works** |  |
+| Pick a setting from a list (finish, wood, kind), with the default first | Parameters tab, the setting's list | `params.tsx`: Params | `app.edit`: the Parameters panel lists every setting of the template with its value; a ...; `next.settings`: by mouse: every setting by its plain name ...; `next.settings`: by keyboard alone ...; `next.settings`: the same change on both screens is the same design file ... | **works** |  |
+| Tick a yes or no setting (no toe space, hung on the wall) | Parameters tab, tick box | `params.tsx`: Params | `next.settings`: a whole number, a yes or no and the lists of a cabinet ...; `next.settings`: the same change on both screens is the same design file ... | **works** |  |
+| Type a whole number (pickets, slats); anything else is refused | Parameters tab, the setting's box | `params.tsx`: read | `next.settings`: a whole number, a yes or no and the lists of a cabinet ...; `next.settings`: the same change on both screens is the same design file ... | **works** |  |
+| Set the lists and groups of a cabinet (bays, doors, drawers, shelves, hutch, lights, cord holes) | Parameters tab, one box each, typed as the design file writes it | `params.tsx`: read | `next.settings`: a whole number, a yes or no and the lists of a cabinet ...; `next.settings`: the same change on both screens is the same design file ... | **works** |  |
+| See which default is in use, also one that depends on the size or the kind | Parameters tab, grey words in and under the box | `params.tsx`: Params | `app.access`: UX-05: the coffee table's settings are named in plain words, show the default ...; `next.settings`: by mouse: every setting by its plain name ...; `next.settings`: by keyboard alone ... | **works** |  |
+| See that a setting is changed, and what it was | Parameters tab, marked row with "was ..." | `params.tsx`: Params | `app.edit`: the Parameters panel lists every setting of the template with its value; a ...; `next.settings`: by mouse: every setting by its plain name ... | **works** |  |
+| Read more about a setting, and fold it away | Parameters tab, More and Less | `params.tsx`: foldHelp | `app.access`: UX-05: the coffee table's settings are named in plain words, show the default ...; `next.settings`: by mouse: every setting by its plain name ...; `next.settings`: by keyboard alone ... | **works** | K2 |
+| Enter makes the change, Escape drops what was typed | Parameters tab, in a box | `params.tsx`: Params | `app.edit`: a setting typed the moment the Parameters panel opens is kept, and Enter ...; `next.settings`: by keyboard alone ...; `next.settings`: a setting that cannot be built is refused in words ... | **works** |  |
+| Empty a setting to go back to its default | Parameters tab, clear the box and press Enter | `params.tsx`: Params | `app.remove-params`: ... H clear with L... saves the live default and reopens it from disk; `app.keep`: cleared optional parameter survives a browser relaunch alone and with another ...; `next.settings`: by keyboard alone ...; `next.settings`: the same change on both screens is the same design file ... | **works** |  |
+| A setting that cannot be built is refused in red, by the name on its box, and the last good piece stays | Parameters tab, red line on top | `params.tsx`: Params; `words.ts`: plainNames; `state.tsx`: useApp | `app.edit`: a setting the template refuses is said in plain words, and the last good ...; `app.access`: UX-04: the Parameters panel's refusals name each setting as its box does; `next.settings`: a setting that cannot be built is refused in words ...; `next.settings`: Save waits while a refused size stands in its box ... | **works** |  |
+| Settings wait while a version is being saved | Parameters tab, boxes are grey | `params.tsx`: Params | `next.settings`: while a version is being saved the settings wait ... | **works** |  |
+| See the named sizes with what was typed | Sizes table under the settings | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ...; `next.sizes`: by mouse: add, name, a value or a formula ... | **works** |  |
+| Add a named size | Sizes table, Add a size | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ...; `next.sizes`: by mouse: add, name, a value or a formula ...; `next.sizes`: by keyboard alone ... | **works** |  |
+| Rename a named size; all that uses it follows | Sizes table, the name's box | `sizes.tsx`: SizesTable | `app.edit`: renaming a size that a template setting uses keeps the piece building ...; `next.sizes`: by mouse: add, name, a value or a formula ...; `next.sizes`: by keyboard alone ...; `next.sizes`: a rename while something typed ... | **works** |  |
+| Give a named size a number, a fraction or a formula | Sizes table, the value's box | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ...; `app.steps`: a named flange width refuses zero, saves its formula and rebuilds after ...; `next.sizes`: by mouse: add, name, a value or a formula ...; `next.sizes`: by keyboard alone ...; `next.sizes`: a named size that cannot be is refused ...; `next.sizes`: E16: one size drives ... | **works** |  |
+| See what a formula comes to, with the exact decimal | Sizes table, Comes to; hover for the decimal | `sizes.tsx`: SizesTable | `next.sizes`: by mouse: add, name, a value or a formula ...; `next.sizes`: by keyboard alone ... | **works** |  |
+| Write a note on a named size | Sizes table, the note's box | `sizes.tsx`: SizesTable | `next.sizes`: by mouse: add, name, a value or a formula ...; `next.sizes`: by keyboard alone ... | **works** |  |
+| See how many things use a named size, and which | Sizes table, Used by; hover for the names | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ...; `next.sizes`: by mouse: add, name, a value or a formula ... | **works** |  |
+| Delete a named size; one in use is refused, with what uses it | Sizes table, Delete | `sizes.tsx`: SizesTable | `app.edit`: the Sizes table: a named size drives a template setting through a formula ...; `next.sizes`: by mouse: add, name, a value or a formula ...; `next.sizes`: by keyboard alone ... | **works** |  |
+| See the template's own sizes listed beside the named ones | Sizes table, rows marked From the template | `sizes.tsx`: SizesTable | `next.sizes`: by mouse: add, name, a value or a formula ... | **works** |  |
 
 ## 2. Plates, members and frames
 
@@ -283,7 +283,7 @@ Three things for whoever plans S5:
 
 ## 7. Fits none of the S4 jobs
 
-S4 has no job for these. 33 of them do not work in the new screen yet, so S4 needs a job for them too, or they fall between S4 and S5.
+S4 has no job for these. 32 of them do not work in the new screen yet, so S4 needs a job for them too, or they fall between S4 and S5.
 
 ### 7a. Designs, saving and versions
 
@@ -300,7 +300,7 @@ S4 has no job for these. 33 of them do not work in the new screen yet, so S4 nee
 | A customer, job and item that already has a version is refused | The same form | `state.tsx`: startScratch | `app.keep`: BUG-10: New from scratch refuses a customer, job and item that already has a ... | **works** |  |
 | After Cancel, the keyboard is back on a button you can use | Cancel on the form | `panels/side.tsx`: Side | `app.access`: New from scratch: Cancel puts focus on the panel's Draw a plate, never the ... | **missing**: seen running: Not now closes the form, and the keyboard is left on nothing |  |
 | An empty list, a list that cannot be read, and a list still loading each say so | Over the 3D view, and in red in the side panel | `panels/view.tsx`: View; `state.tsx`: useApp | `app.access`: M19: an empty design list says so, in a sentence; `app.access`: M19: the design list cannot be fetched: a plain sentence, no TypeError; `app.access`: M19: the server answers the design list with a 500 in its own words: those ... | **works** |  |
-| When the list of templates cannot be read, say so, and Try again | Side panel, red line | `panels/side.tsx`: Side; `state.tsx`: loadTemplates | `app.access`: a template list that fails to load says so in plain words, with Try again ... | **missing**: the new screen says nothing, and Named sizes then reads as if the design has no settings |  |
+| When the list of templates cannot be read, say so, and Try again | Side panel, red line | `panels/side.tsx`: Side; `state.tsx`: loadTemplates | `app.access`: a template list that fails to load says so in plain words, with Try again ...; `next.settings`: the list of templates fails once ... | **works** |  |
 | See how many changes are not saved | Under the settings, plates and members; and on the timeline | `params.tsx`: SaveBar; `panels/timeline.tsx`: Timeline | `app.steps`: a moved, turned off or added step is one unsaved change each, and an added ... | **works**: on top, and in Open and save |  |
 | See which changes are not saved | Timeline, hover the unsaved changes | `panels/timeline.tsx`: Timeline | no test | **missing** | 2.16 |
 | Save as the next version, with your name and why | Save bar | `params.tsx`: SaveBar; `state.tsx`: saveVersion | `app.edit`: Save on a house template asks who it is for and writes that job's v1; the ...; `next.job`: the first job, start to finish, ... at ... x ... | **works**: Ctrl+S opens it |  |
