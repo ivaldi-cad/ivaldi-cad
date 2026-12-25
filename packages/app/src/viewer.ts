@@ -237,7 +237,8 @@ export class Viewer {
     this.floor.receiveShadow = true;
     this.key.visible = this.floor.visible = false;
     this.scene.add(hemi, sun, fill, this.key, this.key.target, this.floor, this.group, this.ghosts, this.ruler, this.dimLines);
-    new ResizeObserver(() => this.resize()).observe(el);
+    // A new size empties the canvas, and the browser says so after this frame's turn: without a picture at once an empty view is painted (step S13).
+    new ResizeObserver(() => { this.resize(); turn(); }).observe(el);
     // A click (not a drag) picks the part under the pointer.
     let down: [number, number] | null = null;
     // The last face picked, when and where: a second click there soon after is the rest of a double-click on the face, not
@@ -301,8 +302,8 @@ export class Viewer {
     let programs = -1;
     let turned = "";
     let sight = "";
-    const tick = () => {
-      requestAnimationFrame(tick);
+    const tick = () => { requestAnimationFrame(tick); turn(); };
+    const turn = () => {
       this.inFrame = true;
       try {
         // The camera moving or gliding (OrbitControls says so) is a change too.

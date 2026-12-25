@@ -152,9 +152,10 @@ const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
- * naming what is wrong and where.
+ * naming what is wrong and where. The timeline looks at one step, the last of the list it gives, those before it checked
+ * already: `lips` is then every lip of the design, and those on that step's plate count for the size of its flat.
  */
-export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[] {
+export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN, lips?: readonly DrawnStep[]): DrawnStep[] {
   if (!Array.isArray(list)) throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches.`);
   // QA CODE-07: names compared as the laser files are, without regard to case, so "Tab" and "tab" are refused here. A
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
@@ -224,7 +225,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
       return;
     }
     if (kind === "fillet" || kind === "chamfer") { checkBoxEdges(what, kind, d, list.slice(0, i) as DrawnStep[]); return; }
-    if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1), rules); return; }
+    if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], lips ? (i === list.length - 1 ? lips : []) : list.slice(i + 1), rules); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
     knownKeys(what, "a drawn plate", d, PLATE_KEYS, PLATE_SAID);
     // The steps before it are checked; a plate made from a sketch finds its sketch among them.
@@ -498,6 +499,8 @@ function checkHoleStep(what: string, d: Record<string, unknown>, before: readonl
   }
 }
 
+/** How many holes a drilled row may have, the first included: a bound on the through cuts of one step. */
+export const DRILL_ROW = { least: 2, most: 32 } as const; // CAD: a count
 /** Both saved Hole steps and direct drill replay use the same bounded row on a principal sketch plane. */
 export function checkDrillRow(what: string, copies: unknown, circleCount: number, depth: unknown, normal: Vec3): void {
   if (circleCount !== 1 || depth !== "through") throw new Refusal(`${what}: a row requires one non-construction circle and "through" depth.`);
@@ -505,9 +508,8 @@ export function checkDrillRow(what: string, copies: unknown, circleCount: number
   knownKeys(what, "copies", copies, ["row"]);
   knownKeys(what, "a row", copies.row, ["n", "step"]);
   const { n, step } = copies.row;
-  const max = 32; // CAD: bound the number of through cuts per row
-  if (typeof n !== "number" || !Number.isInteger(n) || n < 2 || n > max) {
-    throw new Refusal(`${what}: row count "n" must be a whole number from 2 to ${max}, including the original hole.`);
+  if (typeof n !== "number" || !Number.isInteger(n) || n < DRILL_ROW.least || n > DRILL_ROW.most) {
+    throw new Refusal(`${what}: row count "n" must be a whole number from ${DRILL_ROW.least} to ${DRILL_ROW.most}, including the original hole.`);
   }
   const axis = Array.isArray(normal) ? normal.findIndex((v) => v === 1 || v === -1) : -1;
   if (axis < 0 || normal.length !== 3 || [...normal].some((v, i) => i !== axis && v !== 0)) { // CAD: three world coordinates

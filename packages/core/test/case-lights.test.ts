@@ -128,12 +128,12 @@ test("refused in plain words: a grommet hole that is not in steel, not on its pa
 });
 
 test("the customer's notes say where the lights are and ask for them (R63: ask per job); the shop's note names the parts", () => {
-  const b = consoleCase.build({ ...HUTCH, lights: LIGHTS });
-  assert.ok(b.customer!.spec.includes("LED strip lights under the top and every shelf, wired by our electrician; the switch hidden in the cabinet."), b.customer!.spec.join("\n"));
-  assert.ok(b.customer!.confirm.includes("Lights under the top and every shelf (shown), or none?"), b.customer!.confirm.join("\n"));
-  const one = consoleCase.build({ ...HUTCH, lights: { ...LIGHTS, runs: [31.0598] } }).customer!;
+  const p = { ...HUTCH, lights: LIGHTS }, b = consoleCase.build(p), lit = consoleCase.customer(p);
+  assert.ok(lit.spec.includes("LED strip lights under the top and every shelf, wired by our electrician; the switch hidden in the cabinet."), lit.spec.join("\n"));
+  assert.ok(lit.confirm.includes("Lights under the top and every shelf (shown), or none?"), lit.confirm.join("\n"));
+  const one = consoleCase.customer({ ...HUTCH, lights: { ...LIGHTS, runs: [31.0598] } });
   assert.ok(one.confirm.includes(`Lights under the shelf at 31-1/16" (shown), or none?`), one.confirm.join("\n"));
-  assert.equal(consoleCase.build(HUTCH).customer!.confirm.some((c) => /Lights/.test(c)), false);
+  assert.equal(consoleCase.customer(HUTCH).confirm.some((c) => /Lights/.test(c)), false);
   assert.ok(b.notes.includes("Lights (R63): 3 runs of 24 V LED strip in a 1/2 x 5/16 aluminum channel (shelf 1, shelf 2, top), 21 ft of strip; a 24 V Class 2 driver at x 84, y 18, z 2-1/2 "
     + "and the switch at x 86, y 6, z 46, hidden in the case; 2 grommeted 1/2 wire holes. Our electrician wires it; his time and the parts go on the quote, and whether the client wants lights is asked per job (R63)."), b.notes.join("\n"));
 });
