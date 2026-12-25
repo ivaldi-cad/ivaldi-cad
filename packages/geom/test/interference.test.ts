@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { bedPlatform, buildDesign, OUTLINES, worldBox, type Part } from "@gerarden-cad/core";
+import { bedPlatform, buildDesign, OUTLINES, SCHEMA, worldBox, type Part } from "@gerarden-cad/core";
 import { analyse, boxPoly, clip, clipAll, contact, forgetPairs, isSolid, overlap, pieces, planesOf, triangulate, volume, width, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN, type P2, type Piece } from "../src/index.ts";
 
 const GOLDENS = path.resolve(import.meta.dirname, "../../../fixtures/beds");
@@ -176,6 +176,61 @@ test("two mitred members at a corner, open or closed by a hair, meet as their pi
   const [strap, gusset] = on.filter(isSolid).map(pieces) as [Piece[], Piece[]];
   assert.ok(strap.some((p) => gusset.some((q) => contact(p, q) === "bears")));
   assert.deepEqual(analyse(on).joints.map((j) => j.bears), [true]);
+});
+
+/** A part of the bed's angle's kind, with these differences. */
+const like = (o: object): Part => ({ ...BEDS[2]![1]().find((p) => p.shape === "linear" && p.stock === "angle 1x1x1/8")!, features: [], ends: [{ angle: 90, long: "-y" }, { angle: 90, long: "-y" }], ...o }) as unknown as Part;
+/** How a list of two parts meets, by the check: [] is not at all, and whether they bear; and how many groups there are. */
+const met = (ps: Part[]) => { forgetPairs(); const r = analyse(ps); return { bears: r.joints.map((j) => j.bears), groups: r.islands.length }; };
+const APART = { bears: [], groups: 2 }, BEARS = { bears: [true], groups: 1 };
+
+test("a part in clear air past a sharp corner touches nothing, and floats (step 2.12)", () => {
+  // The 10 ft conference table's archway: cut into triangles, one of them is as sharp as 3e-9 at its upper corner. A strap 0.0024 clear of it.
+  const arch = buildDesign({ schema: SCHEMA, customer: "Test", job: "Test", item: "Table", version: "v1", qty: 1, template: "table.conference@1", params: { size: "10ft", finish: "black-matte" }, overrides: [] }).parts.find((p) => p.name.startsWith("1/4 Archway 10"));
+  assert.ok(arch?.shape === "sheet");
+  const tip = [0, 15.876361], low = [1.23533, 1.450746], l = Math.hypot(low[0]! - tip[0]!, low[1]! - tip[1]!), on = [(tip[0]! - low[0]!) / l, (tip[1]! - low[1]!) / l];
+  const { o, x, y } = arch.place, n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]], inWorld = (p: number, q: number, r: number) => [0, 1, 2].map((i) => p * x[i]! + q * y[i]! + r * n[i]!);
+  const strap = like({ id: "strap", stock: "strap 1/8x1.5", length: 0.5, place: { o: inWorld(tip[0]! + on[0]! * 0.02, tip[1]! + on[1]! * 0.02, 0.05).map((v, i) => v + o[i]!), x: inWorld(on[0]!, on[1]!, 0), y: inWorld(-on[1]!, on[0]!, 0) } });
+  assert.deepEqual(met([arch, strap]), APART);
+  // A needle, and a corner of 2 degrees, each with a blunt dart in line with it, that far off.
+  const r = Math.SQRT1_2, u = [r, r, 0], w = [-r, r, 0];
+  const sheet = (id: string, stock: string, pts: P2[], at: number[], z: number) => { const [wide, high] = [0, 1].map((k) => Math.max(...pts.map((p) => p[k]!)));
+    return like({ id, shape: "sheet", stock, w: wide, h: high, r: 0, holes: [], notches: [], outline: { id, w: wide, h: high, outer: pts.map((a, i) => ({ kind: "line", a, b: pts[(i + 1) % pts.length]! })), holes: [] }, place: { o: [0, 1, 2].map((i) => at[0]! * u[i]! + at[1]! * w[i]! + (i === 2 ? z : 0)), x: u, y: w } }); };
+  const half = 10 * Math.tan(Math.PI / 180);
+  for (const [pts, down, clear] of [[[[0, 0], [20, 0], [20, 1e-6]], 0, 0.15], [[[0, half], [10, 0], [10, 2 * half]], half, 0.004]] as [P2[], number, number][])
+    assert.deepEqual(met([sheet("sharp", "plate 1/4", pts, [0, -down], 0), sheet("dart", "sheet 11ga", [[0, 0], [0.05, 2], [0, 4]], [-clear - 0.05, -2], 0.05)]), APART, `${clear} clear`);
+});
+
+test("a board in an angle bears on it however the two are turned, so it does not read as floating (step 2.12)", () => {
+  // Turned by 3 or 120 degrees the board's top is square to Z but for the last bit: 0.9999999999999999. It meets the upright leg first.
+  for (const far of [0, 1000]) for (const degrees of [0, 3, 45, 120]) for (const up of [0, 0.001, -0.0015]) {
+    const t = degrees * Math.PI / 180, c = Math.cos(t), s = Math.sin(t), wide = 2.5;
+    const angle = like({ id: "angle", length: 6, place: { o: [far, far, 0], x: [c, s, 0], y: [0, 0, 1] } });
+    const board = like({ id: "board", shape: "board", stock: "pine 3x1", length: 2, place: { o: [far + 2 * c + (0.125 + wide) * s, far + 2 * s - (0.125 + wide) * c, 0.125 + up], x: [c, s, 0], y: [-s, c, 0] } });
+    assert.deepEqual(met([angle, board]), BEARS, `${degrees} degrees at ${far}, ${up} up`);
+    assert.deepEqual(met([board, angle]), BEARS, `${degrees} degrees at ${far}, ${up} up, the board first`);
+  }
+});
+
+test("a part's pieces are all asked: none is taken for a whole box, and the first that touches does not end it (step 2.12)", () => {
+  const strap = (o: object) => like({ stock: "strap 1/8x1.5", ...o }), flat = { x: [1, 0, 0], y: [0, 1, 0] };
+  // A mitred strap with a notch in its end: its long piece has an end and a side on every side, and a seventh face where the corner is cut off. A strap in that corner is 0.4 clear.
+  const mitred = strap({ id: "mitred", length: 6, ends: [{ angle: 45, long: "-y" }, { angle: 90, long: "-y" }], features: [{ kind: "notch", face: "+z", at: 0, length: 0.05, depth: 0.06 }], place: { o: [0, 0, 0], ...flat } });
+  assert.ok(pieces(mitred as Parameters<typeof pieces>[0]).some((p) => p.planes.length === 7));
+  const inCorner = strap({ id: "corner", length: 0.3, place: { o: [0.1, 1, 0], ...flat } });
+  // A board on a strap with a notch across it: on one side it only laps 0.002, on the other it lies on it.
+  const notched = strap({ id: "notched", length: 6, features: [{ kind: "notch", face: "+z", at: 2, length: 1, depth: 0.06 }], place: { o: [0, 0, 0], ...flat } });
+  const over = like({ id: "over", shape: "board", stock: "pine 3x1", length: 3.002, place: { o: [0, 0, 0.125], ...flat } });
+  // A board that lies on an angle's flat leg, its first piece, and runs 0.05 into the upright one.
+  const angle = like({ id: "angle", length: 6, place: { o: [0, 0, 0], ...flat } }), into = like({ id: "into", shape: "board", stock: "pine 3x1", length: 2, place: { o: [2, 0.075, 0.125], ...flat } });
+  for (const turn of [(ps: Part[]) => ps, (ps: Part[]) => [...ps].reverse()]) {
+    assert.deepEqual(met(turn([mitred, inCorner])), APART);
+    assert.deepEqual(met(turn([notched, over])), BEARS);
+    assert.deepEqual(met(turn([angle, into])), BEARS);
+    const { clashes } = analyse(turn([angle, into]));
+    assert.equal(clashes.length, 1, "the overlap past the first piece is found");
+    assert.ok(Math.abs(clashes[0]!.depth - 0.05) < 1e-9);
+  }
 });
 
 test("what is kept of one question cannot be changed by who asked it (step 2.11): an outline's triangles, and a piece's corners", () => {
