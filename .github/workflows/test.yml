@@ -1,5 +1,5 @@
 # Runs the whole test suite (npm test) on every code change that is ready for review, in the merge queue and on
-# every push to main; a draft or a change to documents only runs the light tests (tools/changed.mjs decides, step GP3a),
+# every push to main that no merge run tested; a draft or a pull request that changes documents only runs the light tests (tools/changed.mjs, step GP3a),
 # on a GitHub Linux runner, with nothing from Dave's PC (WORKLIST A11).
 # tools/setup-cloud.sh brings Blender 4.5.10 (as the bpy module), Pillow, ezdxf and pypdf.
 # This job needs no secret and no private repo: every test here runs on the public neutral
@@ -24,6 +24,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   pick:
+    # Only this job looks up whether a merge run passed this commit.
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -33,22 +37,23 @@ jobs:
         with:
           fetch-depth: 2
       - id: pick
-        name: Every test, documents only, or a draft
+        name: Every test, documents only, a draft, or a commit the merge run passed
         env:
+          GH_TOKEN: ${{ github.token }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: node tools/changed.mjs
   test:
-    # Main requires test (1) to test (12). On a draft with code this job is skipped whole, so those names are never
-    # reported and it cannot merge. If pick fails or says nothing, every test runs.
+    # On a draft with code this job is skipped whole. If pick fails or says nothing, every test runs.
     needs: pick
-    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Twelve jobs (tools/test.mjs IVALDI_SHARD): test files are dealt out by measured duration (tools/test-weights.json).
+    # Six jobs (tools/test.mjs IVALDI_SHARD): test files are dealt out by measured duration (tools/test-weights.json).
+    # Six, not twelve (step GP3): GitHub gives 20 machines, and four merges in the line at once ask for 48 with twelve.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - &node
@@ -102,7 +107,7 @@ jobs:
         run: bash tools/setup-cloud.sh
       - name: Test suite
         env:
-          IVALDI_SHARD: ${{ matrix.shard }}/12
+          IVALDI_SHARD: ${{ matrix.shard }}/6
           # One test file at a time on a runner (14 Dec 2026). Three at once, each drawing the 3D view in software,
           # held the page busy for over 4 s after a click, and a different status-note test failed in each of five
           # runs (the note lives 4 s). shortcut: slower shards, the price of a steady gate; raise it when runners draw on a GPU.
@@ -111,11 +116,14 @@ jobs:
           export BLENDER=/opt/blender/blender
           set +e
           npm test 2>&1 | tee run.log
+          code=${PIPESTATUS[0]}
           set -e
           line=$(grep -E '^RESULT passed' run.log | tail -1)
           echo "$line"
           if [ -z "$line" ]; then echo "no RESULT line: the run did not finish"; exit 1; fi
-          if ! echo "$line" | grep -qE "failed 0,"; then echo "Expected failed 0."; exit 1; fi
+          if ! echo "$line" | grep -qE "passed [1-9][0-9]*, failed 0,"; then echo "Expected failed 0, and at least one test."; exit 1; fi
+          # 2: nothing wrong but skips, which the next lines judge (tools/test.mjs).
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then echo "The run ended in $code."; exit 1; fi
           # Every skip must be a design agent one.
           if grep -E '^﹣' run.log | grep -vq 'design agent folder'; then
             echo "A skip that is not the design agent folder:"; grep -E '^﹣' run.log | grep -v 'design agent folder'; exit 1
@@ -140,20 +148,34 @@ jobs:
           files=$(node tools/changed.mjs light)
           node --test --test-reporter=spec --test-timeout=600000 --test-concurrency=3 $files 2>&1 | tee run.log
           if grep -E '^﹣' run.log | grep -v 'design agent folder'; then echo "A skip that is not the design agent folder"; exit 1; fi
-  # The names main requires, for a change to documents only: each passes only when the light tests did, which hold every
-  # test that reads a document. They fail, not vanish, when those fail, so the merge queue does not wait an hour.
-  documents:
+  # The one check main is to require. Green only when every job that had to run ran and passed (gate in tools/changed.mjs).
+  # It always runs: a skipped job would count as passed. A draft reports another name, so it never looks fully tested.
+  every:
+    name: ${{ needs.pick.outputs.run == 'quick' && 'light tests of a draft' || 'every test' }}
+    needs: [pick, test, quick]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Did every job that had to run pass
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node tools/changed.mjs gate
+  # Main still requires test (1) to test (12): the names no real job reports follow the check above.
+  # shortcut: only until main requires "every test" instead, then delete this job (step GP3b).
+  old-names:
     name: test (${{ matrix.shard }})
-    needs: [pick, quick]
-    if: ${{ !cancelled() && needs.pick.outputs.run == 'docs' }}
+    needs: [pick, every]
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: ${{ fromJSON(needs.pick.outputs.run == 'docs' && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[7,8,9,10,11,12]') }}
     steps:
-      - name: Documents only, so the quick job's tests decide
+      - name: Same as every test
         env:
-          QUICK: ${{ needs.quick.result }}
-        run: echo "quick job ended in $QUICK"; [ "$QUICK" = success ]
+          EVERY: ${{ needs.every.result }}
+        run: echo "every test ended in $EVERY"; [ "$EVERY" = success ]
