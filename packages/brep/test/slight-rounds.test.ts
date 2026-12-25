@@ -114,6 +114,25 @@ for (const [turn, d, spots] of [[0.009, 1 / 64, [[4.99, 0.1], [4.948, -0.1]]], [
   });
 }
 
+test("every raw shape the modeller hands over is let go, when the round is made and when it is refused", () => {
+  const oc = getOC() as unknown as Record<string, { prototype: Record<string, (...a: unknown[]) => { isDeleted(): boolean }> }>, raw: { shape: { isDeleted(): boolean }; from: string }[] = [], undo: (() => void)[] = [];
+  for (const [kind, name] of [["BRepFilletAPI_MakeFillet", "Edge"], ["BRepFilletAPI_MakeChamfer", "Edge"], ["BRepBuilderAPI_Transform", "Shape"], ["BRepAlgoAPI_Cut", "Shape"], ["BRepAlgoAPI_Common", "Shape"]] as const) {
+    const on = oc[kind]!.prototype, own = Object.hasOwn(on, name), was = on[name]!;
+    on[name] = new Proxy(was, { apply(target, self, a) { const shape = Reflect.apply(target, self, a), from = new Error().stack!.split("\n")[2]!; if (from.includes("features.ts")) raw.push({ shape, from }); return shape; } });
+    undo.push(() => { if (own) on[name] = was; else delete on[name]; });
+  }
+  try {
+    for (const [op, size, status] of [["fillet", 0.1, "ok"], ["chamfer", 0.1, "ok"], ["fillet", 0.6, "broken"]] as const) {
+      raw.length = 0;
+      const { steps: [, step] } = replay([bar(legs(0.009)), dressed(op, size, long)]);
+      assert.equal(step!.status, status, step!.message);
+      const left = raw.filter(({ shape }) => !shape.isDeleted());
+      assert.ok(raw.length > 8, `${op} ${size}: only ${raw.length} seen`);
+      assert.equal(left.length, 0, `${op} ${size}: ${left.length} of ${raw.length} are still held, from ${[...new Set(left.map((l) => l.from.trim()))].join("; ")}`);
+    }
+  } finally { undo.forEach((u) => u()); }
+});
+
 test("rounding over a slight corner leaves the step before as it was", () => {
   const list = [bar(legs(0.009)), dressed("fillet", 0.1, long)], before = replay(list, { upTo: 0 }), kept = before.body!, faces = kept.faces.length;
   const { steps } = replay([...list, dressed("fillet", 0.45, { dir: "Z" })]);

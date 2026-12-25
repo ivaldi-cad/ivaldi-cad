@@ -206,6 +206,11 @@ function cornerOf(at: Vec3, turn: number, ends: readonly [{ edge: Edge; way: Vec
   return { at, x, y, z, turn, legs };
 }
 
+/** A shape the modeller hands over, as one of ours. That takes a handle of its own, so the one handed over is let go. */
+function owned(raw: Parameters<typeof cast>[0]) {
+  try { return cast(raw); } finally { raw.delete(); }
+}
+
 interface Chains { chain: Edge[]; corners: SlightCorner[] }
 /** Every edge the modeller rounds or bevels for the ones picked, since it goes on along edges that run on smoothly, and the slight corners it takes for smooth (roadmap step 2.46b). */
 function chainsOf(body: Shape3D, op: "fillet" | "chamfer", size: number, edges: readonly Edge[]): Chains {
@@ -214,7 +219,7 @@ function chainsOf(body: Shape3D, op: "fillet" | "chamfer", size: number, edges: 
   try {
     for (const e of edges) maker.Add(size, e.wrapped);
     for (let c = 1; c <= maker.NbContours(); c++) {
-      const run = Array.from({ length: maker.NbEdges(c) }, (_, i) => cast(maker.Edge(c, i + 1)) as Edge);
+      const run = Array.from({ length: maker.NbEdges(c) }, (_, i) => owned(maker.Edge(c, i + 1)) as Edge);
       chain.push(...run);
       if (run.length < 2) continue;
       const ends = run.map((edge) => [0, 1].map((end) => ({ edge, at: edge.pointAt(end).toTuple(), way: sized(edge.tangentAt(end).toTuple(), end ? -1 : 1) })));
@@ -242,8 +247,8 @@ function mitreAt({ legs: [a, b] }: SlightCorner, y: number): { at: Pt; way: Pt }
 
 /** A solid of its own, which shares nothing with the first. */
 function copied(shape: Shape3D): Shape3D {
-  const oc = getOC(), nowhere = new oc.gp_Trsf(), move = new oc.BRepBuilderAPI_Transform(shape.wrapped, nowhere, true, false);
-  try { return cast(move.Shape()) as Shape3D; } finally { move.delete(); nowhere.delete(); }
+  const [r, clear] = localGC(), oc = getOC();
+  try { return owned(r(new oc.BRepBuilderAPI_Transform(shape.wrapped, r(new oc.gp_Trsf()), true, false)).Shape()) as Shape3D; } finally { clear(); }
 }
 
 /** The faces along which solids that were parted meet, each of them twice. */
@@ -475,7 +480,7 @@ function withTools(op: "Fuse" | "Cut" | "Common", body: Shape3D, tools: Shape3D[
     builder.Build();
     if (builder.HasErrors()) throw new Error(`Could not ${op.toLowerCase()} the solids together`);
     if (tidy) builder.SimplifyResult(true, true, 0.001); // CAD: the angle tolerance replicad simplifies with, radians
-    return cast(builder.Shape()) as Shape3D;
+    return owned(builder.Shape()) as Shape3D;
   } finally {
     builder.delete();
     list.delete();
