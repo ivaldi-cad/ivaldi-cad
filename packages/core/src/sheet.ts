@@ -65,6 +65,21 @@ function lastGood(good: number, bad: number, per: number, ok: (v: number) => boo
 /** The least height that clears its own bend. */
 const lowest = (row: BendRow, angle: number) => up(Math.max(outsideSetback(row, angle), bendDeduction(row, angle)) + 1e-4); // CAD: one place past the bound
 
+/** What lips add to a flat across and up, whatever their stops and corners; a lip refused as too low for its bend counts as high as it must be. */
+export function growth(row: BendRow, flanges: readonly Flange[]): readonly [w: number, h: number] {
+  const counted = new Set<Edge>();
+  let w = 0, h = 0;
+  for (const { edge, angle, height } of flanges) {
+    // A lip further down a design's list may be wrong in itself: that is said at its own step, and it adds nothing here.
+    if (!EDGES.includes(edge) || counted.has(edge) || !(Number.isFinite(angle) && angle >= 1 && angle <= MAX_ANGLE) || !Number.isFinite(height)) continue;
+    counted.add(edge);
+    const deduction = bendDeduction(row, angle), clears = height > outsideSetback(row, angle) && height > deduction;
+    const add = (clears ? height : lowest(row, angle)) - deduction;
+    if (edge === "left" || edge === "right") w += add; else h += add;
+  }
+  return [w, h];
+}
+
 /** What the largest sheet says of a flat of w by h that is too big for it. */
 type TooBig = (w: number, h: number) => string | undefined;
 
@@ -104,12 +119,9 @@ function build(row: BendRow, plate: Plate, flanges: readonly Flange[], tooBig: T
     if (!(angle >= 1 && angle <= MAX_ANGLE)) throw new Refusal(`${who}'s angle must be 1 to ${MAX_ANGLE} degrees, not ${angle}.`);
     if (f.way !== "up" && f.way !== "down") throw new Refusal(`${who} bends "up" or "down".`);
   }
-  // The flat's size, whatever its stops and corners; a lip too low for its bend counts as high as it must be. It comes before
-  // what a bend, a stop or a corner is refused for, as none of the changes offered for those, but a lower lip, makes it smaller.
-  const sheet = (p: Plate, fl: readonly Flange[]) => {
-    const adds = (a: Edge, b: Edge) => fl.reduce((sum, f) => (f.edge === a || f.edge === b ? sum + Math.max(f.height, lowest(row, f.angle)) - bendDeduction(row, f.angle) : sum), 0);
-    return tooBig(p.w + adds("left", "right"), p.h + adds("bottom", "top"));
-  };
+  // The flat's size comes before what a bend, a stop or a corner is refused for, as none of the changes offered for those,
+  // but a lower lip, makes it smaller.
+  const sheet = (p: Plate, fl: readonly Flange[]) => { const [w, h] = growth(row, fl); return tooBig(p.w + w, p.h + h); };
   const big = sheet(plate, flanges);
   if (big) {
     // A design saved with a step that is only kept, as its flat cannot be cut, still opens when that flat is too big as well.
