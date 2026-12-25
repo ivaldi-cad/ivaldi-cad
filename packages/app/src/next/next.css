@@ -50,7 +50,7 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   h3 { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
   p { margin: 0 0 10px; }
   .fine { font-size: 14px; color: var(--mute); }
-  .warn { color: var(--fail); }
+  .warn { color: var(--fail); overflow-wrap: anywhere; }
   .back { font-weight: 600; color: var(--deep); }
   .ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
   .ic .acc { stroke: var(--acc); }
@@ -61,7 +61,7 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   :where(.nx button, .btn):hover { background: var(--hover); }
   button.go { background: var(--go); border-color: var(--go); color: var(--ongo); font-weight: 600; }
   button.go:hover { background: var(--gohov); border-color: var(--gohov); }
-  button:disabled { color: var(--soon); cursor: default; }
+  button:is(:disabled, [aria-disabled=true]) { color: var(--soon); cursor: default; }
   .nx :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   .btn { position: relative; }
   .btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -196,6 +196,12 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   .set > :is(.more, .refusal) { grid-column: 1 / -1; margin: 3px 0 5px; } .set .more p { margin: 0 0 5px; } .set .refusal { font-size: 14px; } .fold { border: 0; background: none; padding: 0; min-height: 24px; color: var(--deep); font-weight: 600; } .rest { display: block; } .comes { font: 13px var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .note { display: block; font-size: 14px; color: var(--mute); margin-bottom: 5px; }
   .settings [data-add] { align-self: flex-start; margin: 8px 0 14px; } .settings .facts small { display: inline; }
   .notyet { position: sticky; bottom: 0; margin: auto -8px 0; padding: 6px 8px; background: var(--failbg); color: var(--fail); border: 1px solid var(--fail); border-radius: 8px; display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 1.25; } .notyet span { flex: 1; max-height: 54px; overflow: auto; } .notyet button { color: var(--ink); white-space: nowrap; padding: 2px 8px; }
+
+  /* shop files, pictures and what changed */
+  .ask { overflow-wrap: anywhere; } .ask p:empty { display: none; } .ask .warn { white-space: pre-line; } .ask form { margin-bottom: 10px; } .ask .go[aria-disabled=true] { background: var(--hover); border-color: var(--edge); color: var(--mute); font-weight: 400; } .ask h3 { margin: 12px 0 4px; } .ask .fine { margin-bottom: 6px; }
+  .ask .names li { padding: 5px 0; border-top: 1px solid var(--line); } .ask .names li:first-child { border-top: 0; } .ask .names b { display: block; } .ask .names .mono { font-size: 13px; color: var(--mute); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; } .fld select { display: block; width: 100%; margin-top: 4px; min-height: 32px; padding: 0 6px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--edge); border-radius: 7px; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .shots a { color: var(--ink); border: 1px solid var(--edge); border-radius: 7px; padding: 4px; text-align: center; font-size: 14px; } .shots img { display: block; width: 100%; background: #fff; border-radius: 4px; }
 
   /* the timeline, the line of words, the start card */
   .rule { left: var(--m); right: var(--m); bottom: var(--m); height: 44px; background: var(--pane); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shade); display: flex; align-items: center; padding: 0 6px 0 14px; gap: 10px; z-index: 5; }
