@@ -27,6 +27,7 @@ export { describeTemplate, describeTemplates, type ParamInfo, type TemplateInfo 
 import { indexFile, loadPrecedents, search, shown, agentRoot, type Query } from "./precedents.ts";
 import { drawnCommand } from "./drawn-commands.ts";
 import { openCommand } from "./open-commands.ts";
+import { solidCommand } from "./solid-commands.ts";
 // The render package itself loads only when a render runs (render()).
 import type { Device, Preset, RenderResult, Vec3, View } from "@gerarden-cad/render";
 
@@ -185,6 +186,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "compare": return compare(a);
     case "override": return override(a);
     case "plate": case "member": case "step": case "size": return drawnCommand(a, () => who(a));
+    case "sketch": case "extrude": case "revolve": case "hole": case "fillet": case "chamfer": case "shell": case "combine": return solidCommand(a, () => who(a));
     case "open": case "bought": return openCommand(a, () => who(a));
   }
   throw new Error(`no handler for ${command}`);
