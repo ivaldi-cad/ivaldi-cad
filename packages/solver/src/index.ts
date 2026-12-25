@@ -271,7 +271,7 @@ function sizes({ points: P, items }: DrawnSketch, id: string): number[] {
   return "line" in it ? [d(...it.line)] : "arc" in it ? [d(it.arc[0], it.arc[1]), d(it.arc[1], it.arc[2])] : [it.d];
 }
 /** The items with a length that is nothing, or next to nothing beside what it `was`. */
-const small = (s: DrawnSketch, was: DrawnSketch): string[] => Object.keys(s.items).filter((id) => sizes(s, id).some((now, i) => now < SMALLEST || now < NEXT_TO_NOTHING * Math.min(1, sizes(was, id)[i]!)));
+const small = (s: DrawnSketch, was: DrawnSketch): string[] => Object.keys(s.items).filter((id) => sizes(s, id).some((now, i) => now < SMALLEST || (now < NEXT_TO_NOTHING && now < NEXT_TO_NOTHING * sizes(was, id)[i]!)));
 /**
  * The items a solve flattened to nothing: a line with both ends together, an arc whose ends sit on its centre, a circle of no size. `was` is the sketch before.
  * A line next to nothing may be as short as its locks say. Then it stays so when they are asked to hold nearer; one on its way to nothing goes on.
