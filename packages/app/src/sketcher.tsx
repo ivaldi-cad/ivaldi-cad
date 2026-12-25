@@ -100,10 +100,10 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   // Keep the edit callback from pointer down so all the solver replies in one drag share one undo.
   type Drag = { point: string; busy: boolean; last: [number, number] | null; pull: (d: Drag, to: [number, number]) => Promise<void> };
   const drag = useRef<Drag | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState<"" | "held" | "landing">(""); // landing: let go, its last answer still on the way
   useHistoryHold(!!(tool || sizing || on || value || dragging));
   const release = () => {
-    if (!drag.current?.busy) setDragging(false);
+    setDragging(drag.current?.busy ? "landing" : "");
     drag.current = null;
   };
   const svg = useRef<SVGSVGElement>(null);
@@ -167,6 +167,8 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   useLayoutEffect(() => {
     if (s === dragged.current) return;
     dragged.current = null;
+    drag.current = null; // a drag of the sketch that was here ends with it
+    setDragging("");
     const asked = ++request.current;
     void solve(s).then((a) => {
       if (asked !== request.current) return;
@@ -215,14 +217,14 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
       // The next pull can start before the parent has rendered the preceding reply.
       const from = dragged.current ?? s;
       const a = await solve(from, { point: d.point, to: [q(to[0]), q(to[1])] });
-      if (asked !== request.current) break;
+      if (asked !== request.current) return; // another drag or sketch has taken over, and ends itself
       if (typeof a === "string") { setError(a); break; }
       setError(""); setSaid(a);
       dragged.current = a.sketch;
       onPut(from, a.sketch);
     }
     d.busy = false;
-    if (!drag.current) setDragging(false);
+    if (!drag.current) setDragging("");
   };
 
   const arcPath = (c: [number, number], a: [number, number], b: [number, number]) => {
@@ -363,7 +365,7 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
       <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={tool === "slot"} onClick={() => { setTool(tool === "slot" ? "" : "slot"); setStart(null); setMid(null); setSizing(false); }}>Slot</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(undefined); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
       {oldArcs.map((o) => <p key={o.arc} class="note" role="status" data-old-arc={o.arc}>{o.words} An older version of Ivaldi drew arcs at half the size typed. Saving keeps the typed radius, {o.typed}. If that was typed double to make up for it, change the size first.</p>)}
       <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
-        style={{ width: "100%", maxHeight: "260px", touchAction: "none", overflow: dragging ? "visible" : undefined }}
+        style={{ width: "100%", maxHeight: "260px", touchAction: "none", overflow: dragging === "held" ? "visible" : undefined }}
         onPointerMove={(e) => { hover.current = at(e); }}
         onClick={(e) => { if (tool && !(e.target as Element).closest("[data-point]")) { const [x, y] = at(e); draw([Math.round(x * SNAP) / SNAP, Math.round(y * SNAP) / SNAP]); } }}>
         {Object.entries(s.items).map(([id, i]) => {
@@ -381,7 +383,7 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
         {Object.entries(s.points).map(([id, p]) => (
           <circle key={id} class={`pt${loose.has(id) ? " loose" : ""}${fightingGeometry.has(id) ? " fights" : ""}`} data-point={id} data-x={q(p[0])} data-y={q(p[1])} cx={X(p[0])} cy={Y(p[1])} r={dot}
             tabIndex={0} aria-label={`Point ${id} at ${q(p[0])}, ${q(p[1])}`}
-            onPointerDown={(e) => { if (tool) return; (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null, pull }; setDragging(true); e.preventDefault(); }}
+            onPointerDown={(e) => { if (tool) return; (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null, pull }; setDragging("held"); e.preventDefault(); }}
             onPointerMove={(e) => { if (drag.current?.point === id) void drag.current.pull(drag.current, at(e)); }}
             onLostPointerCapture={release} onClick={() => pick(id)} onKeyDown={(e) => { if (e.key === "Enter") pick(id); }} />
         ))}
