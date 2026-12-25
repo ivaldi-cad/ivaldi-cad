@@ -412,7 +412,7 @@ test("the workflow: the one check always runs and waits for every test job; a lo
   for (const [i, n] of shards.entries()) assert.ok(job("test").includes(`      ran${n}: \${{ steps.ran.outputs.ran${i + 1} }}\n`), `job ${n} can say what it ran`);
   assert.match(job("lost"), /needs: test\n    if: \$\{\{ !cancelled\(\) && needs\.test\.result == 'failure' \}\}\n/);
   assert.match(job("lost"), /permissions:\n      contents: read\n      actions: read\n      checks: read\n/);
-  assert.match(job("test"), /env: &shard\n      IVALDI_SHARD: .*\n      IVALDI_ONLY: .*\n      IVALDI_FINISHED: \S+\n/, "the run writes down what it finished");
+  assert.match(job("test"), /env: &shard\n      IVALDI_SHARD: .*\n      IVALDI_FINISHED: \S+\n/, "the run writes down what it finished");
   // The second try is the same job: same limit, same steps, only for the jobs that were lost.
   const again = job("again");
   assert.match(again, /needs: \[pick, lost\]\n    if: \$\{\{ !cancelled\(\) && needs\.lost\.result == 'success' \}\}\n/);

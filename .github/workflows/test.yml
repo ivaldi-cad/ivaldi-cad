@@ -61,7 +61,6 @@ jobs:
         shard: ${{ fromJSON(needs.pick.outputs.run == 'part' && '[1]' || '[1, 2, 3, 4, 5, 6]') }}
     env: &shard
       IVALDI_SHARD: ${{ matrix.shard }}/${{ needs.pick.outputs.run == 'part' && 1 || 6 }}
-      IVALDI_ONLY: ${{ needs.pick.outputs.part }}
       IVALDI_FINISHED: /tmp/ivaldi-finished.txt
     # The files node finished in each job, one name a job: with one name for all, only the last job's answer would be kept.
     outputs: &ran
@@ -130,6 +129,8 @@ jobs:
           IVALDI_TEST_CONCURRENCY: "1"
           # The files that draw no page and hold no time limit (tools/test-run.mjs isQuiet) go three at once (step GP3c).
           IVALDI_QUIET_CONCURRENCY: "3"
+          # Here and not on the job: GitHub prints it at every step that has it.
+          IVALDI_ONLY: ${{ needs.pick.outputs.part }}
         run: |
           export BLENDER=/opt/blender/blender
           set +e

@@ -76,10 +76,10 @@ export const UNKNOWN_WEIGHT = 3;
  * jobs finish together instead of the six browser files each owning a job (633 s against 90 s, CI 14 Dec 2026).
  * The last job also runs the type check, so it starts with `reserve` seconds already taken.
  * Quiet files go side by side (IVALDI_QUIET_CONCURRENCY), so a job's quiet files take as long as the longest of them, or
- * their sum over QUIET_GAIN when that is more.
+ * their sum over QUIET_GAIN when that is more (run 51805714675: 1,452 s by the weights took 539 s).
  * shortcut: weights are measured once and go stale; refresh them from a CI run's log when a job runs long.
  */
-export const QUIET_GAIN = 1.8;
+export const QUIET_GAIN = 2.7;
 export function shardFiles(files, index, count, weights, reserve = 5, quiet = () => false) {
   const w = (f) => weights[f] ?? UNKNOWN_WEIGHT;
   const jobs = Array.from({ length: count }, (_, i) => ({ alone: i === count - 1 ? reserve : 0, beside: 0, longest: 0 }));
