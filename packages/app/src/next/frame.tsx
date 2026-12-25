@@ -131,7 +131,11 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     version.current = c.savedDrawn;
     s.asked.current++; s.pick({}); s.setMenu(null);
     if (!c.saving) s.hush((of) => !of || isNews(of));
-    s.setDoing((d) => (c.saving && d?.kind === "sketch" ? d : null)); // the same design, saved: its sketch goes on
+    // The same design, saved: what was started while it was sent goes on, and so does the face it waits for, which the app lets go of
+    // with every version. Not a solid step: the app has put that away.
+    s.setDoing((d) => (c.saving && d?.kind !== "solid" ? d : null));
+    const then = c.faceThen.current;
+    if (c.saving && c.facing) queueMicrotask(() => { c.faceThen.current = then; c.setFacing(true); });
   }, [c.savedDrawn]);
   // "Undo changes" took away what a tool in hand had changed too, so it goes, and puts nothing back.
   const draft = c.drawn !== c.savedDrawn, drafted = useRef(draft);
