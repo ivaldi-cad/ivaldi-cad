@@ -648,7 +648,7 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, spin
   }
   // Below 0.01 rad the modeller treats two legs as parallel. Extrude from each square end
   // to their common mitre plane instead, preserving curved edges on the outline as well.
-  let mitre: ((k: number) => Shape3D) | undefined;
+  let mitre: ((k?: number) => Shape3D) | undefined;
   if (path.length === 2 && "line" in path[0]! && "line" in path[1]!) {
     const [x, y] = path[0].line, [u, v] = path[1].line, dx = u - x, dy = v - y;
     const turn = Math.atan2(x * dy - y * dx, x * dx + y * dy);
@@ -659,8 +659,8 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, spin
       const r = 2 * Math.max(...prof.boundingBox.bounds.flat().map(Math.abs));
       const joint = (rect(-r, -r, r, r).sketchOnPlane(section([x, y], a + turn / 2)) as Sketch).face();
       mitre = k => {
-        const first = loops(section([0, 0], a))[k]!.extrudeUntil(joint);
-        const last = loops(section([u, v], a + turn))[k]!.extrudeUntil(joint);
+        const leg = (pl: Plane) => (k === undefined ? prof.sketchOnPlane(pl) : loops(pl)[k]!).extrudeUntil(joint);
+        const first = leg(section([0, 0], a)), last = leg(section([u, v], a + turn));
         return checked(null, first.fuse(last, { simplify: false }), f);
       };
     }
@@ -676,16 +676,25 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, spin
   // Two straight legs have no arcs or non-adjacent runs. For finite runs workedOut still needs
   // clearance on both edges, even just inside an end. Beyond the end extrudeUntil can run backwards.
   if (mitre && !worked) throw new Refusal("the modeller cannot confirm this mitre has enough room on both legs. Make the legs longer or move the outline closer to the path.");
+  const tubeVolume = worked && inside.length ? worked.slice(1).reduce((left, v) => left - v, worked[0]!) : null;
+  // At a slight mitre, cutting a round bore out of a diagonal bar can fail. Make each leg
+  // with its holes already in it. Tidying the seam can merge the nearly parallel faces.
+  if (mitre && tubeVolume !== null) {
+    try {
+      sweepWork.swept++;
+      const tube = mitre();
+      if (agrees(volumeIn(tube), tubeVolume)) return tube;
+    } catch { /* try the outside and holes separately below */ }
+  }
   let made = outside!.make();
   const asWorked = (t: Shape3D, volume: number) => t instanceof Solid && isValid(t) && agrees(volumeIn(t), volume);
   // Clear of itself by the drawing, and of the volume the drawing gives: nothing is left to look for.
   if (!worked || !asWorked(made, worked[0]!)) made = sound(made);
   if (!inside.length) return made;
-  // Joining the skins tidies nearly parallel faces into one. Keep the slight mitre and cut the holes below.
-  if (worked && !mitre) {
+  if (tubeVolume !== null && !mitre) {
     try {
       const tube = hollow([made, ...inside.map((l) => l.make())], path, lines);
-      if (tube && asWorked(tube, worked.slice(1).reduce((left, v) => left - v, worked[0]!))) return tube;
+      if (tube && asWorked(tube, tubeVolume)) return tube;
     } catch { /* the modeller could not put the skins together, so the inside is cut out below */ }
   }
   try {

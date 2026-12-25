@@ -1,7 +1,9 @@
 // Step 2.46. A centred square has the right volume even if it ends facing the wrong way.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { CompoundSketch, type Face } from "replicad";
 import { initKernel, replay, type Feature, type Profile } from "../src/index.ts";
+import { sweepWork } from "../src/sweep.ts";
 
 await initKernel();
 
@@ -52,4 +54,52 @@ test("a mitre just inside the end leaves too little room, without going past it"
   }]);
   assert.equal(step!.status, "broken");
   assert.match(step!.message!, /mitre.*enough room.*longer/i);
+});
+
+/** Two 20 in legs with a round bore down the middle. Check the rims as well as the volume. */
+function bored(start: number, turn: number, width: number, r: number) {
+  const a = 20 * Math.cos(start), b = 20 * Math.sin(start), c = Math.cos(start + turn), s = Math.sin(start + turn);
+  const x = a + 20 * c, y = b + 20 * s, h = width / 2;
+  const { steps: [step], body } = replay([{
+    op: "sweep", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, 0, 1] }, from: [0, 0], mode: "new",
+    path: [{ line: [a, b] }, { line: [x, y] }],
+    profile: { outer: { rect: [-h, -h, h, h] }, holes: [{ circle: { x: 0, y: 0, r } }] },
+  }]);
+  assert.equal(step!.status, "ok", step!.message);
+  try {
+    const volume = 40 * (width ** 2 - Math.PI * r ** 2);
+    assert.ok(Math.abs(step!.volume! - volume) < 1e-6 * volume);
+    for (const [u, v, angle] of [[0, 0, start], [x, y, start + turn]] as const) {
+      const cap = body!.faces.find(f => f.geomType === "PLANE" && Math.hypot(f.center.x - u, f.center.y - v, f.center.z) < 1e-6);
+      assert.ok(cap, "flat end centred on the path");
+      const n = cap.normalAt();
+      assert.ok(Math.hypot(n.z, n.x * Math.sin(angle) - n.y * Math.cos(angle)) < 1e-6, "end square to its leg");
+      const rims = cap.innerWires();
+      assert.equal(rims.length, 1);
+      assert.ok(Math.abs(rims[0]!.length - 2 * Math.PI * r) < 1e-6, "round hole through the end");
+    }
+  } finally {
+    body!.delete();
+  }
+}
+
+for (const [width, r] of [[1, 0.125], [2, 0.9]] as const) {
+  for (const [start, turn] of [[Math.PI / 6, 0.0001], [Math.PI / 6, 0.001], [0, 0.00001]] as const) {
+    test(`a ${width} in square with a ${2 * r} in bore from ${start} rad through ${turn} rad`, () => bored(start, turn, width, r));
+  }
+}
+
+test("a bored bar at a slight turn in nine starting directions", () => {
+  for (let i = 0; i < 9; i++) bored(i * 2 * Math.PI / 9, 0.0005, 1, 0.125);
+});
+
+test("when a mitred tube comes back solid the bore is cut out instead", t => {
+  // Both legs come back valid but without the hole. Only the volume check can tell.
+  const legs = t.mock.method(CompoundSketch.prototype, "extrudeUntil", function (this: CompoundSketch, joint: Face) {
+    return this.outerSketch.extrudeUntil(joint);
+  });
+  const cuts = sweepWork.cut;
+  bored(0, 0.005, 1, 0.25);
+  assert.equal(legs.mock.callCount(), 2);
+  assert.equal(sweepWork.cut - cuts, 1);
 });
