@@ -270,7 +270,7 @@ export function bentList(items: BentItem[]): { lines: BentLine[]; weightLb: numb
     const key = [s.id, r5(it.flat.w), r5(it.flat.h), shapeKey(it.flat), it.alike ?? it.where].join("|");
     const line = lines.get(key);
     if (line) { line.qty++; line.ids.push(it.id); if (it.alike !== undefined) line.where += `, ${it.where}`; }
-    else lines.set(key, { ids: [it.id], qty: 1, material: s.label, w: it.flat.w, h: it.flat.h, sizeText: `${fractionWithDecimal(it.flat.w)} x ${fractionWithDecimal(it.flat.h)}`, holes: 0, where: it.where, bends: it.flat.bends.length });
+    else lines.set(key, { ids: [it.id], qty: 1, material: s.label, w: it.flat.w, h: it.flat.h, sizeText: `${fractionWithDecimal(it.flat.w)} x ${fractionWithDecimal(it.flat.h)}`, holes: it.flat.holeCount ?? 0, where: it.where, bends: it.flat.bends.length });
   }
   return { lines: [...lines.values()], weightLb };
 }

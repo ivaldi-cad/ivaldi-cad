@@ -16,6 +16,7 @@
 // R13, R38, R12, R34, R36 strap edges, R48a boards, mesh diamonds tall) are real.
 // A wall panel (wall.*) has its own two (the angle frame 1 behind the face, the
 // keyhole plates 16 o.c. with their pads); the carcass rules are N/A on it.
+import { bendClearanceNotes } from "@gerarden-cad/core/flange-part";
 import { cutCode, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type PanelPart, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";
 import { stepWords } from "@gerarden-cad/core/words/steps";
 import { decimal, fraction as fmtInches, IN_PER_FT } from "@gerarden-cad/core/units";
@@ -347,6 +348,7 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
 
   // R63 (Dave 2026-11-20; DECISIONS 2026-12-10, Client A 11): on a lit piece only, since lights are asked per job.
   if ((piece.choices ?? []).includes("lights") || parts.some((p) => seg(p.role)[0] === "light")) add(lightCheck(parts));
+  out.push(...bendClearanceNotes(parts));
   return out;
 }
 
