@@ -445,13 +445,14 @@ function draftCarcass(params: Record<string, unknown>, nextId?: () => string, st
       const cx = x0 + 1, cy = y0 + 1, front = k[0] === "F";
       const s = stock(front ? "bolt 5/16-18x1.75 + washer" : "pin 3/8x3/4");
       if (s.kind !== "item") throw new Error("not a bought item");
-      const r = front ? 0.3125 / 2 : 0.375 / 2, hw = 0.3125;
+      const r = front ? 0.3125 / 2 : 0.375 / 2, round = (d: number, z0: number, z1: number): Box => [cx - d / 2, cx + d / 2, cy - d / 2, cy + d / 2, z0, z1]; // CAD: half a diameter
       parts.push({ id: id(), shape: "item", role: `stand.${front ? "bolt" : "pin"}.${k}`, assembly: "Hardware", name: s.label, stock: s.id, finish: "raw", process: "bought", orderedBy: s.orderedBy, qty: 1,
         where: front ? "Tie bolt, up through the base's top into the leg's tapped plate (Client A 5)" : "Locating pin, welded under the leg's plate, into a 3/8 hole in the base's top (Client A 5)",
         bodies: front ? [
           // Up through the base's top and on through the 1/8 plate's tapped hole it threads into, to the plate's top (his file: z -1-1/2 to 1/8).
           { name: `5/16-18 x 1.75 Hex Bolt (up through the base top) ${k}`, what: "bolt", box: [cx - r, cx + r, cy - r, cy + r, -bt, capT] },
-          { name: `5/16 Bolt Head + Washer ${k}`, what: "bolt head", box: [cx - hw, cx + hw, cy - hw, cy + hw, -bt - 0.25, -bt] },
+          { name: `5/16 Flat Washer ${k}`, what: "bolt head", box: round(TIE.washer, -bt - TIE.washerT, -bt) }, // CAD: the washer's own size
+          { name: `5/16 Hex Bolt Head ${k}`, what: "bolt head", box: round(TIE.head, -bt - TIE.washerT - TIE.headH, -bt - TIE.washerT) }, // CAD: the head's own size
         ] : [{ name: `3/8 Locating Pin x 0.75 (welded under ${k} plate)`, what: "pin", box: [cx - r, cx + r, cy - r, cy + r, -0.75, 0] }] });
     }
   }
@@ -1404,6 +1405,14 @@ export function boxDepth(f: Frame): number | undefined {
 const ref = perRules(() => frameMath(100, 100, 100));
 /** The side rails, and the side panels' angle frames, run the depth less this (2 legs and 2 overhangs). */
 const sideLoss = (): number => 100 - ((ref().fy1 - 2) - (ref().fy0 + 2));
+/**
+ * The head end of a standing hutch's 5/16 tie bolt, the standards' nominal sizes in inches, from the maker's data sheets read
+ * 2026-12-25. Washer: ASME B18.21.1-2009 Type A wide (USS), 7/8 across (0.868 to 0.905) and 0.083 thick (0.064 to 0.104), L.H. Dottie
+ * FW516; the narrow one (SAE, FWS516) is 11/16, and nobody has said which the shop buys, so the wider is drawn and no clash is
+ * missed. Head: ASME B18.2.1-2012 hex cap screw, 1/2 across its flats and 0.577 across its corners, 13/64 high (0.195 to 0.211), L.H. Dottie 5MB5162.
+ */
+const TIE = { washer: 0.875, washerT: 0.083, head: 0.577, headH: 0.203 }; // CAD: standard sizes of bought hardware
+
 /** Every member is cut whole from a 24 ft stick (R16): the legs (H - 1-1/2), the front and back rails (W - 6), the side rails (D - 6). */
 export const maxW = (): number => v("STICK_LENGTH") + (100 - (ref().ix1 - ref().ix0));
 export const maxD = (): number => v("STICK_LENGTH") + sideLoss();

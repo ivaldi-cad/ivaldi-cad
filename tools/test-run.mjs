@@ -24,14 +24,26 @@ export function fileLimit(source) {
 }
 
 /**
+ * A test file that can go beside others (step GP3c): nowhere does it, comments too, name a page, a clock, a timer or a time
+ * limit. Doubt keeps it alone. One that draws a page without a word of it, through the program it tests, finds no browser
+ * beside the others and is red: say "browser" in a comment in it.
+ * Opening a supplier's STEP file has a limit of 10 s in the program (packages/brep/src/step-in.ts). It takes a call of the reader,
+ * or a file to open: the text of one, or the tests' maker of them (packages/brep/test/outside-files.ts).
+ */
+export const isQuiet = (file, source) => !/browser|playwright|chromium|renderCover|blender|time-?out|time limit|performance|\bDate\.now\b|hrtime|cpuUsage|setTimeout|setInterval|\btimers?\b|\bdelay\b|openStep|readBought|readAll|outside-files|ISO-10303/i.test(file + source);
+/** Where a quiet file looks for its browser. Playwright's error shows this path, and it says what to do. */
+export const NO_PAGE = "/this-test-file-draws-a-page/so-say-browser-in-a-comment-in-it";
+
+/**
  * The test files in runs of one limit each: the files whose tests set no limit
- * of their own under HANG, so a hang there still ends in 10 minutes; the rest
- * under the longest of their file limits.
+ * of their own under HANG, so a hang there still ends in 10 minutes, the quiet
+ * ones apart; the rest under the longest of their file limits.
  */
 export function runsOf(files, read) {
-  const plain = [], timed = [], browser = [];
-  for (const f of files) (/\.browser\.test\.ts$/.test(f) ? browser : ownLimits(read(f)).length ? timed : plain).push(f);
+  const quiet = [], plain = [], timed = [], browser = [];
+  for (const f of files) (/\.browser\.test\.ts$/.test(f) ? browser : ownLimits(read(f)).length ? timed : isQuiet(f, read(f)) ? quiet : plain).push(f);
   return [
+    { files: quiet, limit: HANG, quiet: true },
     { files: plain, limit: HANG },
     { files: browser, limit: Math.max(BROWSER, ...browser.map((f) => fileLimit(read(f)))) },
     { files: timed, limit: Math.max(HANG, ...timed.map((f) => fileLimit(read(f)))) },
@@ -65,16 +77,23 @@ export const UNKNOWN_WEIGHT = 3;
  * Test files for job `index` of `count` (1-based): the heaviest file first onto the lightest job, so the
  * jobs finish together instead of the six browser files each owning a job (633 s against 90 s, CI 14 Dec 2026).
  * The last job also runs the type check, so it starts with `reserve` seconds already taken.
+ * Quiet files go side by side (IVALDI_QUIET_CONCURRENCY), so a job's quiet files take as long as the longest of them and
+ * the rest over QUIET_GAIN (run 51805714675: 1,452 s by the weights took 539 s). They are dealt first,
+ * and a file goes to the job with the least so far, not to the one where it adds least: that is the job of the longest,
+ * and with the heaviest beside it, it went towards its time limit (the review of step GP3c).
  * shortcut: weights are measured once and go stale; refresh them from a CI run's log when a job runs long.
  */
-export function shardFiles(files, index, count, weights, reserve = 5) {
+export const QUIET_GAIN = 2.7;
+export function shardFiles(files, index, count, weights, reserve = 5, quiet = () => false) {
   const w = (f) => weights[f] ?? UNKNOWN_WEIGHT;
-  const load = Array.from({ length: count }, (_, i) => (i === count - 1 ? reserve : 0));
-  const bins = load.map(() => []);
-  for (const f of [...files].sort((a, b) => w(b) - w(a) || (a < b ? -1 : 1))) {
-    const k = load.indexOf(Math.min(...load));
+  const jobs = Array.from({ length: count }, (_, i) => ({ alone: i === count - 1 ? reserve : 0, beside: 0, longest: 0 }));
+  const add = (j, f) => (beside.has(f) ? { ...j, beside: j.beside + w(f), longest: Math.max(j.longest, w(f)) } : { ...j, alone: j.alone + w(f) });
+  const seconds = (j) => j.alone + j.longest + (j.beside - j.longest) / QUIET_GAIN;
+  const bins = jobs.map(() => []), beside = new Set(files.filter(quiet));
+  for (const f of [...files].sort((a, b) => beside.has(b) - beside.has(a) || w(b) - w(a) || (a < b ? -1 : 1))) {
+    const now = jobs.map(seconds), k = now.indexOf(Math.min(...now));
     bins[k].push(f);
-    load[k] += w(f);
+    jobs[k] = add(jobs[k], f);
   }
   return bins[index - 1].sort();
 }

@@ -20,6 +20,7 @@ import { renderCover } from "./render.ts";
 import { drawSolidList, LISTED, solidGroups, solidNotes, solidSheet, wholeSheet } from "./solids.ts";
 import { builtSolids, isSolidRole, outside } from "./whole.ts";
 import { drawMark } from "./mark.ts";
+import { NoScale } from "./views.ts";
 
 export interface SetOptions {
   /** Who drew it, for DRAWN (the Fusion sets say "David Williams"). */
@@ -136,18 +137,22 @@ export const hasShopSet = (template: string) => setLayout(template) !== undefine
  * cut list. what names the set in the refusal ("Shop drawing sets"). built has the solids after the parts (whole.ts).
  */
 export function viewSheets(design: Design, parts: Part[], notes: string[], built: Built[], what: string): { sheets: ViewSheet[]; notes: string[][]; per: string } {
+  const size = () => { const [w, d, h] = outside(built).map(fractionWithDecimal); return `${w} W x ${d} D x ${h} H overall`; };
+  /** What finds no scale is said with the piece it is and how big it is (step 2.44c). */
+  const named = (e: unknown) => (e instanceof NoScale ? new Refusal(`${design.item} (${size()}) cannot be drawn. ${e.message} Make it smaller, or as more than one piece.`) : e);
   if (design.template === SCRATCH_TEMPLATE) {
     // One solid alone is the whole piece already on its own sheet.
     if (built.length < 2 || !built.some((b) => isSolidRole(b.part.role))) return { sheets: [], notes: [[], []], per: "PIECE" };
-    const [w, d, h] = outside(built).map(fractionWithDecimal);
-    return { sheets: [wholeSheet(built)], notes: [[`${design.item}: ${w} W x ${d} D x ${h} H overall. BUILD QTY ${design.qty}.`]], per: "PIECE" };
+    try { return { sheets: [wholeSheet(built)], notes: [[`${design.item}: ${size()}. BUILD QTY ${design.qty}.`]], per: "PIECE" }; } catch (e) { throw named(e); }
   }
   const layout = setLayout(design.template);
   if (!layout) throw new Error(`${what} are only laid out for beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
-  return { ...layout.views(design, parts, notes, built), per: layout.per };
+  try { return { ...layout.views(design, parts, notes, built), per: layout.per }; } catch (e) { throw named(e); }
 }
 
-export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uint8Array> {
+export type LaidSet = Awaited<ReturnType<typeof layShopSet>>;
+/** A shop set's sheets laid out, before its picture is made: whatever is too big or cannot be drawn is refused here. */
+export async function layShopSet(design: Design, o: Pick<SetOptions, "solids" | "modelled">) {
   const scratch = design.template === SCRATCH_TEMPLATE;
   if (!scratch && !setLayout(design.template)) throw new Error(`Shop drawing sets are only laid out for beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
   // A plate made from a sketch has no plate sheet yet (the sheets draw the form plate's holes and slots), so say so plainly.
@@ -160,10 +165,16 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   // Every part's exact solid is made, as for a template set, so a part that cannot be made stops the set here.
   const built = [...solids(b.parts), ...builtSolids(o.modelled)];
   const { sheets, notes, per } = viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");
-  // A design of solids alone has a cut list only when it buys something: its solids are on their own list.
-  const cl = cutList(b.parts), some = b.parts.length > 0, png = o.cover ?? await renderCover(design, undefined, o.modelled);
   // Drawn plates (END-RESULT B5) get sheets of their own after the cut list, so where a note says it is stays true.
   const plates = plateGroups(platesOf(design.drawn));
+  return { b, groups, left, sheets, notes, per, plates, plateSheets: plates.map((g) => plateSheet(g)), solidSheets: groups.map((g) => solidSheet(g)) };
+}
+
+/** laid: the same design's sheets, if they are laid out already. */
+export async function shopDrawingSet(design: Design, o: SetOptions, laid?: LaidSet): Promise<Uint8Array> {
+  const { b, groups, left, sheets, notes, per, plates, plateSheets, solidSheets } = laid ?? await layShopSet(design, o);
+  // A design of solids alone has a cut list only when it buys something: its solids are on their own list.
+  const cl = cutList(b.parts), some = b.parts.length > 0, png = o.cover ?? await renderCover(design, undefined, o.modelled);
   const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
   // Each sheet's notes, and the sheets of notes alone that follow it when they are more than its block holds.
   const notesFrom = (sheet: number, all: string[][]) => {
@@ -203,13 +214,13 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   sheets.forEach((s, i) => drawViews(s, viewNotesOn[i]!));
   cuts.forEach((_, k) => {
     next("");
-    drawCutSheet(doc, b.parts, cut, k);
+    drawCutSheet(doc, b.parts, cut, k, cuts);
     // Above the tables, inside the frame; the count comes first, so a list of names too long for two lines still says how many.
     if (!k && left.length) doc.font("Helvetica-Bold").fontSize(10).fillColor("#C00000").text(solidsNotInText(left, "this drawing set"), CUT_COLUMNS.left.x0, PAGE_H - 758, { width: CUT_COLUMNS.right.x1 - CUT_COLUMNS.left.x0, height: 24, ellipsis: true }); // CAD: text size and place on the sheet, points
   });
-  plates.forEach((group, i) => drawViews(plateSheet(group), plateNotesOn[i]!));
+  plateSheets.forEach((s, i) => drawViews(s, plateNotesOn[i]!));
   for (let k = 0; k < lists; k++) { next(""); drawSolidList(doc, groups, solidOn, per, k); }
-  groups.forEach((group, i) => drawViews(solidSheet(group), solidNotesOn[i]!));
+  solidSheets.forEach((s, i) => drawViews(s, solidNotesOn[i]!));
   doc.end();
   await done;
   return new Uint8Array(Buffer.concat(parts));
