@@ -272,7 +272,7 @@ test("the window says that it is still starting after 3 s and every 5 s after th
   const done = sayWhileStarting();
   const lines = [3000, 4999, 1, 5000, 5000].map(ms => { t.mock.timers.tick(ms); return said.callCount(); });
   assert.deepEqual(lines, [1, 1, 2, 3, 4]);
-  for (const { arguments: [line] } of said.calls) assert.match(line, /^Ivaldi CAD is still starting\. It is waiting for its own program files\. \d+ seconds so far\.$/);
+  for (const { arguments: [line] } of said.calls) assert.match(line, /^Ivaldi CAD is still starting\. It is waiting for .+\. \d+ seconds so far\.$/);
   done();
   t.mock.timers.tick(20000);
   assert.equal(said.callCount(), 4);

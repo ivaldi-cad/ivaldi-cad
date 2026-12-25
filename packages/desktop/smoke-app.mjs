@@ -17,7 +17,7 @@ export const LARGEST = { name: "Client E: Vanity Wall v2 (vanity and wall unit)"
  * ended by itself, or said what cannot be so, is an error with its own words: never a start nobody saw anything wrong with.
  */
 export async function watch(apart = true, script = path.join(import.meta.dirname, "smoke-watch.ps1")) {
-  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...apart ? ["-Apart"] : []],
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...apart ? ["-Apart", String(process.pid)] : []],
     { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   const closed = once(child, "close");
   let said = "", wrong = "", stopped;

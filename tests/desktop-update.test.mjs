@@ -254,17 +254,20 @@ test("a program is Ivaldi's by who started it, and what cannot be told is Ivaldi
   assert.deepEqual(understand(many, 10, 11).map(({ processors, others }) => [processors, others]), [[64, 0], [64, 1]]);
 });
 
-test("the watcher keeps apart from what it watches, and before the others", async (t) => {
+test("the watcher keeps apart from what it watches, before the others, and that keeps to its own processors", async (t) => {
   if (process.platform !== "win32") return;
   const file = path.join(folder(t), "apart.mjs"), mask = "[long][Diagnostics.Process]::GetProcessById";
+  const may = BigInt((await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `${mask}(${process.pid}).ProcessorAffinity`], { windowsHide: true })).stdout.trim());
   put(file, `import os from "node:os"; import { execFileSync } from "node:child_process"; import { watch } from ${JSON.stringify(pathToFileURL(path.join(desktop, "smoke-app.mjs")).href)};
     const stop = await watch(), may = (id) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "${mask}(" + id + ").ProcessorAffinity"], { windowsHide: true }).toString().trim();
-    console.log(JSON.stringify({ first: os.getPriority(stop.id) === os.constants.priority.PRIORITY_HIGH, its: may(stop.id), own: may(process.pid), looks: (await stop()).length }));`);
-  const may = BigInt((await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `${mask}(${process.pid}).ProcessorAffinity`], { windowsHide: true })).stdout.trim());
+    // As the drawing program of Edge does: it gives itself every processor there is.
+    let wide = ""; try { wide = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$me = [Diagnostics.Process]::GetCurrentProcess(); try { $me.ProcessorAffinity = ${may} } catch { }; [long][Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity"], { windowsHide: true }).toString().trim(); } catch { }
+    console.log(JSON.stringify({ wide, first: os.getPriority(stop.id) === os.constants.priority.PRIORITY_HIGH, its: may(stop.id), own: may(process.pid), looks: (await stop()).length }));`);
   const { stdout } = await run(process.env.ComSpec, ["/d", "/s", "/c", `"start "" /b /wait /affinity ${(may & -may).toString(16)} "${process.execPath}" "${file}""`], { windowsVerbatimArguments: true, windowsHide: true });
-  const { first, its, own, looks } = JSON.parse(stdout);
+  const { wide, first, its, own, looks } = JSON.parse(stdout);
   assert.ok(first && looks > 0, stdout);
   assert.equal(BigInt(own), may & -may);
+  assert.equal(wide, own, "a program it started took more processors");
   assert.ok(BigInt(its) !== 0n && (BigInt(its) & BigInt(own)) === 0n, stdout);
 });
 

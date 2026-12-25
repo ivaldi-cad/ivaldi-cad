@@ -6,9 +6,10 @@
 #         work, its threads that stand in line for a processor, the processors it may use ("0": it does not say) and its name
 # Windows tells all of this about every program to anyone. Only for the processors a program may use is it asked for a
 # right, the most limited one there is, which also a program that lets nobody in gives.
-# $Apart: it watches from the processors it was not given, and before any other program there, so that it takes nothing
-# from what it watches and a busy machine does not hold it up.
-param([switch]$Apart)
+# $Apart: the number of a program. It and all it starts from now on are held to the processors that program has: the
+# drawing program of Edge takes every one there is otherwise. The watcher itself keeps to the other processors, and goes
+# before any other program there, so that it takes nothing from what it watches and a busy machine does not hold it up.
+param([int]$Apart)
 $ErrorActionPreference = "Stop"
 Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Text;
@@ -18,6 +19,9 @@ public static class Programs {
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] static extern bool GetProcessAffinityMask(IntPtr process, out UIntPtr may, out UIntPtr all);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr security, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int what, IntPtr limits, int size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr program);
     static int size = 48 << 14; // whole times 48: Windows wants that for the processors
     static IntPtr room = Marshal.AllocHGlobal(size);
     static int Ask(int what) {
@@ -35,10 +39,16 @@ public static class Programs {
         CloseHandle(program);
         return said ? may.ToUInt64().ToString("x") : "0";
     }
-    /// The processors this program was not given.
-    public static IntPtr Rest() {
+    /// Holds a program and all it starts to the processors it has. Answers with the other ones.
+    public static IntPtr Hold(int id) {
         UIntPtr may, all;
-        if (!GetProcessAffinityMask(GetCurrentProcess(), out may, out all)) throw new Exception("Windows does not say which processors there are");
+        IntPtr program = OpenProcess(0x1101, false, id), job = CreateJobObject(IntPtr.Zero, null), limits = Marshal.AllocHGlobal(64);
+        if (!GetProcessAffinityMask(program, out may, out all)) throw new Exception("Windows does not say which processors there are");
+        for (int i = 0; i < 64; i += 8) Marshal.WriteInt64(limits, i, 0);
+        Marshal.WriteInt32(limits, 16, 0x10); // JOB_OBJECT_LIMIT_AFFINITY
+        Marshal.WriteInt64(limits, 48, unchecked((long)may.ToUInt64()));
+        if (!SetInformationJobObject(job, 2, limits, 64) || !AssignProcessToJobObject(job, program))
+            throw new Exception("Windows does not hold the programs to their processors: " + Marshal.GetLastWin32Error());
         return new IntPtr(unchecked((long)(all.ToUInt64() & ~may.ToUInt64())));
     }
     public static string Look() {
@@ -71,7 +81,7 @@ public static class Programs {
 if ($Apart) {
     $me = [Diagnostics.Process]::GetCurrentProcess()
     $me.PriorityClass = "High"
-    $rest = [Programs]::Rest()
+    $rest = [Programs]::Hold($Apart)
     if ($rest -ne [IntPtr]::Zero) { $me.ProcessorAffinity = $rest }
 }
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
