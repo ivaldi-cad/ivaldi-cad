@@ -10,7 +10,7 @@ export const TABS = { cut: "Cut list", rules: "Shop rules", checks: "Checks", si
 export type Page = keyof typeof TABS | "files";
 export const ROWS = ["Sketch", "Solid", "Sheet metal", "Surface", "Mesh", "Plastic", "Assembly", "Inspect"] as const;
 export type Row = (typeof ROWS)[number];
-export type PaneId = "tree" | "panel" | "glance" | "help";
+export type PaneId = "tree" | "panel" | "glance" | "help" | "plate";
 export interface Place { x: number; y: number }
 
 export interface Kept {
@@ -31,7 +31,7 @@ export function readKept(): Kept {
   let was: Partial<Record<keyof Kept, unknown>> = {};
   try { was = (JSON.parse(store("ivaldi.next") || "{}") as typeof was) ?? {}; } catch { /* not ours to read: start afresh */ }
   const yes = (k: "folded" | "tree" | "glance" | "help") => (typeof was[k] === "boolean" ? was[k] as boolean : START[k]);
-  const at = Object.fromEntries((["tree", "panel", "glance", "help"] as const).flatMap((id) => { const p = (was.at as Kept["at"] | undefined)?.[id]; return isPlace(p) ? [[id, { x: p.x, y: p.y }]] : []; }));
+  const at = Object.fromEntries((["tree", "panel", "glance", "help", "plate"] as const).flatMap((id) => { const p = (was.at as Kept["at"] | undefined)?.[id]; return isPlace(p) ? [[id, { x: p.x, y: p.y }]] : []; }));
   return {
     look: oneOf(Object.keys(LOOKS) as Look[], was.look) ?? START.look,
     row: oneOf(ROWS, was.row) ?? START.row,
