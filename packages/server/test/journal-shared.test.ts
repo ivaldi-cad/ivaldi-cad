@@ -25,8 +25,10 @@ function on<T>(pc: Computer, fn: () => T): T {
   Object.assign(process.env, { HOME: pc.home, USERPROFILE: pc.home });
   try { return fn(); } finally { for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 }
-const add = (pc: Computer, why: string, version = "v1", backup: string | false = false, job = JOB) => on(pc, () =>
-  record({ kind: "correction", job, item: "Shelf", version, by: "Test", why, data: {} }, pc.dir, backup));
+const add = (pc: Computer, why: string, version = "v1", backup: string | false = false, job = JOB) => on(pc, () => {
+  for (const t = performance.now(); performance.now() < t + 1.1;); // to the next millisecond, also where a test holds the clock: between two computers only its time says an entry is the later one
+  return record({ kind: "correction", job, item: "Shelf", version, by: "Test", why, data: {} }, pc.dir, backup);
+});
 
 /**
  * What a sync program does with two folders: a file that one side added or added to goes to the other. Of one that both
@@ -101,7 +103,6 @@ test("E22: two computers with one backup folder never write over each other's, a
   sync(a.dir, b.dir);
   add(b, "B later", "v1", backup); // A has not seen this one when it backs up next
   const kept = path.join(backup, path.basename(on(b, () => journalFile(JOB, b.dir)))), before = fs.readFileSync(kept);
-  for (const t = Date.now(); Date.now() === t;); // to the next millisecond: only its time says A's is the later one
   const r = on(a, () => recording(() => add(a, "A later", "v1", backup)));
   assert.ok(r.backup.ok, r.backup.message);
   assert.deepEqual(fs.readFileSync(kept), before, "B's own copy is as B wrote it");
