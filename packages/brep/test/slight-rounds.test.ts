@@ -114,6 +114,18 @@ for (const [turn, d, spots] of [[0.009, 1 / 64, [[4.99, 0.1], [4.948, -0.1]]], [
   });
 }
 
+test("a hole on the corner is never moved: the round is refused, and the corner is named only when a straight bar takes that size", () => {
+  const said = (y: number, d: number, r: number, turn: number) => replay([bar(legs(turn)), pin(4.98, y, d), dressed("fillet", r, long)]).steps[2]!;
+  const named = /Two of them meet at \([^)]+\) and turn there by only (1\.1|5\.7) degrees/;
+  assert.equal(said(-0.21, 1 / 16, 0.25, 0).status, "ok");
+  assert.equal(said(-0.3, 0.3, 0.25, 0).status, "broken");
+  for (const turn of [0.02, 0.1]) {
+    assert.match(said(-0.21, 1 / 16, 0.25, turn).message!, named);
+    // The round breaks into this one, corner or not. A size small enough to clear it is stopped by the corner.
+    assert.match(said(-0.3, 0.3, 0.25, turn).message!, /^Step 3 \(fillet\): a fillet of 0\.25 in does not fit on every edge picked\. (A smaller size fits the edges, but a corner stops it|The largest that fits)/);
+  }
+});
+
 test("every raw shape the modeller hands over is let go, when the round is made and when it is refused", () => {
   const oc = getOC() as unknown as Record<string, { prototype: Record<string, (...a: unknown[]) => { isDeleted(): boolean }> }>, raw: { shape: { isDeleted(): boolean }; from: string }[] = [], undo: (() => void)[] = [];
   for (const [kind, name] of [["BRepFilletAPI_MakeFillet", "Edge"], ["BRepFilletAPI_MakeChamfer", "Edge"], ["BRepBuilderAPI_Transform", "Shape"], ["BRepAlgoAPI_Cut", "Shape"], ["BRepAlgoAPI_Common", "Shape"]] as const) {
@@ -148,6 +160,15 @@ test("a round the modeller cannot carry over a slight corner is refused, and the
   const { steps: [, step] } = replay([loft, dressed("fillet", 0.25, { plane: "XY", at: 2 })]);
   assert.equal(step!.status, "broken");
   assert.match(step!.message!, /^Step 2 \(fillet\): .*meet at \(23\.6, 1, 2\) and turn there by only 0\.48 degrees.*Take that turn out/);
+});
+
+test("a size too big for the bar is not laid at the door of the corner", () => {
+  for (const turn of [0.009, 0.0101, 0.02, 0.05]) for (const op of ["fillet", "chamfer"] as const) {
+    const { steps: [, big] } = replay([bar(legs(turn)), dressed(op, 0.6, long)]), straight = replay([bar(legs(0)), dressed(op, 0.6, long)]).steps[1]!;
+    assert.equal(straight.status, "broken", "a straight bar cannot take it either");
+    assert.equal(big!.status, "broken");
+    assert.match(big!.message!, /does not fit on every edge picked\. The largest that fits, to 1\/16 in, is 7\/16 in\.$/, `${turn}, ${op}`);
+  }
 });
 
 /** A 10 in leg, a turn, and a quarter bend this wide. */

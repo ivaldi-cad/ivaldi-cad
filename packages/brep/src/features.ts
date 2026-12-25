@@ -275,10 +275,29 @@ function blocksAt(corners: readonly SlightCorner[], size: number, past: number):
   });
 }
 
+/** The corners, those on one mitre together when their blocks would meet. */
+function mitresOf(corners: readonly SlightCorner[], past: number): SlightCorner[][] {
+  let mitres: SlightCorner[][] = [];
+  for (const c of corners) {
+    // Corners on one mitre share its blocks when those would meet.
+    const joins = ([m, ...more]: SlightCorner[]) => {
+      const off = plus(c.at, m!.at, -1);
+      return [m!, ...more].some((o) => Math.hypot(...plus(c.at, o.at, -1)) < 3 * past) && Math.hypot(...cross(c.x, m!.x)) < c.turn && Math.abs(dot(off, m!.x) - mitreAt(m!, dot(off, m!.y)).at[0]) < CLEAR; // CAD: a little more than two blocks reach
+    };
+    const same = mitres.filter(joins);
+    mitres = [...mitres.filter((m) => !same.includes(m)), [...same.flat(), c]];
+  }
+  return mitres;
+}
+
 /** A slight corner that could not be rounded or bevelled over, by its place. */
 class HardCorner extends Error {
   constructor({ at, turn }: SlightCorner) { super(`Two of them meet at ${place(at)} and turn there by only ${degrees(turn)} degrees, and the modeller cannot carry the shape round so slight a corner. Take that turn out, or keep the part plain beside it.`); }
 }
+
+const TOO_BIG = "too big for the edges themselves, slight corner or not";
+/** Whether an edge runs along one of these. */
+const liesOn = (e: Edge, chain: readonly Edge[]) => { const on = [0, 0.5, 1].map((t) => makeVertex(e.pointAt(t).toTuple())); return chain.some((whole) => on.every((v) => measureDistanceBetween(v, whole) < CLEAR)); }; // CAD: the two ends and the middle
 
 /**
  * Rounds or bevels over slight corners (roadmap step 2.46b). The modeller takes such a corner for smooth and ends both rounds on
@@ -291,27 +310,34 @@ function dressCorners(body: Shape3D, op: "fillet" | "chamfer", size: number, run
   if (worst.turn < SMOOTH) {
     let fits = false;
     try { fits = isValid(body[op](size, (finder) => finder.inList(runs.chain))); } catch { /* it does not fit */ }
-    if (!fits) throw new Refusal("too big for the edges themselves, slight corner or not");
+    if (!fits) throw new Refusal(TOO_BIG);
   }
   for (const past of [3.1 * size, 1.1 * size]) { // CAD: clear of the round on most edges, then only just, for a part with something close to the corner
     try { return dressAround(body, op, size, runs, past); } catch { /* the modeller could not, so another width, and then words */ }
   }
+  if (worst.turn >= SMOOTH && !fitsApart(body, op, size, runs)) throw new Refusal(TOO_BIG);
   throw new HardCorner(worst);
+}
+
+/** Whether each side of the slight corners takes this size alone, with the block on the other side taken out: right across the part, or near the edge only. If not, the corners are not to blame. */
+function fitsApart(body: Shape3D, op: "fillet" | "chamfer", size: number, { chain, corners }: Chains): boolean {
+  const [low, high] = boxIn(body);
+  return [Math.hypot(...high.map((v, k) => v - low[k]!)), 3.1 * size].some((past) => { // CAD: clear of the round, as in dressCorners
+    try {
+      const blocks = mitresOf(corners, past).flatMap((m) => blocksAt(m, size, past));
+      return [0, 1].every((side) => withTools("Cut", body, blocks.filter((_, i) => i % 2 === side).map((b) => b.solid), false).solids.every((piece) => {
+        const own = piece.edges.filter((e) => liesOn(e, chain));
+        return !own.length || isValid(piece[op](size, (finder) => finder.inList(own)));
+      }));
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** The same, with blocks that reach this far past the corners to the side. Throws when what comes out is not one sound solid. */
 function dressAround(body: Shape3D, op: "fillet" | "chamfer", size: number, { chain, corners }: Chains, past: number): Shape3D {
-  let mitres: SlightCorner[][] = [];
-  for (const c of corners) {
-    // Corners on one mitre share its blocks when those would meet.
-    const joins = ([m, ...more]: SlightCorner[]) => {
-      const off = plus(c.at, m!.at, -1);
-      return [m!, ...more].some((o) => Math.hypot(...plus(c.at, o.at, -1)) < 3 * past) && Math.hypot(...cross(c.x, m!.x)) < c.turn && Math.abs(dot(off, m!.x) - mitreAt(m!, dot(off, m!.y)).at[0]) < CLEAR; // CAD: a little more than two blocks reach
-    };
-    const same = mitres.filter(joins);
-    mitres = [...mitres.filter((m) => !same.includes(m)), [...same.flat(), c]];
-  }
-  const blocks = mitres.flatMap((m) => blocksAt(m, size, past));
+  const blocks = mitresOf(corners, past).flatMap((m) => blocksAt(m, size, past));
   const left = withTools("Cut", body, blocks.map((b) => b.solid), false).solids, volumeOf = (list: readonly Shape3D[]) => list.reduce((sum, s) => sum + measureVolume(s), 0);
   const carried = (from: readonly Shape3D[]) => blocks.flatMap((b) => from.flatMap(b.filled));
   // What is carried on must fill the very space that was taken out, block by block. By volume alone a hole could be filled and another copied in.
@@ -321,8 +347,8 @@ function dressAround(body: Shape3D, op: "fillet" | "chamfer", size: number, { ch
     if (Math.max(Math.abs(volumeOf(now) - whole), Math.abs(both - whole)) > NO_CUT_IN3) throw new Error("the part changes too near the corner");
     return now;
   });
-  const seams = partings([...left, ...taken]).flatMap((f) => f.edges), on = (e: Edge) => [0, 0.5, 1].map((t) => makeVertex(e.pointAt(t).toTuple())); // CAD: the two ends and the middle
-  const picked = (piece: Shape3D) => piece.edges.filter((e) => !seams.some((s) => s.isSame(e)) && chain.some((whole) => on(e).every((v) => measureDistanceBetween(v, whole) < CLEAR)));
+  const seams = partings([...left, ...taken]).flatMap((f) => f.edges);
+  const picked = (piece: Shape3D) => piece.edges.filter((e) => !seams.some((s) => s.isSame(e)) && liesOn(e, chain));
   const long = (list: readonly Edge[]) => list.reduce((sum, e) => sum + e.length, 0);
   if (Math.abs(long([...left, ...taken].flatMap(picked)) - long(chain)) > CLEAR * (chain.length + 1)) throw new Error("part of an edge is missing");
   const dressed = left.map((piece) => { const own = picked(piece); return own.length ? piece[op](size, (finder) => finder.inList(own)) : piece; });
@@ -347,7 +373,9 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
       if (e instanceof HardCorner) where = ` ${e.message}`;
       else if (e instanceof Error && !(e instanceof Refusal)) throw e;
     }
-    const largest = largestFit(body, size, dress);
+    let last: unknown; // why the smallest size tried does not fit, when none does
+    const largest = largestFit(body, size, (d) => { try { return dress(d); } catch (e) { last = e; throw e; } });
+    if (!where && !largest.startsWith("The largest") && last instanceof HardCorner) where = ` A smaller size fits the edges, but a corner stops it. ${last.message}`;
     throw new Refusal(`a ${op} of ${size} in does not fit on every edge picked.${where}${where && !largest.startsWith("The largest") ? "" : ` ${largest}`}`);
   }
   const unsupported = "Straight axis groups require a rectangular box solid.";
