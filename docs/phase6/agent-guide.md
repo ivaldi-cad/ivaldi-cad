@@ -20,13 +20,13 @@ Answers
   No command shows money except price, which is INTERNAL and never goes to a customer.
 
 Commands
-  help        This guide, or one command in full.
+  help        Shows how to use the tools. On screen, see the keys and mouse controls. By command, read the whole guide or look up one command.
   templates   List the templates and every parameter: kind, default and allowed values.
   precedents  What Gerarden has already built of a type: name, type, size, date, status and where its files are. Run it before designing anything new.
-  new         Make a new design from a template and write it as a design file (version v1 unless --version).
+  new         Starts a new design. Start with an empty design on screen. By command, choose a template and save the first version as v1 unless you name it.
   set         Change parameters of a design and write the result as the next version, beside the old one.
   override    Move one part from where the template puts it, as a named edit with a reason; take one back out; or list them. Each edit is a new version and goes through every check.
-  plate       Draws a flat plate with its holes, out to the laser. Add slots, notches and cut-outs. You can change the plate or take it out.
+  plate       Draws a flat plate for the laser. Add holes, slots, notches and cut-outs. You can change the plate or take it out.
   member      Places tube or angle between two points. You can also use channel or strap. Change the end cuts, remove a piece or make a mitred tube frame.
   step        List the drawn steps, move one earlier or later, turn one off or on, or take one out.
   open        Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
@@ -38,7 +38,7 @@ Commands
   render      Makes finished pictures of the piece. Blender makes transparent PNGs for approval, all to the same scale, without opening a window.
   price       INTERNAL: cost, price and margin of a design from the dated rates file. Never send it to a customer.
   record      Record a design version, a shop correction, a customer change or a customer approval in the job record, with who and why.
-  compare     What changed between two versions of a design (parameters, overrides, qty, drawing) and what it did: part count, weight, overall size, checks and the cut-list lines added, removed or changed.
+  compare     Shows what changed between two versions. Compare settings, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size, checks and cut list.
   history     Everything recorded for a job: each version, check, file set, correction and approval, with who, why and what changed.
 
 A design, start to finish
@@ -64,7 +64,7 @@ Run "ivaldi help <command>" for one command in full.
 
 ## ivaldi help
 
-This guide, or one command in full.
+Shows how to use the tools. On screen, see the keys and mouse controls. By command, read the whole guide or look up one command.
 
 ```text
 ivaldi help [command]
@@ -122,7 +122,7 @@ ivaldi precedents --type bed --text "Client H"
 
 ## ivaldi new
 
-Make a new design from a template and write it as a design file (version v1 unless --version).
+Starts a new design. Start with an empty design on screen. By command, choose a template and save the first version as v1 unless you name it.
 
 ```text
 ivaldi new <template> --param name=value ... --customer "..." --job "..." --item "..." --by "Name" --why "..." [--version v1] [--qty 1] [--source "where the sizes came from"] [--out file.json]
@@ -186,7 +186,7 @@ ivaldi override "Bed King 80x85 v3.json" list
 
 ## ivaldi plate
 
-Draws a flat plate with its holes, out to the laser. Add slots, notches and cut-outs. You can change the plate or take it out.
+Draws a flat plate for the laser. Add holes, slots, notches and cut-outs. You can change the plate or take it out.
 
 ```text
 ivaldi plate <design.json> add|change|remove <name> [stock="..."] [plane=front|top|side] [at=x,y,z] [w=size] [h=size] [r=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... [--notch edge,at,wide,deep]... [--corner x,y[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]
@@ -418,7 +418,7 @@ ivaldi record correction "Bed King 80x85 v1 r2.json" --by Brandon --why "Footboa
 
 ## ivaldi compare
 
-What changed between two versions of a design (parameters, overrides, qty, drawing) and what it did: part count, weight, overall size, checks and the cut-list lines added, removed or changed.
+Shows what changed between two versions. Compare settings, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size, checks and cut list.
 
 ```text
 ivaldi compare <a.json> <b.json>

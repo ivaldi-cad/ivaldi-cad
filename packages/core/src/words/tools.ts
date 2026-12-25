@@ -1,28 +1,28 @@
 // Step K1. Short help comes first. Keep the first sentence useful on its own.
-export interface Words { name: string; line: string; key?: string; more: string }
+export interface Words { name: string; short?: string; line: string; key?: string; more: string }
 
 export const toolWords = {
-  plane: { name: "New sketch", line: "Starts a drawing on a plane or a flat face.", more: "Pick the front, top or side, or a flat face of a part." },
+  plane: { name: "New sketch", short: "Sketch", line: "Starts a drawing on a plane or a flat face.", more: "Pick the front, top or side, or a flat face of a part." },
   line: { name: "Line", key: "L", line: "Draws straight lines, one after the other.", more: "Pick each corner in turn. Come back to the first point to close the shape." },
   rect: { name: "Rectangle", key: "R", line: "Draws a rectangle from one corner to the other.", more: "Pick two opposite corners. Set the width and height to suit the part." },
   circle: { name: "Circle", key: "C", line: "Draws a circle from its middle.", more: "Pick the centre, then a point on the rim." },
   arc: { name: "Arc", line: "Draws part of a circle through three points.", more: "Use the ends and a point on the curve to set the bend." },
   slot: { name: "Slot", line: "Draws a long hole with round ends.", more: "The width sets the size of both round ends." },
   polygon: { name: "Polygon", line: "Draws a shape with even sides.", more: "Each side has the same length and each corner the same angle." },
-  size: { name: "Size", key: "D", line: "Changes a size by pointing at the thing.", more: "Pick a line or a circle and type the size you want." },
+  size: { name: "Size", key: "D", line: "Changes a size you point to.", more: "Pick a line or a circle and type the size you want." },
   locks: { name: "Locks", line: "Holds lines level, plumb, equal or centred.", more: "A lock keeps that part of the sketch in place as other sizes change." },
   lock: { name: "Fix sizes", line: "Turns every loose size into a fixed one, as it stands.", more: "Check the shape first. The sizes it has now are the ones it keeps." },
   trim: { name: "Trim", key: "T", line: "Takes away or stretches drawn lines.", more: "Use the crossing of two lines as the end of a cut." },
   offset: { name: "Offset", key: "O", line: "Copies lines a set distance to one side.", more: "Use it to lay out a border of even width." },
-  guide: { name: "Guide line", key: "X", line: "Turns a line into one to draw against. It is never cut.", more: "Use it to line up the centres of holes." },
+  guide: { name: "Guide line", key: "X", line: "Turns a line into a guide for drawing.", more: "Use it to line up the centres of holes. The guide is never cut." },
   project: { name: "Bring in", key: "P", line: "Brings model edges or a file into the sketch.", more: "Use the edges as a guide for the new shape." },
   finish: { name: "Finish sketch", line: "Leaves the sketch and goes back to the model.", more: "Open the sketch from the timeline to change it again." },
 
   extrude: { name: "Extrude", key: "E", line: "Pulls a closed shape into a solid, or pushes it in to cut.", more: "Pick a sketch and set the distance. Make a new part, add to a part or cut into it." },
   revolve: { name: "Revolve", line: "Spins a shape around a line to make a round part.", more: "Pick a closed sketch, the line to turn it round and the angle to turn it through." },
-  loft: { name: "Sweep, loft", line: "Runs a shape along a path, or blends one shape into another.", more: "A sweep follows a path. A loft joins the outlines at two or more places." },
+  loft: { name: "Sweep, loft", short: "Sweep", line: "Runs a shape along a path, or blends one shape into another.", more: "A sweep follows a path. A loft joins the outlines at two or more places." },
   hole: { name: "Hole", key: "H", line: "Drills a round hole in a flat face.", more: "Pick a face and place the centre. Set the size across and how deep to drill." },
-  member: { name: "Tube and angle", line: "Places tube or angle between two points.", more: "You can also use channel or strap. Change the end cuts, remove a piece or make a mitred tube frame." },
+  member: { name: "Tube and angle", short: "Tube", line: "Places tube or angle between two points.", more: "You can also use channel or strap. Change the end cuts, remove a piece or make a mitred tube frame." },
   pull: { name: "Push pull", key: "Q", line: "Changes the size of what you pick, the way it was made.", more: "Pick a face to change the size that put it there." },
   fillet: { name: "Fillet", key: "F", line: "Rounds an edge.", more: "The radius sets how far the round reaches along each face of a square corner." },
   chamfer: { name: "Chamfer", line: "Cuts an edge off at an angle.", more: "The distance is measured from the old edge along each face." },
@@ -32,7 +32,7 @@ export const toolWords = {
   mirror: { name: "Mirror", line: "Makes the same step on the other side of a plane.", more: "Each point ends up as far from the plane as it started." },
   move: { name: "Move", key: "M", line: "Moves or turns a part.", more: "Use a distance to shift it or an angle to turn it." },
 
-  plate: { name: "Draw a plate", line: "Draws a flat plate with its holes, out to the laser.", more: "Add slots, notches and cut-outs. You can change the plate or take it out." },
+  plate: { name: "Draw a plate", short: "Plate", line: "Draws a flat plate for the laser.", more: "Add holes, slots, notches and cut-outs. You can change the plate or take it out." },
   flange: { name: "Flange", line: "Folds an edge of the sheet up or down.", more: "The bend line marks where the fold starts." },
   relief: { name: "Relief", line: "Opens the corner so a bend does not tear.", more: "Leave room for the metal to move at the ends of the bend." },
   unfold: { name: "Flat pattern", line: "Shows the folded part flat, for the laser.", more: "Check the outline and holes before cutting the sheet." },
@@ -53,7 +53,7 @@ export const toolWords = {
   measure: { name: "Measure", key: "I", line: "Shows the distance between two points you click.", more: "Pick the first point, then the second. The distance is in inches." },
   section: { name: "Section", line: "Slices the view to look inside.", more: "The cut is only in the view. The parts stay whole." },
   clash: { name: "Overlaps", line: "Lists parts that sit inside each other, with the other checks.", more: "Look for the parts named in a failed check." },
-  weigh: { name: "Weight and balance", line: "Shows where a piece balances. Its weight is in the cut list.", more: "A part with no known weight leaves the total incomplete." },
+  weigh: { name: "Weight and balance", line: "Shows where a piece balances.", more: "Its weight is in the cut list. A part with no known weight leaves the total incomplete." },
   overall: { name: "Overall sizes", line: "Shows how wide, deep and tall the piece is.", more: "The sizes run between the outside faces of the whole piece." },
   explode: { name: "Explode", line: "Takes the piece apart and puts it back.", more: "Use the spread view to see which part goes where." },
   xray: { name: "X-ray", line: "Shows one part of the piece, with the rest as glass.", more: "Pick the part you want to see through the others." },
@@ -68,28 +68,59 @@ export const toolWords = {
   shopfiles: { name: "Shop files", line: "Makes the laser files, saw list and drawings.", more: "Includes laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far)." },
   renders: { name: "Renders", line: "Makes finished pictures of the piece.", more: "Blender makes transparent PNGs for approval, all to the same scale, without opening a window." },
 
-  new: { name: "New design", key: "Ctrl+N", line: "Starts a new design with nothing in it.", more: "Give the customer, the job and the piece a name." },
+  new: { name: "New design", key: "Ctrl+N", line: "Starts a new design.", more: "Start with an empty design on screen. By command, choose a template and save the first version as v1 unless you name it." },
   files: { name: "Open and save", key: "Ctrl+S", line: "Opens a design, or a design file from this computer.", more: "Save a new version to keep the old one as it was." },
   library: { name: "Library", line: "Lists every design this computer has.", more: "Pick a design to see its saved versions." },
-  changed: { name: "What changed", line: "Compares this version with the one before.", more: "See which parts, sizes and cuts changed between versions." },
+  changed: { name: "What changed", line: "Shows what changed between two versions.", more: "Compare settings, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size, checks and cut list." },
   undo: { name: "Undo", key: "Ctrl+Z", line: "Takes back the last change.", more: "Use Redo to put the change back." },
-  redo: { name: "Redo", key: "Ctrl+Y", line: "Puts back what Undo took.", more: "Use Undo to take it back again." },
+  redo: { name: "Redo", key: "Ctrl+Y Ctrl+Shift+Z", line: "Puts back what Undo took.", more: "Use Undo to take it back again." },
   job: { name: "Whole job", line: "Shows the model, the checks, the drawings, the laser files and the cut list side by side.", more: "Use the views together to check the piece before it goes to the shop." },
   typed: { name: "Type a command", key: "/", line: "Does a tool and its sizes from one typed line.", more: "Give the tool name and the sizes it needs." },
   ai: { name: "Ask AI", line: "A place kept for asking an AI.", more: "This tool is still to come." },
 
   edit: { name: "Edit", line: "Opens a step again, with its sizes.", more: "Pick the step on the timeline or a part it made." },
-  hide: { name: "Hide", line: "Hides a part in the view. It is still counted and weighed.", more: "Show the part again to see it in the same place." },
+  hide: { name: "Hide", line: "Hides a part in the view.", more: "It is still counted and weighed. Show it again to see it in the same place." },
   off: { name: "Turn off", line: "Leaves a step out without deleting it, or puts it back.", more: "Later steps that need it wait until it is back." },
   del: { name: "Delete", key: "Delete", line: "Takes out a step, or the picked shape of a sketch.", more: "To leave a step out for a while, use Turn off." },
 
   fit: { name: "Fit the view", key: "F6", line: "Moves the view so every part shows.", more: "Use this when the piece is too close or out of sight." },
   home: { name: "Corner view", key: "Home", line: "Goes back to the view from the corner.", more: "Look down on the piece from an angle to see three sides at once." },
-  find: { name: "Find a tool", key: "S Ctrl+K", line: "Finds any tool by name.", more: "Type part of a name or a word for what the tool does." },
-  look: { name: "Light or dark", line: "Light, dark, or whatever the computer is set to.", more: "Choose the light or dark screen, or let the computer choose." },
+  find: { name: "Find a tool", short: "Find", key: "S Ctrl+K", line: "Finds any tool by name.", more: "Type part of a name or a word for what the tool does." },
+  look: { name: "Light or dark", short: "Look", line: "Light, dark, or whatever the computer is set to.", more: "Choose the light or dark screen, or let the computer choose." },
   panes: { name: "Panels", line: "Opens and closes the panels, and puts them back.", more: "Put panels back restores the layout you started with." },
   panesback: { name: "Put panels back", line: "Puts every panel back in its own place.", more: "Use it if a panel has gone out of sight." },
-  fold: { name: "Fold the top bar", key: "Ctrl+F1", line: "Folds the top bar to one slim row, so the part has more room.", more: "Open the bar again to see the tools in each group." },
-  help: { name: "Help", key: "F1", line: "Lists the keys and what the mouse does.", more: "Look up a tool by its name to see which key works it." },
+  fold: { name: "Fold the top bar", short: "Fold", key: "Ctrl+F1", line: "Folds the top bar to one slim row, so the part has more room.", more: "Open the bar again to see the tools in each group." },
+  help: { name: "Help", key: "F1", line: "Shows how to use the tools.", more: "On screen, see the keys and mouse controls. By command, read the whole guide or look up one command." },
   oldscreen: { name: "Old screen", line: "Goes back to the old screen with the design as it is.", more: "Use it for tools that still open there." },
 } satisfies Record<string, Words>;
+
+// A tool can be unavailable for the same reason as another tool.
+export const needs = {
+  sketch: "This works in a sketch. Start one with New sketch, or open one from the timeline.",
+  saving: "Wait a moment: the version is being saved.",
+  template: "This part comes from the design's template. Its sizes are under Named sizes.",
+  step: "Pick a part or a step of the timeline first.",
+  closed: "This needs a closed sketch first. Start one with New sketch.",
+  solid: "This needs a solid first. Pull a sketch up with Extrude to make one.",
+  two: "This needs two solids. This design has fewer.",
+  fold: "No part of this design is folded, so there is nothing to unfold.",
+  finish: "Finish or cancel the open tool first.",
+  size: "Pick a part, a face or a step first. Its main size is on the small toolbar.",
+  previous: "There is no version before this one, and nothing has changed yet.",
+  part: "Pick a part first.",
+};
+
+export const statusWords = {
+  old: "old screen",
+  later: "later",
+  coming: (t: Words) => `${t.name} comes later. ${t.line}`,
+} as const;
+
+export const spaces = {
+  drawings: { name: "Drawings" },
+  make: { name: "Make" },
+  simulate: { name: "Simulate", line: "Shows how a piece bends under a load." },
+  render: { name: "Render" },
+  animate: { name: "Animate", line: "Shows how a piece goes together." },
+  manage: { name: "Manage", line: "Names, materials and versions across designs." },
+};

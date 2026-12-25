@@ -38,6 +38,6 @@ test("the command list, help pages and connector give each tool the same words",
 });
 
 test("a command for a screen tool points to the very same entry", () => {
-  const shared = { plate: "plate", member: "member", cutlist: "cutlist", parts: "parts", check: "checks", shop: "shopfiles", render: "renders" } as const;
+  const shared = { new: "new", help: "help", compare: "changed", plate: "plate", member: "member", cutlist: "cutlist", parts: "parts", check: "checks", shop: "shopfiles", render: "renders" } as const;
   for (const [cmd, id] of Object.entries(shared)) assert.equal(commandWords[cmd]!.tool, toolWords[id], cmd);
 });

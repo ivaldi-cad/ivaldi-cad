@@ -13,7 +13,7 @@ const WHO = 'It records the new version in the job record with --by (who) and --
 
 const entries: Record<string, CommandWords> = {
   help: {
-    tool: { name: "Command help", line: "This guide, or one command in full." },
+    tool: toolWords.help,
     usage: "ivaldi help [command]",
     details: [],
     examples: ["ivaldi help", "ivaldi help set"],
@@ -43,7 +43,7 @@ const entries: Record<string, CommandWords> = {
     examples: ["ivaldi precedents console --size 82", 'ivaldi precedents --near "Bed King 80x85 v1.json" --json', 'ivaldi precedents --type bed --text "Client H"'],
   },
   new: {
-    tool: { name: "New from a template", line: "Make a new design from a template and write it as a design file (version v1 unless --version)." },
+    tool: toolWords.new,
     usage: 'ivaldi new <template> --param name=value ... --customer "..." --job "..." --item "..." --by "Name" --why "..." [--version v1] [--qty 1] [--source "where the sizes came from"] [--out file.json]',
     details: [
       "Only the parameters given are stored; the template fills in the rest from its defaults.",
@@ -218,7 +218,7 @@ const entries: Record<string, CommandWords> = {
     examples: ['ivaldi record correction "Bed King 80x85 v1 r2.json" --by Brandon --why "Footboard posts 1/8 short"'], // CAD: example command
   },
   compare: {
-    tool: { name: "Compare two versions", line: "What changed between two versions of a design (parameters, overrides, qty, drawing) and what it did: part count, weight, overall size, checks and the cut-list lines added, removed or changed." },
+    tool: toolWords.changed,
     usage: "ivaldi compare <a.json> <b.json>",
     details: [
       "a is before, b is after. Both are built and checked. It reads only: nothing is written or recorded.",
