@@ -301,37 +301,6 @@ function withTools(op: "Fuse" | "Cut" | "Common", body: Shape3D, tools: Shape3D[
   }
 }
 
-/**
- * The circles of one step that reach no other circle, cut in one operation (roadmap step 2.13). It answers only when it can
- * show that each takes something out, and gives back the part and the circles still to cut. Otherwise null.
- * shortcut: circles that reach one another are still cut one by one, because one operation over crossing tools is slower
- * (20 stacked circles: 1 s against 0.3 s); group them if drawings with many of those get slow.
- */
-function cutClear<C extends { x: number; y: number; d: number }>(body: Shape3D, p: PlaneSpec, depth: number | "through", circles: C[]): { body: Shape3D; rest: C[] } | null {
-  const clear = circles.filter((c) => !circles.some((o) => o !== c && Math.hypot(o.x - c.x, o.y - c.y) <= (o.d + c.d) / 2));
-  if (clear.length < 2) return null;
-  try {
-    const tools = clear.map(({ x, y, d }) => holeTool(() => body, p, x, y, d, depth));
-    // The tools are apart, so one intersection holds the pieces each of them takes out.
-    const taken = clear.map(() => 0);
-    const { origin, xDir, yDir } = plane(p);
-    for (const piece of withTools("Common", body, tools).solids) {
-      const at = piece.edges[0]!.startPoint.sub(origin), x = at.dot(xDir), y = at.dot(yDir);
-      const gap = (c: C) => Math.hypot(c.x - x, c.y - y) - c.d / 2;
-      const own = clear.reduce((best, c, i) => (gap(c) < gap(clear[best]!) ? i : best), 0);
-      taken[own] = taken[own]! + measureVolume(piece);
-    }
-    if (!taken.every((v) => v > NO_CUT_IN3)) return null;
-    const result = withTools("Cut", body, tools);
-    // Two operations must agree: what came out is the sum of what each circle was seen to take.
-    const left = measureVolume(result), expected = taken.reduce((a, b) => a + b);
-    if (!(left > 0 && isValid(result) && Math.abs(measureVolume(body) - left - expected) <= expected * 1e-7)) return null; // CAD: relative cut volume tolerance
-    return { body: result, rest: circles.filter((c) => !clear.includes(c)) };
-  } catch {
-    return null;
-  }
-}
-
 /** The kernel's join, cut or intersect, with flush faces tidied into one. When the tidying spoils the solid, the untidied one is kept (E10). */
 function united(a: Shape3D, b: Shape3D, how: "fuse" | "cut" | "intersect"): Shape3D {
   const tidied = a[how](b);
@@ -372,10 +341,40 @@ function limits(target: Shape3D, tool: Shape3D, size: number) {
 }
 
 const CLEAR = 1e-6; // CAD: inches; a gap wider than the kernel's own looseness
-/** Is there surely a gap, or only a touch, between the two? */
-function knownApart(a: Shape3D, b: Shape3D): boolean {
+/** Is there surely a gap, or only a touch, between the two? With `touch` below 0 a touch is not enough. */
+function knownApart(a: Shape3D, b: Shape3D, touch = CLEAR): boolean {
   const [low, high] = boxIn(a), [from, to] = boxIn(b);
-  return low.some((v, k) => v > to[k]! - CLEAR || from[k]! > high[k]! - CLEAR) || measureDistanceBetween(a, b) > CLEAR;
+  return low.some((v, k) => v > to[k]! - touch || from[k]! > high[k]! - touch) || measureDistanceBetween(a, b) > CLEAR;
+}
+
+/**
+ * The tools of one step that reach no other tool, cut in one operation: the circles of a drawn Hole step (roadmap step 2.13)
+ * and the copies of any cut (2.46f). It answers only when it can show that each takes something out, and gives back the part
+ * and the tools still to cut. Otherwise null.
+ * shortcut: tools that reach one another are still cut one by one, because one operation over crossing tools is slower
+ * (20 stacked circles: 1 s against 0.3 s); group them if drawings with many of those get slow.
+ */
+function cutClear(body: Shape3D, tools: readonly Shape3D[]): { body: Shape3D; rest: Shape3D[] } | null {
+  try {
+    const clear = tools.filter((t) => tools.every((o) => o === t || knownApart(o, t, -CLEAR)));
+    if (clear.length < 2) return null;
+    // The tools are apart, so one intersection holds the pieces each of them takes out.
+    const taken = clear.map(() => 0);
+    for (const piece of withTools("Common", body, clear).solids) {
+      const within = clear.map((_, i) => i).filter((i) => inside(boxIn(piece), boxIn(clear[i]!)));
+      const own = within.length > 1 ? within.find((i) => !knownApart(clear[i]!, piece)) : within[0];
+      if (own === undefined) return null;
+      taken[own] = taken[own]! + measureVolume(piece);
+    }
+    if (!taken.every((v) => v > NO_CUT_IN3)) return null;
+    const result = withTools("Cut", body, clear);
+    // Two operations must agree: what came out is the sum of what each tool was seen to take.
+    const left = measureVolume(result), expected = taken.reduce((a, b) => a + b);
+    if (!(left > 0 && isValid(result) && Math.abs(measureVolume(body) - left - expected) <= expected * 1e-7)) return null; // CAD: relative cut volume tolerance
+    return { body: result, rest: tools.filter((t) => !clear.includes(t)) };
+  } catch {
+    return null;
+  }
 }
 
 /** The other ways to ask for a combine when the first way fails a check: the tool in two halves across X, Y or Z, then the two swapped. */
@@ -706,9 +705,14 @@ function applyStep(prior: Shape3D | null, given: Feature, i: number, tool?: Shap
       body = tools.reduce((a, t) => united(a, t, "fuse"));
       return;
     }
-    let b = need();
-    for (const t of tools) b = combineSolids(b, t, toolName, mode);
-    body = b;
+    const whole = need(), oneByOne = (from: Shape3D, list: Shape3D[]) => list.reduce((b, t) => combineSolids(b, t, toolName, mode), from);
+    const quick = mode === "cut" ? cutClear(whole, tools) : null;
+    try {
+      body = quick ? oneByOne(quick.body, quick.rest) : oneByOne(whole, tools);
+    } catch (e) {
+      if (!quick) throw e;
+      body = oneByOne(whole, tools); // in the order given, so it is refused as it always was
+    }
   };
   const sound = (t: Shape3D) => {
     checked(null, t, f);
@@ -762,10 +766,11 @@ function applyStep(prior: Shape3D | null, given: Feature, i: number, tool?: Shap
           }
           return result;
         };
-        const quick = cutClear(whole, f.plane, f.depth, circles);
+        const tools = circles.map(({ x, y, d }) => holeTool(() => whole, f.plane, x, y, d, f.depth));
+        const quick = cutClear(whole, tools);
         let result: Shape3D;
         try {
-          result = quick ? oneByOne(quick.body, quick.rest) : oneByOne(whole, circles);
+          result = quick ? oneByOne(quick.body, circles.filter((_, i) => quick.rest.includes(tools[i]!))) : oneByOne(whole, circles);
         } catch (e) {
           if (!quick) throw e;
           result = oneByOne(whole, circles); // in the order drawn, so the refusal names the circle at fault
