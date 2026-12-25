@@ -7,12 +7,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import PDFDocument from "pdfkit";
-import { fractionWithDecimal, SCHEMA, type Design, type DrawnPlate } from "@gerarden-cad/core";
+import { buildDesign, fractionWithDecimal, SCHEMA, solidsWith, walk, type Design, type DrawnPlate } from "@gerarden-cad/core";
 import { shopDrawingSet } from "../src/index.ts";
 import { plateGroups, plateNotes, plateSheet } from "../src/plates.ts";
 import { NOTES_BOX } from "../src/notes.ts";
 import { VIEW_AREA } from "../src/beds.ts";
 import { DIM } from "../src/dims.ts";
+import { initKernel } from "@gerarden-cad/brep";
+import { shopSolids } from "@gerarden-cad/shop";
+import { solidsOf } from "../../server/src/solids.ts";
 
 test("E61: the sizes of a plate with six 1/4 holes 3/8 apart stay in the drawing area, clear of the notes and the title block", () => {
   const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w: 12, h: 4,
@@ -42,6 +45,20 @@ const CASES: [string, DrawnPlate[]][] = [
   ["three 3 x 10 plates of 11 holes", [1, 2, 3].map((k) => plate({ name: `Strip ${k}`, w: 3, h: 10, holes: holes(11, (i) => [1, 0.5 + 0.5 * i]) }))],
   ["120 holes, all their own sizes across and up", [plate({ w: 48, h: 96, holes: holes(120, (i) => [1 + 4.5 * (i % 10) + 0.007 * i, 1 + 7.5 * Math.floor(i / 10) + 0.011 * i], (i) => 0.25 + (i % 20) / 100) })]],
 ];
+const font = new PDFDocument();
+/** No text of a sheet's views lies on another or on a line, or is off the drawing area. */
+function clearOfAll(runs: { text: string; x: number; y: number; size: number }[], segs: [number, number, number, number, number][]): void {
+  // Each text as the box of its figures, just over half a point in: figures, bars and arrows are drawn that close on purpose.
+  const boxes = runs.map((r) => ({ text: r.text, x0: r.x + 0.55, x1: r.x + font.font(/^Mounting|^Plate|^Strip|^FRONT|^RIGHT|^TOP/.test(r.text) ? "Helvetica-Bold" : "Helvetica").fontSize(r.size).widthOfString(r.text) - 0.55, y0: r.y + 0.5, y1: r.y + 0.716 * r.size - 0.5 }));
+  for (const [k, a] of boxes.entries()) {
+    assert.ok(a.x0 >= VIEW_AREA.x0 && a.x1 <= VIEW_AREA.x1 && a.y1 <= VIEW_AREA.y1, `"${a.text}" is off the drawing area`);
+    for (const b of boxes.slice(k + 1)) assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `"${a.text}" and "${b.text}" overlap`);
+    for (const [x0, y0, x1, y1] of segs) for (let t = 0, n = Math.ceil(2 * Math.hypot(x1 - x0, y1 - y0)) + 1; t <= 1; t += 1 / n) { // every half point
+      const x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+      assert.ok(!(x > a.x0 && x < a.x1 && y > a.y0 && y < a.y1), `a line runs through "${a.text}" at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+    }
+  }
+}
 for (const [name, drawn] of CASES) test(`Part of E61: ${name}: on the PDF no text lies on another, on a line or off its area, and every size is drawn or named in the notes (no bevel, weld mark or centre lines on a sheet yet)`, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e61-")), file = path.join(dir, "set.pdf");
   const design = { schema: SCHEMA, customer: "Shop Stock", job: "Text", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [],
@@ -51,23 +68,13 @@ for (const [name, drawn] of CASES) test(`Part of E61: ${name}: on the PDF no tex
   try {
     const pages = py("pdf_runs.py", file) as { runs: { text: string; x: number; y: number; size: number }[] }[], groups = plateGroups(drawn);
     let at = 2;
-    const font = new PDFDocument();
     groups.forEach((g) => {
       const page = at++, more = [pages[page]!];
       while (pages[at]?.runs.some((r) => r.text.includes(`The notes of sheet ${page + 1}, continued.`))) more.push(pages[at++]!);
       const segs = py("pdf_svg.py", file, String(page), "-") as [number, number, number, number, number][];
       assert.ok(!segs.some((s) => Math.abs(s[4] - DIM.line) < 0.01 && Math.min(s[1], s[3]) < VIEW_AREA.y0), "a size's line runs into the notes or the title block");
       const runs = pages[page]!.runs.filter((r) => r.y > VIEW_AREA.y0);
-      // Each text as the box of its figures, just over half a point in: figures, bars and arrows are drawn that close on purpose.
-      const boxes = runs.map((r) => ({ text: r.text, x0: r.x + 0.55, x1: r.x + font.font(/^Mounting|^Plate|^Strip/.test(r.text) ? "Helvetica-Bold" : "Helvetica").fontSize(r.size).widthOfString(r.text) - 0.55, y0: r.y + 0.5, y1: r.y + 0.716 * r.size - 0.5 }));
-      for (const [k, a] of boxes.entries()) {
-        assert.ok(a.x0 >= VIEW_AREA.x0 && a.x1 <= VIEW_AREA.x1 && a.y1 <= VIEW_AREA.y1, `"${a.text}" is off the drawing area`);
-        for (const b of boxes.slice(k + 1)) assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `"${a.text}" and "${b.text}" overlap`);
-        for (const [x0, y0, x1, y1] of segs) for (let t = 0, n = Math.ceil(2 * Math.hypot(x1 - x0, y1 - y0)) + 1; t <= 1; t += 1 / n) { // every half point
-          const x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
-          assert.ok(!(x > a.x0 && x < a.x1 && y > a.y0 && y < a.y1), `a line runs through "${a.text}" at ${x.toFixed(0)}, ${y.toFixed(0)}`);
-        }
-      }
+      clearOfAll(runs, segs);
       // Nothing is left off without a word: each position is a size on the sheet or a word in the notes, which are on the page.
       const sheet = plateSheet(g), notes = plateNotes(g, 1, "PIECE").join(" ");
       const printed = more.flatMap((p, k) => p.runs.filter((r) => r.x >= NOTES_BOX.x0 && r.x < 622 && (k > 0 || r.y < NOTES_BOX.y1))).map((r) => r.text).join(" ").replace(/ More notes on the next sheet\.|NOTES |The notes of sheet \d+, continued\. /g, "").replace(/\s+/g, " ");
@@ -126,5 +133,32 @@ for (const [size, gap, exact] of [["king", 3.5294, "3-1/2 [3.5294]"], ["queen", 
     assert.ok(views.some((w) => w.text === "3" && views.some((n) => n.text === num && Math.abs(n.x - w.x) < 14 && Math.abs(n.y - w.y - 5.7) < 0.2) && views.some((d) => d.text === den && Math.abs(d.x - w.x) < 14 && Math.abs(w.y - d.y - 5.9) < 0.2)), "the gap is drawn");
     assert.ok(notes.includes(`${exact} clear between`), notes);
     assert.ok(Math.abs(Number(exact.match(/\[(.*)\]/)![1]) - gap) < 1e-9);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Step 2.8f: a solid's own sheet, and the sheet of the whole piece with solids on it.
+const bar = (name: string, at: number[], w: number, h: number, up: number) => [
+  { kind: "sketch", name: `${name} sketch`, plane: "top", at, points: { p1: [0, 0], p2: [w, 0], p3: [w, h], p4: [0, h] }, items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } } },
+  { kind: "extrude", name, sketch: `${name} sketch`, distance: up, way: "toward" }];
+for (const [name, template, params, drawn] of [
+  ["a thin strip, a tall post, a pin sized block and a plate", "blank@1", {}, [plate({ at: [60, 0, 0.1196], w: 4.03, h: 2.04 }), ...bar("Strip", [0, 0, 0], 40, 0.0625, 0.25), ...bar("Post", [0, 10, 0], 0.5, 40, 0.5), ...bar("Shim", [0, 60, 0], 6, 0.0625, 0.0625)]],
+  ["a coffee table with a bar out past its end", "table.leg@1", { kind: "coffee" }, bar("Bar", [3, 1, 5], 60, 1, 2)],
+  ["a conference table with a box on its end", "table.conference@1", { finish: "black-matte", size: "10ft" }, bar("Box", [110, 2, 31], 14, 10, 6)],
+] as const) test(`Part of E61: ${name}, modelled as solids: on every sheet of the PDF no text lies on another, on a line or off its area`, async () => {
+  await initKernel();
+  const design = { schema: SCHEMA, customer: "Shop Stock", job: "Text", item: "I", version: "v1", qty: 1, template, params, overrides: [], drawn } as unknown as Design;
+  await solidsOf({ design });
+  const modelled = shopSolids(walk(design).drawn, solidsWith(buildDesign(design).parts)), dir = fs.mkdtempSync(path.join(os.tmpdir(), "e61-solids-")), file = path.join(dir, "set.pdf");
+  fs.writeFileSync(file, await shopDrawingSet(design, { drawn: "Test", date: "12/25/2026", cover: COVER, modelled }));
+  const py = (...a: string[]) => JSON.parse(execFileSync("python", [path.join(import.meta.dirname, "../../../tools", a[0]!), ...a.slice(1)], { encoding: "utf8", maxBuffer: 2 ** 27 }));
+  try {
+    const pages = py("pdf_runs.py", file) as { runs: { text: string; x: number; y: number; size: number }[] }[];
+    let sheets = 0;
+    for (const [i, p] of pages.entries()) {
+      if (i === 0 || p.runs.some((r) => /PER (PIECE|TABLE)|CUT LIST/.test(r.text) && r.y > VIEW_AREA.y0)) continue; // the cover and the lists
+      clearOfAll(p.runs.filter((r) => r.y > VIEW_AREA.y0), py("pdf_svg.py", file, String(i), "-"));
+      sheets++;
+    }
+    assert.equal(sheets, template === "blank@1" ? 5 : 3, "the views, the plate and each solid");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

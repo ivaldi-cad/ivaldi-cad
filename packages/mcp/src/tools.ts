@@ -99,6 +99,23 @@ function cuts(input: Input, key: string, flagName: string, keys: string[]): stri
   return list.flatMap((row) => [flagName, keys.filter((k) => row[k] !== undefined).map((k) => one(k, String(row[k]))).join(",")]);
 }
 const HOLE = ["x", "y", "d"], SLOT = ["x", "y", "w", "h", "r"], NOTCH = ["edge", "at", "w", "depth"], CORNER = ["x", "y", "r"];
+// Step 2.8e: the settings of a sketch or a solid step by their names on the command line.
+const NAMES = { sketch: str("the sketch it is made from"), into: str("the part it changes"), name: str("its new name, with change") };
+const AXIS: Schema = { enum: ["X", "Y", "Z"], description: "the four edges that run along this axis" };
+const NEW_PART = { op: { enum: ["new", "join", "cut", "intersect"], description: "a new part (unless given), or joined to, cut from or crossed with the part into names; intersect with add only" }, material: str("what a new part is made of") };
+/** The tool of one solid command: add, change or remove a step by its name. shapes: a sketch's own lists, and what they give the command. */
+const solid = (command: string, about: string, settings_: Record<string, Schema>, shapes: Record<string, Schema> = {}, flags: (i: Input) => string[] = () => []): ToolDef => ({
+  name: `ivaldi_${command}`, command, internal: false,
+  inputSchema: obj({
+    design: DESIGN, action: { enum: ["add", "change", "remove"] }, name: str(about), params: { ...obj(settings_), description: "setting name to value, for add and change; with change only what is to change" }, ...shapes,
+    by: BY, why: WHY, version: str("the new version's name"), out: OUT,
+  }, ["design", "action", "name", "by", "why"]),
+  argv: (i) => drawnArgs(command, i, [...settings(i), ...flags(i)]),
+});
+const RECT = ["x", "y", "wide", "high"], CIRCLE = ["x", "y", "size"], LONG = ["x", "y", "long", "wide"], POLYGON = ["x", "y", "sides", "size"];
+/** A sketch's shapes as flags. The four lists together are the whole sketch, so an empty one says nothing. */
+const shapeFlags = (i: Input): string[] => ([["rects", "--rect", RECT], ["circles", "--circle", CIRCLE], ["slots", "--slot", LONG], ["polygons", "--polygon", POLYGON]] as const)
+  .flatMap(([key, name, keys]) => ((i[key] as unknown[] | undefined)?.length ? cuts(i, key, name, [...keys]) : []));
 const OUT = str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place");
 /** What every drawn-step call starts with and ends with. */
 const drawnArgs = (command: string, i: Input, more: string[] = []): string[] =>
@@ -191,6 +208,19 @@ export const TOOLS: ToolDef[] = [
     }, ["design", "action"]),
     argv: (i) => drawnArgs("size", i, settings(i)),
   },
+  solid("sketch", "the sketch's name", { plane: { enum: ["top", "front", "side"] }, at: XYZ, name: NAMES.name }, {
+    rects: rowsOf(RECT, 0, "rectangles: the lower left corner of each, how wide and how high"),
+    circles: rowsOf(CIRCLE, 0, "circles: the middle of each and its size across"),
+    slots: rowsOf(LONG, 0, "slots with round ends: the middle of each, its whole length and its width"),
+    polygons: rowsOf(POLYGON, 0, "even-sided shapes: the middle of each, 3 to 12 sides, and the size across the circle its corners stand on"),
+  }, shapeFlags),
+  solid("extrude", "the step's name, and the part's when it is a new one", { ...NAMES, distance: length("how far it is pushed: inches as a number or a text, or a formula with named sizes, kept as typed"), way: { enum: ["away", "toward", "both"] }, ...NEW_PART }),
+  solid("revolve", "the step's name, and the part's when it is a new one", { ...NAMES, axis: { enum: ["x", "y"], description: "the line it turns about: across or up through the sketch's zero point" }, angle: length("degrees, all the way round when left out"), ...NEW_PART }),
+  solid("hole", "the step's name", { ...NAMES, depth: length('inches, or "through"') }),
+  solid("fillet", "the step's name", { into: NAMES.into, edges: AXIS, r: length("the radius"), name: NAMES.name }),
+  solid("chamfer", "the step's name", { into: NAMES.into, edges: AXIS, d: length("how far along each face"), name: NAMES.name }),
+  solid("shell", "the step's name", { into: NAMES.into, open: { enum: ["top", "bottom", "front", "back", "left", "right"], description: "the face that is left open" }, thickness: length("the wall"), name: NAMES.name }),
+  solid("combine", "the step's name", { op: { enum: ["join", "cut", "intersect"] }, into: str("the part that is kept"), tool: str("the part that is used up"), name: NAMES.name }),
   {
     name: "ivaldi_open", command: "open", internal: false,
     inputSchema: obj({

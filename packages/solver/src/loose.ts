@@ -10,17 +10,18 @@ type X = Float64Array;
 /**
  * One thing the locks keep: f, on the unknowns it names, the farthest of which is `big`. The lock says `goal`; what is held to
  * here is `was`. No term is above a square, so
- * the difference one inch each way is its exact slope.
+ * the difference one inch each way is its exact slope. `of` is the lock or the arc that keeps it.
  */
-interface Kept { on: number[]; f: (x: X) => number; goal: number; was: number; big: number }
+interface Kept { of: string; on: number[]; f: (x: X) => number; goal: number; was: number; big: number }
 
 /** The sketch as unknowns and equations: each point's across and up, each circle's and arc's radius, and what the locks keep. */
 function equations(s: DrawnSketch) {
   const x0: number[] = [], kept: Kept[] = [], at = new Map<string, number>();
+  let of = "";
   /** The shortest line or radius at each unknown: how much room a step there has. */
   const room: number[] = [];
   const unknown = (...v: number[]) => { room.push(...v.map(() => Infinity)); return x0.push(...v) - v.length; };
-  const keep = (on: number[], f: Kept["f"], goal = 0) => { kept.push({ on: [...new Set(on)], f, goal, was: goal, big: Math.max(1, ...on.map((u) => Math.abs(x0[u]!))) }); };
+  const keep = (on: number[], f: Kept["f"], goal = 0) => { kept.push({ of, on: [...new Set(on)], f, goal, was: goal, big: Math.max(1, ...on.map((u) => Math.abs(x0[u]!))) }); };
   const xy = (...ps: number[]) => ps.flatMap((p) => [p, p + 1]);
   // The way from a to b with the way from c to d.
   const cross = (x: ArrayLike<number>, a: number, b: number, c: number, d: number) => (x[b]! - x[a]!) * (x[d + 1]! - x[c + 1]!) - (x[b + 1]! - x[a + 1]!) * (x[d]! - x[c]!);
@@ -37,6 +38,7 @@ function equations(s: DrawnSketch) {
   const arc = (id: string) => (s.items[id] as { arc: [string, string, string] }).arc.map(P) as [number, number, number];
   const isLine = (id: string) => "line" in s.items[id]!;
   for (const [id, it] of Object.entries(s.items)) {
+    of = id;
     const [c, a, b] = "line" in it ? line(id) : "arc" in it ? arc(id) : [P(it.circle)];
     const size = "circle" in it ? it.d / 2 : far(c, a!);
     if (!("line" in it)) at.set(id, unknown(size));
@@ -50,7 +52,8 @@ function equations(s: DrawnSketch) {
     keep([...xy(p, a, b), w, ...(r === undefined ? [] : [r])], (x) => cross(x, a, b, a, p) - side * x[w]! * (r === undefined ? v : x[r]!));
   };
 
-  for (const k of Object.values(s.locks ?? {})) {
+  for (const [id, k] of Object.entries(s.locks ?? {})) {
+    of = id;
     const [kind, named] = Object.entries(k).find(([key]) => key !== "value") as [LockKind, string | string[]], v = k.value ?? 0;
     const [i, j, m] = [named].flat() as [string, string, string];
     switch (kind) {
@@ -134,6 +137,33 @@ function groups(us: number[], locks: Kept[]): { us: number[]; locks: Kept[] }[] 
   for (const u of us) { const t = top(u); if (!out.has(t)) out.set(t, { us: [], locks: [] }); out.get(t)!.us.push(u); }
   for (const { k, on } of joined) out.get(top(on[0]!))!.locks.push(k);
   return [...out.values()];
+}
+
+/**
+ * The sketch in pieces that no lock ties together: the locks and arcs of each, with the lines, circles and points they name. A point's across and up may
+ * be in two pieces, but those of `dragged` are kept in one, which is `mine`.
+ */
+export function pieces(s: DrawnSketch, dragged?: string): { parts: DrawnSketch[]; mine: DrawnSketch | undefined } {
+  const { x0, kept, at } = equations(s), ties = new Map<string, Kept>(), p = at.get(dragged ?? "");
+  if (p !== undefined) ties.set(dragged!, { of: dragged!, on: [p, p + 1], f: () => 0, goal: 0, was: 0, big: 1 });
+  // All a lock says is asked together: the engine writes some locks as other sums than those here.
+  for (const k of kept) { const t = ties.get(k.of); if (t) t.on.push(...k.on); else ties.set(k.of, { ...k, on: [...k.on] }); }
+  const parts: DrawnSketch[] = [], named = new Map<string, Set<DrawnSketch>>();
+  let mine: DrawnSketch | undefined;
+  for (const { locks } of groups([...x0.keys()], [...ties.values()])) {
+    if (!locks.length) continue;
+    const part: DrawnSketch = { ...s, points: {}, items: {}, locks: {} };
+    parts.push(part);
+    const name = (id: string): void => {
+      if (!named.has(id)) named.set(id, new Set());
+      named.get(id)!.add(part);
+      for (const v of Object.values(s.items[id] ?? s.locks?.[id] ?? {}).flat()) if (typeof v === "string") name(v);
+    };
+    for (const { of } of locks) { name(of); if (of === dragged) mine = part; }
+  }
+  // In the order the sketch has them: the engine's answer may hang on it.
+  for (const m of ["points", "items", "locks"] as const) for (const [id, v] of Object.entries(s[m] ?? {})) for (const part of named.get(id) ?? []) part[m]![id] = v;
+  return { parts, mine };
 }
 
 /** One lock worked down to the unknown c it settles: r is 1 at c and 0 at every c before it, then how far off it is, then how much of each of `all` is in it. */
@@ -235,7 +265,11 @@ class Group {
    */
   private split(locks: Kept[], flat: number) {
     const { n } = this, own = this.work(locks, CLEAR, locks), taken = new Set(own.map((w) => w.k));
-    own.forEach((w, i) => { for (const o of own.slice(0, i)) { const by = o.r[w.c]!; if (by) for (let j = 0; j < w.r.length; j++) o.r[j]! -= by * w.r[j]!; } });
+    own.forEach((w, i) => {
+      const some: number[] = []; // where w is not 0, a handful of hundreds
+      w.r.forEach((v, j) => { if (v) some.push(j); });
+      for (const o of own.slice(0, i)) { const by = o.r[w.c]!; if (by) for (const j of some) o.r[j]! -= by * w.r[j]!; }
+    });
     const spare = () => locks.filter((k) => !taken.has(k)).map((k) => this.slope(k, own, locks)).filter((r) => longest(r.subarray(0, n)) <= flat).map((r) => r.fill(0, 0, n + 1));
     return { own, spare };
   }
@@ -322,53 +356,75 @@ function dice(): () => number {
   let seed = 238; // CAD: any whole number
   return () => { let t = seed = (seed + 0x6d2b79f5) | 0; t = Math.imul(t ^ (t >>> 15), 1 | t); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 31 - 1; }; // CAD: mulberry32
 }
+interface Moves { moves: Set<number>; dof: number; touch: boolean }
+/** The last sketch asked about: what it is made of, and the answer for each piece by where that stood. In a drag nearly all of them stand still. */
+let last = { made: "", moves: new Map<string, Moves>() };
+/**
+ * whatMoves for the unknowns of one piece. Its dice are its own, so the other pieces change nothing in the answer. The first `slides` unknowns are of
+ * points that slide with the whole sketch, so no lock can hold them.
+ */
+function movesOf(us: number[], locks: Kept[], x0: X, thin: boolean, slides: number): Moves {
+  const random = dice();
+  const g = new Group(us, x0), engine = g.stand(), sure = g.work(locks, SURE).map((w) => w.k);
+  const plain = locks.filter((k) => k.on.length < PLAIN);
+  if (thin && plain.length < locks.length) {
+    const held = g.still(plain, FLAT, random);
+    return { moves: new Set(us.filter((u) => !held.includes(u))), dof: Math.max(1, g.n - sure.length), touch: false };
+  }
+  if (sure.length === g.n) return { moves: new Set(), dof: 0, touch: false };
+  // A lock that touches is off its mark by the square of how far the sketch is from touching, so its slope there is no more than this.
+  // A number typed to a few places can miss what the other locks say by a hair and still solve: then each keeps what it is now.
+  for (const k of locks) { const now = k.f(x0); if (Math.abs(k.goal - now) > HAIR * k.big) k.was = now; }
+  let flat = Math.max(FLAT, 10 * Math.sqrt(g.settle(sure, locks.filter((k) => !sure.includes(k)), NEAR))); // CAD: 5 at a line 1/16 long, doubled
+  // Not settled: back to where the engine left it, where no lock is known to be without a slope, so none can hold by its bend.
+  if (flat > SURE) { engine(); for (const k of locks) k.was = k.f(x0); flat = 0; }
+
+  const moving = new Set(us);
+  let touch = false;
+  for (let left = Infinity; moving.size < left;) {
+    left = moving.size;
+    for (const p of groups([...moving], locks)) for (const u of new Group(p.us, x0).still(p.locks, flat, random)) moving.delete(u);
+    // What a lock names may be held by the way the locks that name nothing else bend.
+    let names = locks.map((k) => k.on.filter((u) => moving.has(u)));
+    if (flat) for (let i = 0; i < locks.length; i++) {
+      const on = names[i]!;
+      if (!on.length || on.some((u) => u < slides) || new Group(on, x0).ways(locks.filter((_, l) => names[l]!.length && names[l]!.every((u) => on.includes(u))), flat)) continue;
+      for (const u of on) moving.delete(u);
+      names = names.map((us) => us.filter((u) => moving.has(u)));
+      touch = true;
+      i = -1;
+    }
+  }
+  const moves = new Set<number>();
+  let dof = 0;
+  // The rest is asked piece by piece, as what does not move ties nothing together.
+  for (const p of groups([...moving], locks)) {
+    // With no lock left over none holds by its bend, and the slopes have said it all.
+    const t = new Group(p.us, x0), slopes = t.n - t.work(p.locks, CLEAR).length, ways = flat && t.n - slopes < p.locks.length ? t.ways(p.locks, flat) : slopes;
+    touch ||= ways < slopes;
+    if (ways) for (const u of p.us) moves.add(u);
+    dof += ways;
+  }
+  return { moves, dof, touch };
+}
 /**
  * What can still move, points first and then circles whose size can change, and in how many ways. The sketch given must be solved.
  * A thing is held only when that is shown; what cannot be told is loose. `touch`: some of it is held only by the way locks bend.
  */
 export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch: boolean } {
-  const { x0, kept, at, room } = equations(s), moves = new Set<number>(), random = dice();
+  const { x0, kept, at, room } = equations(s), moves = new Set<number>();
+  // With nothing fixed the whole sketch slides, whatever the rest says.
+  const points = Object.keys(s.points), adrift = points.length > 0 && !Object.values(s.locks ?? {}).some((k) => "fixed" in k);
+  const made = JSON.stringify([points, Object.entries(s.items).map(([id, it]) => [id, { ...it, d: 0 }]), s.locks]), known = last.made === made ? last.moves : undefined;
+  last = { made, moves: new Map() };
   let dof = 0, touch = false;
   for (const { us, locks } of groups([...x0.keys()], kept)) {
-    const g = new Group(us, x0), engine = g.stand(), sure = g.work(locks, SURE).map((w) => w.k);
-    const plain = locks.filter((k) => k.on.length < PLAIN);
-    if (us.some((u) => room[u]! < THIN) && plain.length < locks.length) {
-      const held = g.still(plain, FLAT, random);
-      for (const u of us) if (!held.includes(u)) moves.add(u);
-      dof += Math.max(1, g.n - sure.length);
-      continue;
-    }
-    if (sure.length === g.n) continue;
-    // A lock that touches is off its mark by the square of how far the sketch is from touching, so its slope there is no more than this.
-    // A number typed to a few places can miss what the other locks say by a hair and still solve: then each keeps what it is now.
-    for (const k of locks) { const now = k.f(x0); if (Math.abs(k.goal - now) > HAIR * k.big) k.was = now; }
-    let flat = Math.max(FLAT, 10 * Math.sqrt(g.settle(sure, locks.filter((k) => !sure.includes(k)), NEAR))); // CAD: 5 at a line 1/16 long, doubled
-    // Not settled: back to where the engine left it, where no lock is known to be without a slope, so none can hold by its bend.
-    if (flat > SURE) { engine(); for (const k of locks) k.was = k.f(x0); flat = 0; }
-
-    const moving = new Set(us);
-    for (let left = Infinity; moving.size < left;) {
-      left = moving.size;
-      for (const p of groups([...moving], locks)) for (const u of new Group(p.us, x0).still(p.locks, flat, random)) moving.delete(u);
-      // What a lock names may be held by the way the locks that name nothing else bend.
-      if (flat) for (let i = 0; i < locks.length; i++) {
-        const on = locks[i]!.on.filter((u) => moving.has(u));
-        if (!on.length || new Group(on, x0).ways(locks.filter((k) => k.on.some((u) => on.includes(u)) && k.on.every((u) => on.includes(u) || !moving.has(u))), flat)) continue;
-        for (const u of on) moving.delete(u);
-        touch = true;
-        i = -1;
-      }
-    }
-    // The rest is asked piece by piece, as what does not move ties nothing together.
-    for (const p of groups([...moving], locks)) {
-      const t = new Group(p.us, x0), slopes = t.n - t.work(p.locks, CLEAR).length, ways = flat ? t.ways(p.locks, flat) : slopes;
-      touch ||= ways < slopes;
-      if (ways) for (const u of p.us) moves.add(u);
-      dof += ways;
-    }
+    const thin = us.some((u) => room[u]! < THIN), where = `${thin} ${us.map((u) => `${u} ${x0[u]}`)}`, piece = known?.get(where) ?? movesOf(us, locks, x0, thin, adrift ? 2 * points.length : 0);
+    last.moves.set(where, piece);
+    for (const u of piece.moves) moves.add(u);
+    dof += piece.dof;
+    touch ||= piece.touch;
   }
-  const points = Object.keys(s.points), circles = Object.entries(s.items).flatMap(([id, it]) => ("circle" in it && moves.has(at.get(id)!) ? [id] : []));
-  // With nothing fixed the whole sketch slides, whatever the rest says.
-  const adrift = points.length > 0 && !Object.values(s.locks ?? {}).some((k) => "fixed" in k);
+  const circles = Object.entries(s.items).flatMap(([id, it]) => ("circle" in it && moves.has(at.get(id)!) ? [id] : []));
   return { touch, dof: adrift ? Math.max(dof, 2) : dof, loose: [...points.filter((id) => adrift || moves.has(at.get(id)!) || moves.has(at.get(id)! + 1)), ...circles] };
 }

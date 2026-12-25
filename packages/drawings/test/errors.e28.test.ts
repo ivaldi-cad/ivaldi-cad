@@ -19,6 +19,7 @@ import { spillNotes } from "../src/notes.ts";
 import type { ViewSheet } from "../src/beds.ts";
 import { solidGroups, solidNotes, solidSheet } from "../src/solids.ts";
 import { plateGroups, plateNotes, plateSheet } from "../src/plates.ts";
+import { builtSolids, isSolidRole } from "../src/whole.ts";
 import { CLIENT_C } from "../../core/test/client-c-bar.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -31,12 +32,22 @@ const PLATES = [
   { kind: "plate", name: "Notch Bracket", stock: "sheet 11ga", plane: "front", at: [8, 1, 10], w: 6, h: 4, chamfer: 0.5, toward: true,
     notches: [{ edge: "top", at: 3, w: 2, depth: 1 }], holes: [{ x: 1, y: 1, d: 0.375 }] },
 ];
+/** A block w wide, h high and deep deep (step 2.8f): in the views of the whole piece, on the list of solids and on its own sheet. */
+const block = (at: number[], w: number, h: number, deep: number) => [
+  { kind: "sketch", name: "Riser sketch", plane: "top", at, points: { p1: [0, 0], p2: [w, 0], p3: [w, deep], p4: [0, deep] }, items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } } },
+  { kind: "extrude", name: "Riser", sketch: "Riser sketch", distance: h, way: "toward" }];
 const SETS: [string, Design][] = [
   ["king picket bed", file("fixtures/beds/king.design.json")],
   ["console", design("case.console@1", file("fixtures/consoles/console.case.json").params)],
   ["bar", design("case.bar@1", CLIENT_C)],
   ["conference table", design("table.conference@1", { finish: "black-matte", size: "10ft" })],
   ["coffee table with drawn plates", design("table.leg@1", { kind: "coffee" }, PLATES)],
+  ["king picket bed with a block past its end", { ...file("fixtures/beds/king.design.json"), drawn: block([30, 85, 0], 20, 8, 14) }],
+  ["console with a block on top, past its end", design("case.console@1", file("fixtures/consoles/console.case.json").params, block([50, 2, 17.25], 14, 6, 10))],
+  ["bar with a block over it", design("case.bar@1", CLIENT_C, block([5, 2, 50], 14, 6, 10))],
+  ["conference table with a block on top, past its end", design("table.conference@1", { finish: "black-matte", size: "10ft" }, block([110, 2, 31], 14, 6, 10))],
+  ["coffee table with drawn plates and a bar through it", design("table.leg@1", { kind: "coffee" }, [...PLATES, ...block([3, 1, 5], 60, 2, 1)])],
+  ["drawn plates and a block", design("blank@1", {}, [...PLATES, ...block([20, 0, 0], 6, 4, 2)])],
 ];
 
 /** A small grey PNG for the cover: the cover test draws the real picture. */
@@ -98,14 +109,16 @@ await initKernel();
 
 for (const [name, d] of SETS) {
   test(`Part of E28: ${name}: the PDF holds every view line at the sheet's scale, size, callout, name, note, cut length and the cover picture (no section, detail, drawing-only sketch line or sheet over 11 x 17: none exists yet)`, async () => {
-    const b = buildDesign(d), built = solids(b.parts), views = viewSheets(d, b.parts, b.notes, built, "Shop drawing sets");
-    const said = [...spillNotes(new PDFDocument(), views.notes[0]!, views.notes[1]!), ...views.notes.slice(2)];
-    const groups = plateGroups(platesOf(d.drawn));
-    // The pages in order: the cover, the view sheets, the cut list, the plate sheets.
+    if (d.drawn?.some((x) => x.kind === "extrude")) await solidsOf({ design: d });
+    const b = buildDesign(d), modelled = shopSolids(walk(d).drawn, solidsWith(b.parts)), built = [...solids(b.parts), ...builtSolids(modelled)], views = viewSheets(d, b.parts, b.notes, built, "Shop drawing sets");
+    const said = views.notes.length > 1 ? [...spillNotes(new PDFDocument(), views.notes[0]!, views.notes[1]!), ...views.notes.slice(2)] : views.notes;
+    const groups = plateGroups(platesOf(d.drawn)), solid = solidGroups(modelled), after = 2 + views.sheets.length + groups.length;
+    // The pages in order: the cover, the view sheets, the cut list, the plate sheets, the list of solids and their sheets.
     const want = [...views.sheets.map((s, i) => ({ s, notes: said[i]!, page: 1 + i })),
-      ...groups.map((g, i) => ({ s: plateSheet(g), notes: plateNotes(g, d.qty, views.per), page: 2 + views.sheets.length + i }))];
-    const pages = read(await shopDrawingSet(d, { drawn: "Claude", date: "12/24/2026", cover: png() }));
-    assert.equal(pages.length, 2 + views.sheets.length + groups.length);
+      ...groups.map((g, i) => ({ s: plateSheet(g), notes: plateNotes(g, d.qty, views.per), page: 2 + views.sheets.length + i })),
+      ...solid.map((g, i) => ({ s: solidSheet(g), notes: solidNotes(g, d.qty, views.per), page: after + 1 + i }))];
+    const pages = read(await shopDrawingSet(d, { drawn: "Claude", date: "12/24/2026", cover: png(), modelled }));
+    assert.equal(pages.length, after + (solid.length ? 1 + solid.length : 0));
     assert.equal(pages[0]!.pictures, 1, "the cover's picture");
     for (const { s, notes, page } of want) holds(pages, page, s, notes);
     const cut = cutList(b.parts), list = pages[1 + views.sheets.length]!.runs.map((r) => r.text).join(" ").replaceAll("\u00d7", "x");
@@ -113,7 +126,7 @@ for (const [name, d] of SETS) {
     const sizes = new Map<string, number>();
     for (const t of [...[...cut.steel, ...cut.straps].map((l) => l.lengthText), ...[...cut.laser, ...cut.wood].map((l) => l.sizeText)]) sizes.set(t, (sizes.get(t) ?? 0) + 1);
     for (const [t, rows] of sizes) assert.ok(list.split(t).length - 1 >= rows, `cut list: ${t} is on ${list.split(t).length - 1} of its ${rows} rows`);
-    for (const x of built) x.shape.delete();
+    for (const x of built) if (!isSolidRole(x.part.role)) x.shape.delete();
   });
 }
 
@@ -126,9 +139,9 @@ test("Part of E28: modelled solids on the shop set: the PDF's list has every one
   await solidsOf({ design: d });
   const modelled = shopSolids(walk(d).drawn, solidsWith(buildDesign(d).parts)), groups = solidGroups(modelled);
   assert.deepEqual(groups.map((g) => g.map((s) => s.line.name)), [["Shoe"], ["Post"]]);
-  const pages = read(await shopDrawingSet(d, { drawn: "Claude", date: "12/25/2026", modelled }));
-  assert.equal(pages.length, 3, "the list and two sheets");
-  const list = pages[0]!.runs.map((r) => r.text).join(" ");
-  for (const row of [/Shoe .*6 x 4 x 1 .* 2 1 Post/, /Post 2 x 2 x 3 .* 3$/]) assert.match(list, row);
-  groups.forEach((g, i) => holds(pages, i + 1, solidSheet(g), solidNotes(g, 1, "PIECE")));
+  const pages = read(await shopDrawingSet(d, { drawn: "Claude", date: "12/25/2026", cover: png(), modelled }));
+  assert.equal(pages.length, 5, "the cover, the whole piece, the list and two sheets");
+  const list = pages[2]!.runs.map((r) => r.text).join(" ");
+  for (const row of [/Shoe .*6 x 4 x 1 .* 4 1 Post/, /Post 2 x 2 x 3 .* 5$/]) assert.match(list, row);
+  groups.forEach((g, i) => holds(pages, i + 3, solidSheet(g), solidNotes(g, 1, "PIECE")));
 });

@@ -3,12 +3,13 @@
 // piece the same way round share a sheet. A list of them all, with the sheet of each, comes first.
 import type PDFDocument from "pdfkit";
 import { Refusal } from "@gerarden-cad/core";
-import { boxOf, volumeOf } from "@gerarden-cad/brep";
+import { boxOf, volumeOf, type Built } from "@gerarden-cad/brep";
 import { modelledOf, solidSizes, type Shape, type ShopSolid } from "@gerarden-cad/shop";
 import { VIEW_AREA, type ViewSheet } from "./beds.ts";
+import { clearNumbers } from "./clear.ts";
 import { DIM, sides } from "./dims.ts";
 import { PAGE_H } from "./sheet.ts";
-import { at, project, ptPerInch, SCALES, type Placed } from "./views.ts";
+import { at, noScale, project, ptPerInch, SCALES, type Placed } from "./views.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
 
@@ -33,29 +34,41 @@ export function solidGroups(solids: readonly ShopSolid[]): ShopSolid[][] {
 const ROOM = { name: 22, edge: 30 }; // CAD: points under a view for its name, and round the three together
 
 /**
- * The three views at the largest standard scale that fits.
+ * One solid's sheet.
  * shortcut: overall sizes only, never larger than life; size each hole and step when the shop makes one from its sheet and not from its STEP file.
  */
 export function solidSheet([s]: readonly ShopSolid[]): ViewSheet {
-  const shape = s!.shapes[0]!, [x0, x1, y0, y1, z0, z1] = boxOf(shape), [w, d, h] = [x1 - x0, y1 - y0, z1 - z0];
+  return threeViews([s!.shapes[0]!], () => new Refusal(`"${s!.line.name}" does not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}; model it in smaller pieces.`));
+}
+
+/** The whole of a design that is drawn only, its plates, members and solids where they stand. */
+export const wholeSheet = (built: readonly Built[]): ViewSheet => threeViews(built.map((b) => b.shape), () => noScale("The whole piece does"));
+
+/** The front, the right side and the top with the overall sizes, at the largest standard scale at which all of it finds room. */
+function threeViews(shapes: readonly Shape[], none: () => Refusal): ViewSheet {
+  const boxes = shapes.map((s) => boxOf(s)), low = (i: number) => Math.min(...boxes.map((b) => b[i]!)), high = (i: number) => Math.max(...boxes.map((b) => b[i]!));
+  const [x0, x1, y0, y1, z0, z1] = [low(0), high(1), low(2), high(3), low(4), high(5)], [w, d, h] = [x1 - x0, y1 - y0, z1 - z0]; // CAD: a box is x0 x1 y0 y1 z0 z1
   // The set's own plan has the front at the top (views.ts), so the solid is turned half round to have it at the bottom, over the front view.
-  const [front, right, top] = [project([shape], "front"), project([shape], "right"), project([shape.clone().rotate(180, [0, 0, 0], [0, 0, 1])], "top")]; // CAD: half a turn about Z
+  const [front, right, top] = [project([...shapes], "front"), project([...shapes], "right"), project(shapes.map((s) => s.clone().rotate(180, [0, 0, 0], [0, 0, 1])), "top")]; // CAD: half a turn about Z
   const left = Math.max(DIM.off, sides(h)[1], sides(d)[1]) + 2 * DIM.size, gap = DIM.off + 2 * DIM.size + ROOM.name; // CAD: room for the sizes, points
   const W = VIEW_AREA.x1 - VIEW_AREA.x0 - 2 * ROOM.edge, H = VIEW_AREA.y1 - VIEW_AREA.y0 - 2 * ROOM.edge;
-  const n = SCALES.find((k) => left + (w + d) * ptPerInch(k) + gap <= W && (h + d) * ptPerInch(k) + 2 * gap <= H); // CAD: a gap between the two rows, and one over them
-  if (n === undefined) throw new Refusal(`"${s!.line.name}" does not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}; model it in smaller pieces.`);
-  const k = ptPerInch(n), x = VIEW_AREA.x0 + ROOM.edge + left + (W - left - gap - (w + d) * k) / 2, y = VIEW_AREA.y0 + ROOM.edge + ROOM.name + (H - 2 * gap - (h + d) * k) / 2; // CAD: midpoints
-  const F: Placed = { x: x - k * x0, y: y - k * z0, s: k }, R: Placed = { x: x + k * w + gap - k * y0, y: F.y, s: k }, T: Placed = { x: F.x, y: y + k * h + gap - k * y0, s: k };
-  const mid = (p: Placed, a: number, b: number, low: number): [number, number] => [at(p, (a + b) / 2, 0)[0], at(p, 0, low)[1] - 6]; // CAD: a midpoint, and points under the view
-  return {
-    views: [{ lines: front, place: F }, { lines: right, place: R }, { lines: top, place: T }], scale: `1:${n}`,
-    dims: [
-      { a: at(F, x0, z0), b: at(F, x0, z1), axis: "v", at: x - left + DIM.size, value: h },
-      { a: at(T, x0, y0), b: at(T, x0, y1), axis: "v", at: x - left + DIM.size, value: d },
-      { a: at(T, x0, y1), b: at(T, x1, y1), axis: "h", at: at(T, x0, y1)[1] + DIM.off, value: w },
-    ],
-    labels: [{ at: mid(F, x0, x1, z0), text: "FRONT" }, { at: mid(R, y0, y1, z0), text: "RIGHT" }, { at: mid(T, x0, x1, y0), text: "TOP" }],
-  };
+  const fits = SCALES.filter((k) => left + (w + d) * ptPerInch(k) + gap <= W && (h + d) * ptPerInch(k) + 2 * gap <= H); // CAD: a gap between the two rows, and one over them
+  for (const n of fits) {
+    const k = ptPerInch(n), x = VIEW_AREA.x0 + ROOM.edge + left + (W - left - gap - (w + d) * k) / 2, y = VIEW_AREA.y0 + ROOM.edge + ROOM.name + (H - 2 * gap - (h + d) * k) / 2; // CAD: midpoints
+    const F: Placed = { x: x - k * x0, y: y - k * z0, s: k }, R: Placed = { x: x + k * w + gap - k * y0, y: F.y, s: k }, T: Placed = { x: F.x, y: y + k * h + gap - k * y0, s: k };
+    const mid = (p: Placed, a: number, b: number, low: number): [number, number] => [at(p, (a + b) / 2, 0)[0], at(p, 0, low)[1] - 6]; // CAD: a midpoint, and points under the view
+    const sheet = clearNumbers({
+      views: [{ lines: front, place: F }, { lines: right, place: R }, { lines: top, place: T }], scale: `1:${n}`,
+      dims: [
+        { a: at(F, x0, z0), b: at(F, x0, z1), axis: "v", at: x - left + DIM.size, value: h },
+        { a: at(T, x0, y0), b: at(T, x0, y1), axis: "v", at: x - left + DIM.size, value: d },
+        { a: at(T, x0, y1), b: at(T, x1, y1), axis: "h", at: at(T, x0, y1)[1] + DIM.off, value: w },
+      ],
+      labels: [{ at: mid(F, x0, x1, z0), text: "FRONT" }, { at: mid(R, y0, y1, z0), text: "RIGHT" }, { at: mid(T, x0, x1, y0), text: "TOP" }],
+    }, VIEW_AREA);
+    if (sheet) return sheet;
+  }
+  throw none();
 }
 
 const lb = ({ line: s }: ShopSolid) => (s.weightLb === null ? `weight not known: ${s.why}` : `${s.weightLb.toFixed(2)} lb`); // CAD: a solid is weighed to 0.01 lb

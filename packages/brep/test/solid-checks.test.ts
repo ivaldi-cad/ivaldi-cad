@@ -72,7 +72,7 @@ test("a round or bevel that does not fit gives the largest size that does", () =
   for (const op of ["fillet", "chamfer"] as const) {
     refused(/of 1\.6 in does not fit on every edge picked\. The largest that fits, to 1\/16 in, is 1-7\/16 in\./, block(0, 0, 4, 3, 2), round(1.6, op));
     built(24 - 4 * 2 * 1.4375 ** 2 * (op === "fillet" ? 1 - Math.PI / 4 : 0.5), block(0, 0, 4, 3, 2), round(1.4375, op)); // and it does fit
-    refused(/needs a size above 0/, block(0, 0, 4, 3, 2), round(-0.25, op));
+    refused(/ is \(-0\.25\)\. .*It must be above 0/, block(0, 0, 4, 3, 2), round(-0.25, op));
   }
 });
 

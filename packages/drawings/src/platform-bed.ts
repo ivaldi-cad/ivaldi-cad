@@ -17,6 +17,7 @@ import { VIEW_AREA, bedNotes, one, seen, type Seen, type ViewSheet } from "./bed
 import { pick, reach, toDim, type Rel } from "./cases.ts";
 import { plateSheet } from "./plates.ts";
 import { SCALES, at, noScale, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
+import { whole } from "./whole.ts";
 
 type Pt = [number, number];
 /** One view with the sizes on it. second: it takes the sheet's second scale, which its name then says. */
@@ -95,7 +96,7 @@ function slatsOf(built: Built[]): Box2[] {
 
 /** Sheet 2: the whole bed from the side, headboard on the left, and from above, headboard at the top. */
 function wholeSheet(built: Built[]): ViewSheet {
-  const { lines: side, ps } = view(built, "right"), { lines: plan, ps: pt } = view(built, "top");
+  const side = whole(built, "right"), ps = seen(built, "right"), plan = whole(built, "top"), pt = seen(built, "top");
   const head = pick(ps, starts("headboard."), "headboard"), foot = pick(ps, starts("footboard."), "footboard"), rail = pick(ps, starts("side-rail."), "side rail");
   const [cl, cr] = both(pt, "headboard.end-cap."), spine = one(pt, "spine").box;
   const [l, r] = both(pt, "side-rail."), hb = pick(pt, starts("headboard."), "headboard"), fb = pick(pt, starts("footboard."), "footboard");
@@ -108,7 +109,7 @@ function wholeSheet(built: Built[]): ViewSheet {
   }, -1);
   return arrange("The whole bed", [[
     { lines: side, name: "From the side", sizes: [
-      across([side.box.u0, FLOOR], [side.box.u1, FLOOR], below(side.box, 2)),
+      across([side.own.u0, FLOOR], [side.own.u1, FLOOR], below(side.box, 2)),
       upright([head.u0, FLOOR], [head.u0, head.v1], left(side.box, 1)),
       upright([foot.u1, FLOOR], [foot.u1, foot.v1], right(side.box, 1)),
       upright([foot.u0, FLOOR], [foot.u0, rail.v0], left(foot, 1), -1),
