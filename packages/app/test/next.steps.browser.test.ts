@@ -120,7 +120,7 @@ test("the box beside the part: a gauge, a fraction and a minus sign, join and cu
   await p.keyboard.type("nothing");
   assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled(), "it cannot be kept");
   await p.keyboard.press("Enter");
-  await says(p, /"nothing" is not a size here/);
+  await says(p, /^"nothing" is not a named size or a setting\./);
   await size(p, "Thick").fill("1/2");
   await p.getByRole("button", { name: "Join" }).click();
   await says(p, /^Adds to Block, 1\/2 thick\.$/);

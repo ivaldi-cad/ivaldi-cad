@@ -38,7 +38,7 @@
  "packages/app/test/next.draw.test.ts": 1,
  "packages/app/test/next.errors-job.browser.test.ts": 45,
  "packages/app/test/next.errors.browser.test.ts": 58,
- "packages/app/test/next.flat.browser.test.ts": 45,
+ "packages/app/test/next.flat.browser.test.ts": 146,
  "packages/app/test/next.frame.browser.test.ts": 48,
  "packages/app/test/next.job.browser.test.ts": 98,
  "packages/app/test/next.rules.browser.test.ts": 40,
