@@ -28,6 +28,7 @@ const argumentsOf: Record<string, Pick<CommandInfo, "options" | "repeat" | "flag
   ...Object.fromEntries(["extrude", "revolve", "hole", "fillet", "chamfer", "shell", "combine"].map((c) => [c, { options: ["--by", "--why", "--version", "--out"] }])),
   open: { options: ["--by", "--why", "--version", "--out"] },
   bought: { options: ["--by", "--why", "--version", "--out"] },
+  save: { options: ["--as", "--face", "--out"] },
   record: { options: ["--by", "--why", "--set"] },
   rules: { options: ["--by", "--why"] },
 };

@@ -41,7 +41,10 @@ const WRITERS: Record<string, Record<string, unknown>> = {
   sketch: { action: "add", name: "S", params: { plane: "top" }, rects: [{ x: 0, y: 0, wide: 1, high: 1 }] },
   ...Object.fromEntries(["extrude", "revolve", "hole", "fillet", "chamfer", "shell", "combine"].map((c) => [c, { action: "remove", name: "S" }])),
   open: { file: path.join(REPO, "none.step"), params: { name: "B", at: [0, 0, 0] } }, bought: { action: "change", name: "B", params: { weight: 1 } },
+  save: { what: "part", name: "p1" },
 };
+/** Save changes no design, so it takes no by and no why. */
+const who = (command: string) => (command === "save" ? {} : WHO);
 const ONLY = new RegExp(`Nothing was written: .* goes only in "${designs.replaceAll(/[/\\]/g, "\\$&")}"`);
 
 test("every tool that writes a design is tried here", () => {
@@ -57,7 +60,7 @@ test("no tool writes a design outside the designs folder, by any way of saying w
     .map((f) => `${data}/${f}`).concat(path.join(root, "TRY/designs/escaped.json"), path.join(backup, "x.json"), path.join(REPO, "data/rules/rules.json"), path.join(REPO, ".agents/mcp_config.json"), "data/rules/rules.json", "x.json", path.relative(process.cwd(), path.join(data, "x.json")));
   const was = all(root), there = repo();
   for (const [command, input] of Object.entries(WRITERS)) for (const out of away) {
-    const r = await call(command, { ...WHO, ...(command === "new" ? {} : { design: first }), ...input, out });
+    const r = await call(command, { ...who(command), ...(command === "new" ? {} : { design: first }), ...input, out });
     assert.ok(r.bad, `${command} ${out}: ${r.text}`);
     assert.match(r.text, ONLY, `${command} ${out}`);
     assert.equal(r.json.refusal, r.text);
@@ -71,10 +74,10 @@ test("a design that lies outside is read, and its next version is not written be
   fs.copyFileSync(KING, outside); fs.symlinkSync(first, link);
   const was = all(root), there = repo();
   for (const [command, input] of Object.entries(WRITERS)) if (command !== "new") for (const design of [KING, "fixtures/beds/king.design.json", outside, link, path.join(designs, "way out", "king.json")]) {
-    const r = await call(command, { ...WHO, design, ...input });
+    const r = await call(command, { ...who(command), design, ...input });
     assert.ok(r.bad, `${command} ${design}: ${r.text}`);
     assert.match(r.text, ONLY, `${command} ${design}`);
-    assert.match(r.text, /Give out as a \.json file in there/);
+    assert.match(r.text, command === "save" ? /Give out as a \.step, \.stl or \.dxf file in there/ : /Give out as a \.json file in there/);
   }
   assert.deepEqual(all(root), was);
   assert.deepEqual(repo(), there);
