@@ -283,14 +283,14 @@ export interface Carcass { parts: Part[]; readonly notes: string[]; frame: Frame
 /** The same with `lines`, what writes its notes, for the template that adds its own. */
 export interface Drafted { parts: Part[]; lines: Note[]; frame: Frame }
 
-/** Builds the carcass. `nextId` lets a template that calls it keep one id sequence. */
+/** Builds the carcass. `nextId` lets a template that calls it keep one id sequence; `ownFront`: that template places the front gussets itself (`Own`). */
 /** A stacked case (Client A 7): the 1x1 mid rail's underside; the front stiles stop under it, the back ones split at it. */
 export interface CarcassStack { mid: number }
 export function carcass(params: Record<string, unknown>): Carcass {
   const { parts, lines, frame } = draftCarcass(params);
   return withNotes({ parts, frame }, lines);
 }
-function draftCarcass(params: Record<string, unknown>, nextId?: () => string, stack?: CarcassStack, saved: readonly Override[] = []): Drafted {
+function draftCarcass(params: Record<string, unknown>, nextId?: () => string, stack?: CarcassStack, saved: readonly Override[] = [], ownFront = false): Drafted {
   const P = readCarcass(params);
   const f = frameOf(P);
   const parts: Part[] = [];
@@ -477,10 +477,11 @@ function draftCarcass(params: Record<string, unknown>, nextId?: () => string, st
     return mine.map((b) => (on ? (b[lo]! + b[hi]!) / 2 - top[lo]! : 0)).sort((a, b) => a - b);
   };
   const under = { left: "side.rail.L.top", right: "side.rail.R.top", front: "face.rail.top", back: "back.rail.top" };
-  /** The gussets where they stand, from the top's left end (or its front), once one or the top has been moved by hand. */
-  const gussetsMoved = () => {
+  /** The gussets where they stand, from the top's left end (or its front): each rail in its own words where a bar's front has its own (step 2.44i), or once one or the top has been moved by hand. */
+  const gussetsApart = () => {
+    const rows = sets.map(([s]) => [s, along(boxesAt(parts, ofRole(`top.gusset.${s}`)), boxesAt(parts, ofRole(under[s])), deep ? 1 : 0)] as const).filter(([, at]) => at.length).map(([s, at]) => [s, listed(at), at.length] as const);
+    if (ownFront && (rows.length < 2 || rows[0]![1] !== rows[1]![1])) return rows.map(([s, at, count], k) => `${count}${k ? "" : ` gusset${count === 1 ? "" : "s"}`} on the ${s} rail ${at}`).join(" and ");
     if (!parts.some((p) => /^top\.(slab$|gusset\.)/.test(p.role) && saved.some((o) => o.part === p.role || o.part === p.name))) return undefined;
-    const rows = sets.map(([s]) => [s, along(boxesAt(parts, ofRole(`top.gusset.${s}`)), boxesAt(parts, ofRole(under[s])), deep ? 1 : 0)] as const).filter(([, at]) => at.length).map(([s, at]) => [s, listed(at)] as const);
     return `gussets ${new Set(rows.map(([, at]) => at)).size === 1 && rows.length > 1 ? `${rows[0]![1]} on the ${rows.map(([s]) => s).join(" and ")} rails` : rows.map(([s, at]) => `${at} on the ${s} rail`).join(" and ")}`;
   };
   const notes: Note[] = [
@@ -491,7 +492,7 @@ function draftCarcass(params: Record<string, unknown>, nextId?: () => string, st
         + `opening ${[from, to, tall].includes(DRAWN) ? DRAWN : `${tall} tall (${from} to ${to} off the floor)`}.`;
     },
     () => `Top: ${top.label} ${dimensionSize(tt)}, ${dimensionSize(P.W)} x ${dimensionSize(P.D)}, ${overhang(P, parts, (x) => `${dimensionSize(x)}"`).replace(/^\S+ overhang$/, "$& all round")}, ${block ? "" : `straight edges eased ${ease}, `}grain along the ${deep ? "depth (the longer side)" : "length"}${P.top_stain ? `, ${P.top_stain} stain` : ""}; `
-      + `${gussetsMoved() ?? `${P.gusset_at.length} gussets on each ${deep ? "side top rail" : "long rail"} at ${P.gusset_at.map(dimensionSize).join(", ")}${P.gusset_stated ? "" : " (spaced evenly, half a pitch at each end)"}`}.`,
+      + `${gussetsApart() ?? `${P.gusset_at.length} gussets on each ${deep ? "side top rail" : "long rail"} at ${P.gusset_at.map(dimensionSize).join(", ")}${P.gusset_stated ? "" : " (spaced evenly, half a pitch at each end)"}`}.`,
   ];
   if (P.holes_for_hutch) {
     // The hutch's leg centres are 2 in from its top's edges (1 over, a 2x2 leg); it sits centred and flush at the back (Client A 5).
@@ -1829,7 +1830,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   const C = readCarcass(P.carcass);
   let n = 0;
   const id = () => `p${++n}`;
-  const base = draftCarcass(P.carcass, id, P.stack, saved);
+  const base = draftCarcass(P.carcass, id, P.stack, saved, own !== undefined);
   const f = base.frame;
   const parts = base.parts;
   const notes = base.lines;

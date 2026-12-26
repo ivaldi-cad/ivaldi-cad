@@ -15,8 +15,13 @@ export const builtSolids = (solids: readonly ShopSolid[] = []): Built[] => solid
   part: { id: line.id, role: ROLE + line.name, name: line.name, assembly: line.assembly, stock: line.material, shape: "item", qty: 1 } as unknown as ItemPart as unknown as Built["part"], shape,
 })));
 
-/** The floor of a template's piece, or the underside of a solid that goes under it. */
-export const floorOf = (built: readonly Built[]) => Math.min(0, ...built.filter(added).map((b) => boxOf(b.shape)[4])); // CAD: a box is x0 x1 y0 y1 z0 z1
+/** The floor these stand on: 0, or under it the foot of a part let down there, as the notes count it (step 2.44i). */
+export const floorOf = (built: readonly Built[]) => Math.min(0, ...built.map((b) => boxOf(b.shape)[4])); // CAD: a box is x0 x1 y0 y1 z0 z1
+/** The floor and the top of the piece without its solids, which its own sizes are taken from. */
+export function standing(built: readonly Built[]): { floor: number; high: number } {
+  const own = built.filter((b) => !added(b));
+  return { floor: floorOf(own), high: Math.max(...own.map((b) => boxOf(b.shape)[5])) }; // CAD: as above
+}
 
 /** The outside size of what is built, X, Y and Z. */
 export function outside(built: readonly Built[]): [number, number, number] {

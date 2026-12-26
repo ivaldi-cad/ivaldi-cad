@@ -18,8 +18,8 @@ import {
   type LinearPart, type PanelPart, type Part, type Placement, type SheetPart, type BoardPart, type Vec3,
 } from "../part.ts";
 import { stock, TOPS_FOR_PANEL } from "../stock.ts";
-import { AX, boxFrame, neg, toLocal } from "./geom.ts";
-import { FINISHES, minRailZ, refuseRailZ, SIZES, type Size } from "./bed-picket.ts";
+import { AX, boxesOf, boxFrame, by, extent, neg, outside, rooms, told, toLocal, withNotes, type Note } from "./geom.ts";
+import { FINISHES, minRailZ, railNotes, refuseRailZ, SIZES, type Size } from "./bed-picket.ts";
 
 export const ID = "bed.platform@1";
 export { SIZES };
@@ -121,7 +121,7 @@ export function build(params: Record<string, unknown>): Build {
   const UNDER = v("PANEL_UNDER") / 2, SUNDER = v("STRAP_UNDER") / 2;
   const PT = v("PANEL_T"), SW = v("STRAP_W");
   const parts: Part[] = [];
-  const notes: string[] = [];
+  const notes: Note[] = [];
 
   // ---- refusals, in plain words
   refuseRailZ(RZ);
@@ -277,7 +277,9 @@ export function build(params: Record<string, unknown>): Build {
     panelSet(assembly, "L", INSET + FRAME, W / 2 - 1, panelZ0, z1, yFront);
     panelSet(assembly, "R", W / 2 + 1, W - INSET - FRAME, panelZ0, z1, yFront);
     const odW = (railLen - FRAME) / 2;
-    notes.push(`${assembly}: ${dimensionSize(H)} tall, 2 panels, angle OD ${dimensionSize(odW)} x ${dimensionSize(open)}, `
+    // The board and its angle frames as they stand (step 2.44i); the wood and the straps are one part each, which no move makes larger.
+    const od = (way: 0 | 2) => told(["L", "R"].map((side) => extent(parts, new RegExp(`^${r}\\.frame\\.${side}\\.`), way)));
+    notes.push(() => `${assembly}: ${told([outside(parts, new RegExp(`^${r}\\.`))[2]])} tall, 2 panels, angle OD ${by([od(0), od(2)])}, `
       + `wood ${dimensionSize(odW - 2 * UNDER)} x ${dimensionSize(open - 2 * UNDER)}, straps ${dimensionSize(odW - 2 * SUNDER)}`);
   }
 
@@ -345,8 +347,10 @@ export function build(params: Record<string, unknown>): Build {
   item("bolts", "bolt 1/4-20x3/4 + lock washer", 4 * 4 + 2 * 2, "16 rail plates to legs + 4 spine plates to bottom rails");
   item("leg-plugs", "leg plug 2x2", 4, "legs");
 
-  notes.push(`Side rails 2x2 x ${dimensionSize(sideLen)} at ${dimensionSize(RZ)}-${dimensionSize(RZ + FRAME)}" (${dimensionSize(RZ)}" clear under the bed)`);
-  notes.push(`${P.slats} pine slats 3x1 x ${dimensionSize(slatLen)}, loose on 1x1x1/8 angle ledgers inside the rails, flush with the rail tops`);
+  notes.push(...railNotes(parts, sideLen, P.slats, slatLen));
   notes.push(`Mattress: ${SIZES[P.size].mattress}. Steel: ${P.finish}. Panels: ${stock(P.panel_wood).label}, ${P.grain}, mirrored left and right (R20); stain per job. Slats raw pine. Bolts raw.`);
-  return { parts, notes };
+  return withNotes({ parts }, notes);
 }
+
+/** The room between each slat and the next, from the head, as the shop's drawing lists it: 0 where they touch, or where one has left the row. */
+export const slatRooms = (parts: readonly Part[]): number[] => rooms(boxesOf(parts, /^slat\./).sort((a, b) => a[2] - b[2]).map((b) => [b]), 1, boxesOf(parts, /^(slat|side-rail)\./)).map((r) => r.size); // CAD: a box's ends, by index

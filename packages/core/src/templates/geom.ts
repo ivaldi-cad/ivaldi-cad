@@ -82,10 +82,11 @@ export const rooms = (row: readonly (readonly Box[])[], way: Way, frame: readonl
 /** The room between two groups. */
 export const roomBetween = (low: readonly Box[], high: readonly Box[], way: Way, frame?: readonly Box[]): number => rooms([low, high], way, frame)[0]!.size;
 
-/** How far the parts with these roles, one thing made of them, reach from end to end: never further than the frame it is in. */
-export const extent = (parts: readonly Part[], role: RegExp, way: Way, frame: RegExp): number => {
-  const bs = boxesOf(parts, role), [size, most] = [bs, boxesOf(parts, frame)].map((all) => { const [lo, hi] = ends(all, way); return hi - lo; }) as [number, number];
-  return inPlace(bs, way) && size <= most + EPS ? size : 0;
+/** How far the parts with these roles, one thing made of them, reach from end to end: never further than the frame it is in; without one, no further than the longest of them reaches by itself (a mitred frame's rail), an inch at most, while each still reaches the others. */
+export const extent = (parts: readonly Part[], role: RegExp, way: Way, frame?: RegExp): number => {
+  const bs = boxesOf(parts, role), span = (all: readonly Box[]) => { const [lo, hi] = ends(all, way); return hi - lo; };
+  const most = frame ? span(boxesOf(parts, frame)) : Math.max(...bs.map((b) => span([b]))) + NEAR;
+  return inPlace(bs, frame && way) && span(bs) <= most + EPS ? span(bs) : 0;
 };
 
 /** How high the parts with these roles reach off the floor, while they stand in this frame. */

@@ -20,10 +20,10 @@ import { Refusal, type Build } from "../design.ts";
 import { v } from "../constants.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
-import { decimal, dimensionSize, fraction } from "../units.ts";
+import { decimal, dimensionSize, EPS, fraction } from "../units.ts";
 import { cross, placement, type Box, type EndCut, type Finish, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { stock } from "../stock.ts";
-import { AX, boxFrame, neg } from "./geom.ts";
+import { AX, boxesOf, boxFrame, boxOf, by, DRAWN, extent, inPlace, neg, outside, told, withNotes, type Note } from "./geom.ts";
 import { boardWidths, FINISHES, PANEL_WOODS } from "./case-goods.ts";
 
 export const ID = "wall.panel@1";
@@ -165,10 +165,25 @@ export function build(params: Record<string, unknown>): Build {
     parts.push(plate, pad);
   });
 
-  const notes = [
-    `Wall panel ${dimensionSize(P.W)} W x ${dimensionSize(P.H)} H x ${dimensionSize(TUBE + t11)} off the wall; 2x2 16 ga tube frame mitred 45/45; angle frame ${dimensionSize(a1 - a0)} x ${dimensionSize(z1 - z0)} with its flange ${dimensionSize(RECESS)}" back from the face.`,
-    `Panel: ${dimensionSize(pa1 - pa0)} x ${dimensionSize(pz1 - pz0)} ${plankName.toLowerCase()} (angle OD - ${asSize(v("PANEL_UNDER"))}), ${boardWidths(pa1 - pa0).map(dimensionSize).join(" + ")}, grain vertical; two straps ${dimensionSize(len)}, flush with its top and bottom edges (R36).`,
-    `Hangs on ${PLATES} keyhole plates ${studOc()}" apart (at x ${xs.map(dimensionSize).join(" and ")}), 3/8 lags in studs by the installer; ${PLATES} pads on the bottom tube.`,
+  // Every size between parts is that of the finished panel (step 2.44i); a board's or a strap's own is as cut.
+  const face = (role: RegExp, frame?: RegExp) => by(([0, 2] as const).map((way) => told([extent(parts, role, way, frame)])));
+  const under = asSize(v("PANEL_UNDER")), widths = boardWidths(pa1 - pa0).map(dimensionSize).join(" + ");
+  const notes: Note[] = [
+    () => {
+      const [w, deep, h] = outside(parts, /./), frame = boxesOf(parts, /^panel\.frame\./), tubes = boxesOf(parts, /^frame\.tube\./), front = Math.min(...tubes.map((b) => b[2])); // CAD: a box's ends, by index
+      return `Wall panel ${told([w])} W x ${told([h])} H x ${told([deep])} off the wall; 2x2 16 ga tube frame mitred 45/45; angle frame ${face(/^panel\.frame\./)} with its flange ${told(inPlace([...frame, ...tubes]) ? frame.map((b) => b[2] - front) : [0], (s) => `${s}" back from the face`)}.`; // CAD: as above
+    },
+    () => {
+      const wood = boxesOf(parts, /^panel\.plank\./), straps = ["bottom", "top"].map((pos) => boxOf(parts, `panel.strap.${pos}`)!);
+      const flush = inPlace([...wood, ...straps]) && [4, 5].every((k, i) => wood.every((b) => Math.abs(b[k]! - straps[i]![k]!) < EPS)); // CAD: a box's ends, by index
+      return `Panel: ${face(/^panel\.plank\./, /^panel\.frame\./)} ${plankName.toLowerCase()} (angle OD - ${under}), ${widths}, grain vertical; two straps ${dimensionSize(len)}, ${flush ? "flush with its top and bottom edges" : `placed ${DRAWN}`} (R36).`;
+    },
+    () => {
+      const plates = boxesOf(parts, /^hang\.plate\./), pads = boxesOf(parts, /^hang\.pad\./), left = Math.min(...boxesOf(parts, /^frame\.tube\./).map((b) => b[0]));
+      const on = (bs: readonly Box[], tube: string) => inPlace([...bs, boxOf(parts, `frame.tube.${tube}`)!]);
+      const at = on(plates, "top") ? plates.map((b) => (b[0] + b[1]) / 2 - left).sort((a, b) => a - b) : [0, 0], places = at.map((x) => told([x]));
+      return `Hangs on ${PLATES} keyhole plates ${told(at.slice(1).map((x, i) => x - at[i]!), (s) => `${s}" apart`)}${places.includes(DRAWN) ? "" : ` (at x ${places.join(" and ")})`}, 3/8 lags in studs by the installer; ${PLATES} pads ${on(pads, "bottom") ? "on the bottom tube" : DRAWN}.`;
+    },
   ];
-  return { parts, notes };
+  return withNotes({ parts }, notes);
 }

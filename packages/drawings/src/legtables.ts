@@ -4,14 +4,14 @@
 //            between the legs, how high the top's underside stands, the low shelf's height and the spine stretcher's where there is one;
 //   sheet 3: the table from the end, beside the base seen from above with the top off: the top's width, the frame's
 //            width and height, and the frame's length and width in plan.
-// The floor is Z = 0.
+// The floor is Z = 0, or the foot of a part let down under it.
 import { EPS, fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { clearNumbers } from "./clear.ts";
 import { DIM, type Dim } from "./dims.ts";
 import { layout, pickScale, VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { at, boxInView, project, type Box2, type ViewDir } from "./views.ts";
-import { floorOf, isSolidRole, whole } from "./whole.ts";
+import { floorOf, isSolidRole, standing, whole } from "./whole.ts";
 
 interface Seen { role: string; box: Box2 }
 const seen = (built: Built[], dir: ViewDir): Seen[] => built.map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) }));
@@ -26,7 +26,6 @@ const around = (ps: Seen[], ...pre: string[]): Box2 => {
   if (!bs.length) throw new Error(`the leg table's drawing found no ${pre.join(" or ")}`);
   return { u0: Math.min(...bs.map((b) => b.u0)), u1: Math.max(...bs.map((b) => b.u1)), v0: Math.min(...bs.map((b) => b.v0)), v1: Math.max(...bs.map((b) => b.v1)) };
 };
-const FLOOR = 0;
 // Drawn parts only: bought items (screws, plugs) have no solid.
 const solid = (built: Built[]) => built.filter((b) => b.shape);
 
@@ -38,22 +37,22 @@ export function legTableFrontSheet(all: Built[], past = 0): ViewSheet {
   const n = pickScale([lines.box], past);
   const [P] = layout([lines.box], n);
   const pt = (u: number, v: number) => at(P!, u, v);
-  const ps = seen(built, dir);
+  const ps = seen(built, dir), { floor, high } = standing(built);
   const top = one(ps, "top.slab"), frame = around(ps, "frame.leg."), fl = one(ps, "frame.leg.FL"), fr = one(ps, "frame.leg.FR");
   const [l, r] = fl.u0 < fr.u0 ? [fl, fr] : [fr, fl];
   const dims: Dim[] = [
     { a: pt(top.u0, top.v1), b: pt(top.u1, top.v1), axis: "h", at: pt(0, top.v1)[1] + 2 * DIM.off, value: top.u1 - top.u0 },
     { a: pt(frame.u0, frame.v1), b: pt(frame.u1, frame.v1), axis: "h", at: pt(0, top.v1)[1] + DIM.off, value: frame.u1 - frame.u0 },
-    { a: pt(top.u0, FLOOR), b: pt(top.u0, top.v1), axis: "v", at: pt(Math.min(top.u0, frame.u0), 0)[0] - 2 * DIM.off, value: top.v1 - FLOOR },
-    { a: pt(frame.u0, FLOOR), b: pt(frame.u0, top.v0), axis: "v", at: pt(Math.min(top.u0, frame.u0), 0)[0] - DIM.off, value: top.v0 - FLOOR },
-    { a: pt(l.u1, FLOOR), b: pt(r.u0, FLOOR), axis: "h", at: pt(0, FLOOR)[1] - DIM.off, value: r.u0 - l.u1 },
+    { a: pt(top.u0, floor), b: pt(top.u0, high), axis: "v", at: pt(Math.min(top.u0, frame.u0), 0)[0] - 2 * DIM.off, value: high - floor },
+    { a: pt(frame.u0, floor), b: pt(frame.u0, top.v0), axis: "v", at: pt(Math.min(top.u0, frame.u0), 0)[0] - DIM.off, value: top.v0 - floor },
+    { a: pt(l.u1, floor), b: pt(r.u0, floor), axis: "h", at: pt(0, floor)[1] - DIM.off, value: r.u0 - l.u1 },
   ];
   // The low shelf, where there is one: how high its top stands, off the right end.
   const shelf = ps.find((q) => q.role === "shelf.low");
-  if (shelf) dims.push({ a: pt(frame.u1, FLOOR), b: pt(frame.u1, shelf.box.v1), axis: "v", at: pt(Math.max(top.u1, frame.u1), 0)[0] + DIM.off, value: shelf.box.v1 - FLOOR });
+  if (shelf) dims.push({ a: pt(frame.u1, floor), b: pt(frame.u1, shelf.box.v1), axis: "v", at: pt(Math.max(top.u1, frame.u1), 0)[0] + DIM.off, value: shelf.box.v1 - floor });
   // The sofa table's spine stretcher: how high it stands off the floor (its underside, as its note says it), off the right end.
   const spine = ps.find((q) => q.role === "stretcher.spine");
-  if (spine && spine.box.v0 - FLOOR > EPS) dims.push({ a: pt(frame.u1, FLOOR), b: pt(frame.u1, spine.box.v0), axis: "v", at: pt(Math.max(top.u1, frame.u1), 0)[0] + DIM.off, value: spine.box.v0 - FLOOR });
+  if (spine && spine.box.v0 - floor > EPS) dims.push({ a: pt(frame.u1, floor), b: pt(frame.u1, spine.box.v0), axis: "v", at: pt(Math.max(top.u1, frame.u1), 0)[0] + DIM.off, value: spine.box.v0 - floor });
   return clearNumbers({ views: [{ lines, place: P! }], dims, scale: `1:${n}` }, VIEW_AREA) ?? legTableFrontSheet(all, n);
 }
 
@@ -67,12 +66,12 @@ export function legTableEndSheet(all: Built[], past = 0): ViewSheet {
   const n = pickScale([end.box, plan.box], past);
   const [E, T] = layout([end.box, plan.box], n);
   const pe = (u: number, v: number) => at(E!, u, v), pp = (u: number, v: number) => at(T!, u, v);
-  const es = seen(built, "right"), ts = seen(base, "top");
+  const es = seen(built, "right"), ts = seen(base, "top"), { floor } = standing(built);
   const top = one(es, "top.slab"), frame = around(es, "frame.leg."), pf = around(ts, "frame.");
   const dims: Dim[] = [
     { a: pe(top.u0, top.v1), b: pe(top.u1, top.v1), axis: "h", at: pe(0, top.v1)[1] + DIM.off, value: top.u1 - top.u0 },
-    { a: pe(frame.u0, FLOOR), b: pe(frame.u1, FLOOR), axis: "h", at: pe(0, FLOOR)[1] - DIM.off, value: frame.u1 - frame.u0 },
-    { a: pe(frame.u0, FLOOR), b: pe(frame.u0, frame.v1), axis: "v", at: pe(Math.min(top.u0, frame.u0), 0)[0] - DIM.off, value: frame.v1 - FLOOR },
+    { a: pe(frame.u0, floor), b: pe(frame.u1, floor), axis: "h", at: pe(0, floor)[1] - DIM.off, value: frame.u1 - frame.u0 },
+    { a: pe(frame.u0, floor), b: pe(frame.u0, frame.v1), axis: "v", at: pe(Math.min(top.u0, frame.u0), 0)[0] - DIM.off, value: frame.v1 - floor },
     { a: pp(pf.u0, pf.v0), b: pp(pf.u1, pf.v0), axis: "h", at: pp(0, Math.min(...ts.map((q) => q.box.v0)))[1] - DIM.off, value: pf.u1 - pf.u0 },
     { a: pp(pf.u0, pf.v0), b: pp(pf.u0, pf.v1), axis: "v", at: pp(pf.u0, 0)[0] - DIM.off, value: pf.v1 - pf.v0 },
   ];

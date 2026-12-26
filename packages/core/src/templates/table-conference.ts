@@ -31,7 +31,7 @@ import { checkOutline, type Outline, type Seg } from "../outlines.ts";
 import {
   ARCHWAY_10, ARCHWAY_8, BRACKET_ARM, BRACKET_ARM_V0, BRACKET_BASE, BRACKET_BASE_AT, FOOT_HEX, OUTER_PLATE, OUTER_PLATE_AT, PEDESTAL,
 } from "../outlines-conference.ts";
-import { AX, boxFrame, neg } from "./geom.ts";
+import { AX, boxesOf, boxFrame, by, DRAWN, extent, neg, outside, roomBetween, rooms, told, withNotes, type Note } from "./geom.ts";
 import { FINISHES as HOUSE_FINISHES } from "./bed-picket.ts";
 
 export const ID = "table.conference@1";
@@ -154,7 +154,7 @@ export function build(params: Record<string, unknown>): Build {
   const ARCH = P.size === "8ft" ? ARCHWAY_8 : ARCHWAY_10;
   const archSrc = P.size === "8ft" ? "Standard 8ft Conference Table and Pool Table Archway v2 (Fusion)" : "Standard 10ft and 12ft Conference Table Archway v2 (Fusion)";
   const parts: Part[] = [];
-  const notes: string[] = [];
+  const notes: Note[] = [];
   const steel = { finish: P.finish, ...(P.color ? { color: P.color } : {}), orderedBy: "Kyle or Tone" as const };
   let n = 0;
   const id = () => `p${++n}`;
@@ -360,12 +360,25 @@ export function build(params: Record<string, unknown>): Build {
   const archLen = dimensionSize(ARCH.w);
   const steelNote = P.color ? `${P.color} powder coat` : P.finish;
   const base = P.size.replace("ft", " ft");
-  notes.push(custom
-    ? `Custom conference table on the standard ${base} base: top ${dimensionSize(L)} x ${dimensionSize(W)} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, 31 high. Steel: ${steelNote}.`
-    : `${base} standard conference table: top ${dimensionSize(L)} x ${W} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, 31 high. Steel: ${steelNote}.`);
-  notes.push(`Twin 1/4 archways ${archLen} long, ${dimensionSize(ARCH_GAP)} from each pedestal's inside face; pedestals 36 x 27 x 4 plate shells on threaded hex feet.`);
-  notes.push(`Subframe ${dimensionSize(sub)} x ${dimensionSize(SUB_W)} x 2${custom ? ", centred under the top" : ""}: 2x1x1/8 channel, tall, legs out, 45/45; 2x1 tube stringers and cross pieces (Codey's print).`);
-  notes.push(`Mounting plates: 2x 1/4 x 4 x ${dimensionSize(plateLen)} across the subframe over each pedestal, between the channel webs and flush with its bottom, ${P.plate_holes === "round" ? "2 round 1/2 holes each (as this job was drawn)" : "2 slots 3/4 x 1-1/4 each, along the plate"}; the stringers notch 4 x 1/4 over them; the cross pieces stand tight beside them on the table's centre side. Locate them from the pedestal spacing, not a jig (tables.md).`);
+  // Every size between parts is that of the finished table (step 2.44i). A part's own is as cut, and the top's with its border as set: the border is not built yet.
+  const as = new Map(parts.flatMap((p) => (p.shape === "item" ? [] : [[p, p.place.o] as const])));
+  /** Whether the parts with these roles still stand where they were built. */
+  const stand = (role: RegExp) => [...as].every(([p, o]) => !role.test(p.role) || p.place.o.every((x, i) => x === o[i]));
+  const at = (role: RegExp) => boxesOf(parts, role), high = () => told([outside(parts, /./)[2]], (s) => `${s} high`, `height ${DRAWN}`);
+  notes.push(() => custom
+    ? `Custom conference table on the standard ${base} base: top ${dimensionSize(L)} x ${dimensionSize(W)} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, ${high()}. Steel: ${steelNote}.`
+    : `${base} standard conference table: top ${dimensionSize(L)} x ${W} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, ${high()}. Steel: ${steelNote}.`);
+  notes.push(() => {
+    const gaps = rooms([at(/^pedestal\.1\.face\.inner$/), at(/^archway\./), at(/^pedestal\.2\.face\.inner$/)], 0, at(/^(pedestal|archway)\./)).map((r) => r.size);
+    // Between a pedestal's two faces, and the faces themselves.
+    const deep = [["outer", "inner"], ["inner", "outer"]].map(([low, up], k) => roomBetween(at(new RegExp(`^pedestal\\.${k + 1}\\.face\\.${low}$`)), at(new RegExp(`^pedestal\\.${k + 1}\\.face\\.${up}$`)), 0, at(new RegExp(`^pedestal\\.${k + 1}\\.`))));
+    return `Twin 1/4 archways ${archLen} long, ${told(gaps)} from each pedestal's inside face; pedestals 36 x 27 ${told(deep.map((x) => (x > 0 ? x + 2 * P14 : 0)), (s) => `x ${s} plate shells`, `plate shells, their depth ${DRAWN},`)} on threaded hex feet.`;
+  });
+  notes.push(() => `Subframe ${by(([0, 1, 2] as const).map((way) => told([extent(parts, /^subframe\.channel\./, way)])))}${custom && stand(/^(subframe\.channel\.|top\.slab$)/) ? ", centred under the top" : ""}: 2x1x1/8 channel, tall, legs out, 45/45; 2x1 tube stringers and cross pieces (Codey's print).`);
+  notes.push(() => {
+    const there = stand(/^(subframe\.|pedestal\.\d\.top\.)/);
+    return `Mounting plates: 2x 1/4 x 4 x ${dimensionSize(plateLen)} across the subframe${there ? " over each pedestal, between the channel webs and flush with its bottom" : `, placed ${DRAWN}`}, ${P.plate_holes === "round" ? "2 round 1/2 holes each (as this job was drawn)" : "2 slots 3/4 x 1-1/4 each, along the plate"}; the stringers notch 4 x 1/4 over them${there ? "; the cross pieces stand tight beside them on the table's centre side. Locate them from the pedestal spacing, not a jig (tables.md)" : ""}.`;
+  });
   notes.push("Not built yet, waiting on Kyle: the 1.5 steel border round the top (its section), the archway spacers, bolt sizes, and the tapped hole size for the feet.");
   // ---- the customer's notes for the approval set, in their words (no gauges, cuts or rule codes)
   const steelWords = P.color ? `${P.color} ${FINISH_WORDS[P.finish]}` : FINISH_WORDS[P.finish];
@@ -385,5 +398,5 @@ export function build(params: Record<string, unknown>): Build {
       `Finish: ${steelWords}, or another colour?`,
     ],
   };
-  return { parts, notes, customer };
+  return withNotes({ parts, customer }, notes);
 }
