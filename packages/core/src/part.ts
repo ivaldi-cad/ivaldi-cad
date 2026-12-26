@@ -176,12 +176,19 @@ export function localSize(part: Exclude<Part, ItemPart>): Vec3 {
  */
 function corners(part: Exclude<Part, ItemPart>): Vec3[] {
   if (part.shape === "sheet" && part.sheetMetal) return foldedPoints(part.sheetMetal.geom);
-  const [a, b, c] = localSize(part);
-  if (part.shape !== "linear") return [0, a].flatMap((x) => [0, b].flatMap((y) => [0, c].map((z): Vec3 => [x, y, z])));
+  const [a, b, c] = localSize(part), out: Vec3[] = [];
+  // Plain loops, no list for each step: a case asks this of its parts thousands of times (step 2.12).
+  if (part.shape !== "linear") {
+    for (const x of [0, a]) for (const y of [0, b]) out.push([x, y, 0], [x, y, c]);
+    return out;
+  }
   const lost = (e: EndCut, y: number, z: number) => e.angle === 90 ? 0 : { "-y": y, "+y": b - y, "-z": z, "+z": c - z }[e.long];
   const [e0, e1] = part.ends;
-  return sectionRects(stock(part.stock)).flatMap(([y0, y1, z0, z1]) => [y0, y1].flatMap((y) => [z0, z1].flatMap((z): Vec3[] =>
-    [[lost(e0, y, z), y, z], [a - lost(e1, y, z), y, z]])));
+  for (const [y0, y1, z0, z1] of sectionRects(stock(part.stock))) for (let k = 0; k < 4; k++) { // CAD: corners of a rectangle
+    const y = k < 2 ? y0 : y1, z = k % 2 ? z1 : z0; // CAD: the order of its corners
+    out.push([lost(e0, y, z), y, z], [a - lost(e1, y, z), y, z]);
+  }
+  return out;
 }
 
 /** World bounding box of the part as made: as cut, and folded where it is bent. */
