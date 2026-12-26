@@ -208,5 +208,5 @@ test("a drawn piece fills at least half the picture whichever way it lies, and n
       held++;
     }
   }
-  assert.equal(held, 21, "design files with a piece on their cover");
+  assert.equal(held, 22, "design files with a piece on their cover");
 });

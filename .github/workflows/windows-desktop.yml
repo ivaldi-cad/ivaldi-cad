@@ -1,6 +1,7 @@
 name: Windows desktop
 # A draft and a pull request that changes nothing these jobs can feel start no Windows machine (tools/changed.mjs, steps GP3
-# and GP3c); a run on main, in the merge queue, by hand or with the label `full` always does everything.
+# and GP3c); a run in the merge queue, by hand or with the label `full` always does everything.
+# Main does what no merge run passed on that very commit (step GP3f).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
@@ -16,6 +17,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   pick:
+    # Only this job looks up what the merge run passed, and whether main has the installer people have.
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -26,14 +31,16 @@ jobs:
         with:
           fetch-depth: 2
       - id: pick
-        name: Everything, or nothing for a draft or a change Windows cannot feel
+        name: Everything, or nothing for a draft, a change Windows cannot feel or a commit the merge run passed
         env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALLER: &installer ivaldi-installer-43be0f933b9b459617a0433582df8171bfc8e0c1
           DRAFT: ${{ github.event.pull_request.draft }}
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full') }}
         run: node tools/changed.mjs
   package:
     needs: pick
-    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' }}
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' && needs.pick.outputs.windows != 'passed' && needs.pick.outputs.windows != 'save' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -74,10 +81,11 @@ jobs:
           compression-level: 0
   # Building and testing the update are two jobs, one after the other, each with its own 15 minutes: together they took
   # 10 to 14, and a slow machine was cut off while building (run 51636563144). The run on main saves the installer people
-  # have, and every later run finds it there; what a merge run saves only that run can see.
+  # have, and every later run finds it there; what a merge run saves only that run can see. So main
+  # builds it again whenever its own copy is gone, also after a merge run that passed.
   update-build:
     needs: pick
-    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' }}
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' && needs.pick.outputs.windows != 'passed' }}
     runs-on: windows-latest
     timeout-minutes: 15
     env:
@@ -101,7 +109,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: out/people-have
-          key: ivaldi-installer-${{ env.BEFORE }}
+          key: *installer
       - name: Build the installer people have
         if: steps.before.outputs.cache-hit != 'true'
         run: |
@@ -119,7 +127,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: out/people-have
-          key: ivaldi-installer-${{ env.BEFORE }}
+          key: *installer
       - name: Build this installer, the test copy, and one that cannot start
         run: |
           node packages/desktop/package-windows.mjs

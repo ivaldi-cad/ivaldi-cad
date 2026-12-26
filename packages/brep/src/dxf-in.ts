@@ -63,7 +63,7 @@ export function dxfIn(bytes: Uint8Array, file: string, to: { name: string; plane
   const unit = said ?? typed;
   if (!unit) throw refuse("names no unit, so its size is not known. Say which it is drawn in, like unit=in or unit=mm");
 
-  const s = sketchTools.newSketch(to.name, to.plane ?? "front", [...(to.at ?? [0, 0, 0])]);
+  const s = sketchTools.newSketch(to.name, to.plane ?? "front", [...(to.at ?? [0, 0, 0])], true); // toward you is out, as on a plane drawn on here
   const left = new Map<string, number>(), leave = (type: string) => { const t = SAME_AS[type] ?? type; left.set(t, (left.get(t) ?? 0) + 1); };
   const round = (n: number) => Math.round(n * FILE_UNITS[unit] * 1e9) / 1e9 + 0; // CAD: rounding to 1e-9 in
   // The points by where they are, in squares the size of the join, so one is found among thousands without looking at each.

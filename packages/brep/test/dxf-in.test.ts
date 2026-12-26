@@ -29,6 +29,10 @@ test("a closed outline of lines and an arc keeps its ends joined, in inches", ()
   assert.deepEqual(sketch.points.p6, [1, 1]);
 });
 
+test("the sketch says which side is out, toward you on every plane, as one drawn here does", () => {
+  for (const plane of ["front", "top", "side"] as const) assert.equal(open(bytes(dxf(1, LINE(0, 0, 4, 0))), "part.dxf", { name: "S", plane }).sketch.toward, true, plane);
+});
+
 test("the sketch is held as the file has it: every point where it is, a circle by its size, an arc's own centre by one", () => {
   const { sketch } = dxfIn(dxf(1, ["LWPOLYLINE", 8, 0, 90, 4, 70, 1, 10, 0, 20, 0, 10, 3, 20, 0, 42, 1, 10, 3, 20, 2, 10, 0, 20, 2], ["CIRCLE", 8, 0, 10, 3, 20, 1, 40, 0.5]), "S");
   // The round end and the hole have one centre in the file. The arc's is its own point (p4), held by how far across it is from the arc's first end; the hole's is p6.

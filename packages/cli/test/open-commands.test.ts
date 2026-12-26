@@ -7,7 +7,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import type { Design, DrawnBought, DrawnSketch } from "@gerarden-cad/core";
+import { buildDesign, type Design, type DrawnBought, type DrawnSketch } from "@gerarden-cad/core";
 import { DXF_MOST, initKernel } from "@gerarden-cad/brep";
 import { block, noUnit, open as openSkin, stepText } from "../../brep/test/outside-files.ts";
 
@@ -84,6 +84,9 @@ test("a DXF comes in as a sketch that can be edited, and a plate is made from it
     fs.writeFileSync(made, JSON.stringify({ ...typed, drawn: await solvedDrawing(typed, typed.drawn) })); // what Save writes
     const r = await run(["parts", made]);
     assert.equal(r.json.ok, true, r.text);
+    // Its thickness comes toward you, from the sketch up, as a plate made from a sketch drawn here does.
+    const [plate] = buildDesign(JSON.parse(fs.readFileSync(made, "utf8")) as Design).parts;
+    assert.equal(plate && "place" in plate && plate.place.o[2], 30);
     return r.json.weightLb as number;
   };
   const lb = (area: number) => area * 0.25 * 0.2836, bigger = Object.entries(sketch.locks!).find(([, k]) => k.size === "o1")![0];
