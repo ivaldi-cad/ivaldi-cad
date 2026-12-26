@@ -1,5 +1,5 @@
 // Step 2.12: who the three addresses for our own programs answer, how much one may ask, and who waits. The answers themselves are
-// in endpoint.test.ts and endpoint-shop.test.ts. A question that takes too long, breaks or eats memory is a stand-in thread's.
+// in endpoint.test.ts and endpoint-shop.browser.test.ts. A question that takes too long, breaks or eats memory is a stand-in thread's.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
