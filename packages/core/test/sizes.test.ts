@@ -79,6 +79,11 @@ test("template settings are readable by name", () => {
 test("loops, unknown names and bad names are refused", () => {
   const loop = base({ sizes: [{ name: "a", value: "b + 1" }, { name: "b", value: "a + 1" }] });
   assert.throws(() => resolveSizes(loop), /a uses b, and b uses a, so neither has a value/);
+  assert.throws(() => resolveSizes(base({ sizes: [{ name: "a", value: "b" }, { name: "b", value: "c" }, { name: "c", value: "a" }] })), { message: "a uses b, b uses c, and c uses a, so none of them has a value." });
+  // A size that uses itself, in any case of letters, also when another size is asked for first (step 2.34a).
+  const own = "deck uses itself in its own formula, so it has no value.";
+  assert.throws(() => resolveSizes(base({ sizes: [{ name: "deck", value: "DECK * 2" }] })), { message: own });
+  assert.throws(() => resolveSizes(base({ sizes: [{ name: "top", value: "deck + 1" }, { name: "deck", value: "2 + deck" }] })), { message: own });
   assert.throws(() => resolveSizes(base({ drawn: [plate("legg")] })), /Top w: "legg" is not a named size or a setting/);
   assert.throws(() => resolveSizes(base({ sizes: [{ name: "2x", value: 1 }] })), /name/);
   assert.throws(() => resolveSizes(base({ sizes: [{ name: "A", value: 1 }, { name: "a", value: 2 }] })), /twice/);
