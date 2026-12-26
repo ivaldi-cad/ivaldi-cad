@@ -20,10 +20,10 @@ import { Refusal, type Build } from "../design.ts";
 import { v } from "../constants.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
-import { decimal, dimensionSize, fraction } from "../units.ts";
+import { decimal, dimensionSize, EPS, fraction } from "../units.ts";
 import { cross, placement, type Box, type EndCut, type Finish, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { stock } from "../stock.ts";
-import { AX, boxFrame, neg } from "./geom.ts";
+import { AX, boxesOf, boxFrame, boxOf, by, DRAWN, inRow, neg, outside, spanOf, together, told, withNotes, type Note } from "./geom.ts";
 import { boardWidths, FINISHES, PANEL_WOODS } from "./case-goods.ts";
 
 export const ID = "wall.panel@1";
@@ -165,10 +165,25 @@ export function build(params: Record<string, unknown>): Build {
     parts.push(plate, pad);
   });
 
-  const notes = [
-    `Wall panel ${dimensionSize(P.W)} W x ${dimensionSize(P.H)} H x ${dimensionSize(TUBE + t11)} off the wall; 2x2 16 ga tube frame mitred 45/45; angle frame ${dimensionSize(a1 - a0)} x ${dimensionSize(z1 - z0)} with its flange ${dimensionSize(RECESS)}" back from the face.`,
-    `Panel: ${dimensionSize(pa1 - pa0)} x ${dimensionSize(pz1 - pz0)} ${plankName.toLowerCase()} (angle OD - ${asSize(v("PANEL_UNDER"))}), ${boardWidths(pa1 - pa0).map(dimensionSize).join(" + ")}, grain vertical; two straps ${dimensionSize(len)}, flush with its top and bottom edges (R36).`,
-    `Hangs on ${PLATES} keyhole plates ${studOc()}" apart (at x ${xs.map(dimensionSize).join(" and ")}), 3/8 lags in studs by the installer; ${PLATES} pads on the bottom tube.`,
+  // Every size between parts is that of the finished panel (step 2.44i); a board's or a strap's own is as cut.
+  /** Width and height of these, one thing made of them, while they stand together with what they are in. */
+  const face = (role: RegExp, still: boolean) => { const [x0, x1, , , z0, z1] = spanOf(parts, role); return still ? by([told([x1 - x0]), told([z1 - z0])]) : DRAWN; };
+  const under = asSize(v("PANEL_UNDER")), widths = boardWidths(pa1 - pa0).map(dimensionSize).join(" + ");
+  const notes: Note[] = [
+    () => {
+      const [w, deep, h] = outside(parts, /./), still = together(parts, /^panel\.frame\./), back = still && together(parts, /^(panel\.frame|frame\.tube)\./, 1) ? spanOf(parts, /^panel\.frame\./)[2] - spanOf(parts, /^frame\.tube\./)[2] : 0; // CAD: a box's ends, by index
+      return `Wall panel ${told([w])} W x ${told([h])} H x ${told([deep])} off the wall; 2x2 16 ga tube frame mitred 45/45; angle frame ${face(/^panel\.frame\./, still)} with its flange ${told([back], (s) => `${s}" back from the face`)}.`;
+    },
+    () => {
+      const still = together(parts, /^panel\.(plank|frame)\./), flush = together(parts, /^panel\.(plank|strap)\./);
+      return `Panel: ${face(/^panel\.plank\./, still)} ${plankName.toLowerCase()}${still ? ` (angle OD - ${under})` : ""}, ${widths}, grain vertical; two straps ${dimensionSize(len)}, ${flush ? "flush with its top and bottom edges" : `placed ${DRAWN}`} (R36).`;
+    },
+    () => {
+      const plates = boxesOf(parts, /^hang\.plate\./), pads = boxesOf(parts, /^hang\.pad\./), left = Math.min(...boxesOf(parts, /^frame\.tube\./).map((b) => b[0]));
+      const on = (bs: readonly Box[], what: string, tube: string) => together(parts, new RegExp(`^(hang\\.${what}\\.|frame\\.tube\\.${tube}$)`), 0) && inRow(bs, [boxOf(parts, `frame.tube.${tube}`)!], 0);
+      const at = on(plates, "plate", "top") ? plates.map((b) => (b[0] + b[1]) / 2 - left).sort((a, b) => a - b) : [0, 0], places = at.map((x) => told([x]));
+      return `Hangs on ${PLATES} keyhole plates ${told(at.slice(1).map((x, i) => x - at[i]!), (s) => `${s}" apart`)}${places.includes(DRAWN) ? "" : ` (at x ${places.join(" and ")})`}, 3/8 lags in studs by the installer; ${PLATES} pads ${on(pads, "pad", "bottom") ? "on the bottom tube" : DRAWN}.`;
+    },
   ];
-  return { parts, notes };
+  return withNotes({ parts }, notes);
 }
