@@ -115,6 +115,7 @@ export interface StandsOn { face: string; left?: FromSide; right?: FromSide; bot
 /** A step's name as it goes into the name of a face it makes: in quotes if it holds a word or mark that names are made of. */
 export const stepInName = (name: string): string => (/[>+#"]|\b(beside|and)\b/.test(name) ? JSON.stringify(name) : name);
 
+const OF = " > "; // between a step's name and the end or line of it that made the face
 /** A flat face square to the room: the axis it looks along, which way, and where it is on that axis. */
 interface Flat { axis: 0 | 1 | 2; way: 1 | -1; at: number }
 const AXES = [0, 1, 2] as const;
@@ -126,7 +127,7 @@ const LEVEL = 1e-5; // CAD: inches from end to end, the same line as brep faces.
 type Outlines = Map<DrawnSketch, SketchProfile>;
 /** The face of that name, worked out from the sizes of the step that makes it, or why there is none to stand on. */
 function flatOf(name: string, before: readonly DrawnStep[], outlines: Outlines): Flat | string {
-  const cut = name.lastIndexOf(" > "), who = name.slice(0, Math.max(cut, 0)), end = name.slice(cut + 3), step = before.find((s) => stepInName(s.name) === who);
+  const cut = name.lastIndexOf(OF), who = name.slice(0, Math.max(cut, 0)), end = name.slice(cut + OF.length), step = before.find((s) => stepInName(s.name) === who);
   if (!step) return `no step called ${who || name} comes before it`;
   if (step.off) return `${step.name} is turned off`;
   const only = "so far a step stands only on a flat end or a straight side of a solid pushed out of a sketch";
@@ -157,7 +158,7 @@ const WAYS = [["left", "right"], ["bottom", "top"]] as const;
  */
 export function onItsFace<T extends DrawnPlate | DrawnSketch>(d: T, before: readonly DrawnStep[], outlines: Outlines = new Map()): T {
   const what = `"${d.name}"`, on: unknown = d.on;
-  if (on === undefined || !(d.plane === "front" || d.plane === "top" || d.plane === "side") || !Array.isArray(d.at) || d.at.length !== 3 || !d.at.every(num)) return d; // checkDrawn says what is wrong
+  if (on === undefined || !(d.plane === "front" || d.plane === "top" || d.plane === "side") || !Array.isArray(d.at) || d.at.length !== 3 || !d.at.every(num)) return d; // CAD: X, Y and Z; checkDrawn says what is wrong
   if (!isObject(on)) throw new Refusal(`${what}: "on" must say the face it stands on and two sides it is measured from.`);
   knownKeys(what, `"on"`, on, ["face", "left", "right", "bottom", "top"]);
   if (typeof on.face !== "string") throw new Refusal(`${what}: "on" needs "face", the name of a face, such as "Block > near".`);
@@ -226,7 +227,7 @@ export function standOn(list: readonly DrawnStep[], name: string, face: string, 
   if (off > OFF) throw cannot(`it lies ${decimal(off)} in off it`);
   const toward = now.way === looks.way, turned = toward !== (d.toward === true) && (d.kind === "plate" ? "its thickness goes" : list.find((s) => s.kind === "plate" && "sketch" in s && s.sketch === name)?.name);
   if (turned) throw cannot(`${d.kind === "plate" ? turned : `${turned}, made from it, goes`} the other way, into the solid. Turn its thickness round first`);
-  const own = on.face.slice(0, on.face.lastIndexOf(" > ") + 3), sides = [...new Set(faces.filter((f) => !f.loose).map((f) => whole(f.name)))].flatMap((from) => { const f = flatOf(from, before, outlines); return typeof f === "string" ? [] : [{ from, own: from.startsWith(own), ...f }]; });
+  const own = on.face.slice(0, on.face.lastIndexOf(OF) + OF.length), sides = [...new Set(faces.filter((f) => !f.loose).map((f) => whole(f.name)))].flatMap((from) => { const f = flatOf(from, before, outlines); return typeof f === "string" ? [] : [{ from, own: from.startsWith(own), ...f }]; });
   WAYS.forEach((pair, k) => {
     const way = flat(d.at, [x, y][k]!), far = (s: Flat) => Math.abs(d.at[s.axis] - s.at);
     const best = sides.filter((s) => s.axis === way.axis).sort((a, b) => Number(b.own) - Number(a.own) || far(a) - far(b) || a.way * way.way - b.way * way.way)[0];
