@@ -16,15 +16,15 @@ Step S4 moves every tool to the new screen, and step S5 then deletes the old one
 | 4. Checks, cut list, shop files, approval and renders | 34 | 0 | 0 | 3 | 37 | 1 |
 | 5. Sheet metal and the flat view | 3 | 7 | 0 | 3 | 13 | 1 |
 | 6. Looks, window sizes and the switch | 9 | 0 | 0 | 0 | 9 | 1 |
-| 7. Fits none of the S4 jobs | 101 | 7 | 0 | 12 | 120 | 7 |
-| **All** | 256 | 15 | 0 | 18 | 289 | 11 |
+| 7. Fits none of the S4 jobs | 90 | 13 | 0 | 17 | 120 | 8 |
+| **All** | 245 | 21 | 0 | 23 | 289 | 12 |
 
 - **works**: you can do it in the new screen.
 - **goes to the old screen**: the new screen has the button, and it opens the old screen at that tool.
 - **later**: the new screen has the button, and it only says that it comes later, though the old screen can do it today.
 - **missing**: nothing in the new screen leads to it, or it does not tell you.
 
-Of the 247 lines that work, 57 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
+Of the 236 lines that work, 57 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
 
 ## The ten most likely to be forgotten
 
@@ -37,9 +37,9 @@ Of the 247 lines that work, 57 have a browser test for the old screen only. S5 d
 7. **Parts moved by hand.** The old timeline shows each moved part and why it was moved. The new one does not, there is no test for it, and no template shows it unless someone moved a part.
 8. **Damaged work, and a save nobody confirmed.** Saving damaged work to a file and looking in the catalogue are seen only on a bad day, so no one misses them while trying out the new screen. **Put right by piece B1.**
 9. **An old arc that moves.** The old screen warns before it opens a sketch whose arc is not as it was typed. The new one moves it without a word. Dragging a point and sizing between two points are gone too.
-10. **Small habits.** The name and size at the mouse, the spacebar for finding a tool, the versions in a row on the timeline, and twelve letters that no longer do what they did (table 7g). None is a tool, so none is on a list of tools. **The name at the mouse and the spacebar are put right by piece B5.**
+10. **Small habits.** The name and size at the mouse, the spacebar for finding a tool, the versions in a row on the timeline, and twelve letters that no longer do what they did (table 7g). None is a tool, so none is on a list of tools.
 
-Close behind: Extrude half each way and a new profile for an extrude that is there; Try again when the list of templates fails (**put right by piece B2**); what a passing check expects (**put right by piece B4**); and the slider that pulls a piece apart just as far as you want (**put right by piece B5**).
+Close behind: Extrude half each way and a new profile for an extrude that is there; Try again when the list of templates fails (**put right by piece B2**); what a passing check expects (**put right by piece B4**); and the slider that pulls a piece apart just as far as you want.
 
 ## Suggested order for S4
 

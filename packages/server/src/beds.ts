@@ -4,17 +4,21 @@
 //   POST /api/piece       { piece, settings }: the preview model, finished size and weight, or a refusal
 //   POST /api/piece/shop  the same with our key: the design file, cut list and check result
 //   /api/beds, /api/bed, /api/bed/shop: the beds alone as the bed website has them, byte for byte (beds-bytes.test.ts)
+//   POST /api/design, /api/commands, /api/shop-files: with our key, any design, for our own programs (endpoint.ts, docs/local-endpoint.md)
 // The menu and the model's answer can reach a customer, so they never repeat the engine's own words.
 import http from "node:http";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { buildDesign, cutList, decimal, EPS, fraction, intentOf, Refusal, SCHEMA, weight, worldBox, type Design, type Part } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, type Check } from "@gerarden-cad/geom";
+import { BAD, bytesOf, FAULT, HOUSE_RULES, LOCAL, LONG_HEADERS, NO_KEY, NOT_FOUND, NOT_LOCAL, parsed, Said, same, WRONG_WAY } from "./asked.ts";
 import { bedPreview } from "./bed-preview.ts";
+import { WHAT, workshop } from "./endpoint.ts";
 import { KINDS, type Amount, type Choice, type Kind, type Params, type Pick } from "./kinds.ts";
 
 /** An address and the kinds it answers. own: the model stands on its own origin and the answers say what they came from. */
 interface Door { one: string; many: string; kinds: Kind[]; own: boolean }
-interface Route { want: "GET" | "POST"; d: Door; say: (req: http.IncomingMessage) => Promise<object> }
+/** noun: what is asked for, in a word. programs: for our own programs only, so any web page is refused, one from this computer too. gone: the asker has left. */
+interface Route { want: "GET" | "POST"; noun: string; programs?: true; say: (req: http.IncomingMessage, gone: AbortSignal) => Promise<object | Uint8Array> }
 const doors = (kinds: Kind[]): Door[] => [
   { one: "bed", many: "beds", kinds: kinds.filter((k) => k.noun === "bed"), own: false },
   { one: "piece", many: "pieces", kinds, own: true },
@@ -125,12 +129,6 @@ function repair(k: Kind, p: Params, ranges: Ranges, check: Checker): Change[] {
 
 // ---- the answers
 
-/** An answer that is not a piece: the status and the words, and what else a page can use. */
-class Said extends Error {
-  status: number; more: object;
-  constructor(status: number, words: string, more: object = {}) { super(words); this.status = status; this.more = more; }
-}
-const BAD = 400, NO_KEY = 401, NOT_LOCAL = 403, NOT_FOUND = 404, WRONG_WAY = 405, TOO_SLOW = 408, TOO_BIG = 413, NOT_JSON = 415, HOUSE_RULES = 422, LONG_HEADERS = 431, FAULT = 500; // CAD: HTTP status
 const isObject = (o: unknown): o is Record<string, unknown> => typeof o === "object" && o !== null && !Array.isArray(o);
 
 function menu(d: Door, ranges: Ranges): object {
@@ -234,45 +232,6 @@ function shopAnswer(d: Door, o: unknown, ranges: Ranges, check: Checker): object
 const MAX_BYTES = 16 << 10; // CAD: request size
 const READ_MS = 5000; // CAD: milliseconds to read a request of a few hundred bytes
 const DEEPEST = 8; // CAD: request nesting; an honest one is the request and its settings
-const LOCAL = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
-const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
-
-async function body(req: http.IncomingMessage, readMs: number, noun: string): Promise<unknown> {
-  if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) throw new Said(NOT_JSON, `Send the ${noun} as JSON.`);
-  const got: Buffer[] = [];
-  let n = 0, late: NodeJS.Timeout | undefined;
-  await new Promise<void>((ok, no) => {
-    late = setTimeout(() => (n > MAX_BYTES ? ok() : no(new Said(TOO_SLOW, "That took too long to arrive."))), readMs);
-    req.on("data", (c: Buffer) => { n += c.length; if (n <= MAX_BYTES) got.push(c); }); // the rest is read and dropped, so the answer arrives
-    req.on("end", ok).on("error", no);
-  }).finally(() => clearTimeout(late));
-  if (n > MAX_BYTES) throw new Said(TOO_BIG, `That is too big to be a ${noun}.`);
-  const text = Buffer.concat(got).toString("utf8");
-  let asked: unknown;
-  try { asked = JSON.parse(text); } catch { throw new Said(BAD, "That cannot be read: it is not JSON."); }
-  const wrong = unclear(text, noun);
-  if (wrong) throw new Said(BAD, wrong);
-  return asked;
-}
-
-/**
- * What JSON.parse lets through and a request may not do: hold one name twice (it quietly reads the last) or nest past any
- * honest request. The text is JSON that parsed.
- */
-function unclear(text: string, noun: string): string | undefined {
-  const open: Set<string>[] = []; // the names of each object or list we are inside
-  // Every string is taken whole, so a brace inside one is not counted; a name is a string with a colon after it.
-  for (const [t, quoted, colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]/g)) {
-    if (t === "{" || t === "[") { if (open.push(new Set()) > DEEPEST) return `That is nested too deep to be a ${noun}.`; }
-    else if (t === "}" || t === "]") open.pop();
-    else if (colon) {
-      const name = JSON.parse(quoted!) as string;
-      if (open.at(-1)!.has(name)) return `${JSON.stringify(name)} was given twice. Send each name once.`;
-      open.at(-1)!.add(name);
-    }
-  }
-  return undefined;
-}
 
 /**
  * key: ours, for the shop's answer; with none set that answer is always refused. check: the house checks (a test plants a
@@ -281,46 +240,56 @@ function unclear(text: string, noun: string): string | undefined {
 export function start(port: number, o: { key?: string | undefined; check?: Checker; readMs?: number; kinds?: Kind[] } = {}): Promise<http.Server> {
   const key = o.key ?? process.env.IVALDI_BEDS_KEY ?? "", check = o.check ?? runChecks, readMs = o.readMs ?? READ_MS, kinds = o.kinds ?? KINDS;
   const ranges = readRanges(kinds);
+  const ours = (req: http.IncomingMessage) => {
+    // Node keeps the first of two and drops the rest, so they are counted before it is read.
+    const sent = req.headersDistinct.authorization ?? [];
+    if (!key || sent.length !== 1 || !same(sent[0]!, `Bearer ${key}`)) throw new Said(NO_KEY, "That answer needs our key.");
+  };
+  const shop = workshop();
   const routes = new Map<string, Route>(doors(kinds).flatMap((d): [string, Route][] => {
-    const first = menu(d, ranges);
+    const first = menu(d, ranges), noun = d.one, body = async (req: http.IncomingMessage) => parsed(await bytesOf(req, readMs, noun, MAX_BYTES), noun, DEEPEST);
     return [
-      [`/api/${d.many}`, { want: "GET", d, say: async () => first }],
-      [`/api/${d.one}`, { want: "POST", d, say: async (req) => customerAnswer(d, await body(req, readMs, d.one), ranges, check) }],
-      [`/api/${d.one}/shop`, {
-        want: "POST", d, say: async (req) => {
-          // Node keeps the first of two and drops the rest, so they are counted before it is read.
-          const sent = req.headersDistinct.authorization ?? [];
-          if (!key || sent.length !== 1 || !same(sent[0]!, `Bearer ${key}`)) throw new Said(NO_KEY, "That answer needs our key.");
-          return shopAnswer(d, await body(req, readMs, d.one), ranges, check);
-        },
-      }],
+      [`/api/${d.many}`, { want: "GET", noun, say: async () => first }],
+      [`/api/${d.one}`, { want: "POST", noun, say: async (req) => customerAnswer(d, await body(req), ranges, check) }],
+      [`/api/${d.one}/shop`, { want: "POST", noun, say: async (req) => { ours(req); return shopAnswer(d, await body(req), ranges, check); } }],
     ];
   }));
+  for (const [what, { noun, bytes }] of Object.entries(WHAT)) routes.set(`/api/${what}`, {
+    want: "POST", noun, programs: true, say: async (req, gone) => { ours(req); return shop.ask(what as keyof typeof WHAT, await bytesOf(req, readMs, noun, bytes), gone); },
+  });
   const routeOf = (req: http.IncomingMessage) => routes.get((req.url ?? "").split("?")[0]!);
 
-  const answer = async (req: http.IncomingMessage): Promise<object> => {
-    const { host = "", origin } = req.headers;
-    if (!LOCAL.test(host) || (origin !== undefined && !(origin.startsWith("http://") && LOCAL.test(origin.slice("http://".length))))) throw new Said(NOT_LOCAL, "This answers only programs on this computer.");
+  const answer = async (req: http.IncomingMessage, gone: AbortSignal): Promise<object | Uint8Array> => {
+    // Of two hosts, or two keys, Node keeps the first and says nothing, so they are counted.
+    const { origin, "sec-fetch-site": site, "sec-fetch-dest": dest } = req.headers, hosts = req.headersDistinct.host ?? [];
+    if (hosts.length !== 1 || !LOCAL.test(hosts[0]!) || site === "cross-site" || (origin !== undefined && !(origin.startsWith("http://") && LOCAL.test(origin.slice("http://".length))))) throw new Said(NOT_LOCAL, "This answers only programs on this computer.");
     const route = routeOf(req);
+    // A browser names the page's origin on every POST, and says where it stands and what the answer is for. "sec-fetch-mode" by itself is Node's own fetch.
+    if (route?.programs && (origin ?? site ?? dest) !== undefined) throw new Said(NOT_LOCAL, "This answers only programs on this computer, not a web page.");
     if (!route) throw new Said(NOT_FOUND, "There is nothing at that address.");
     if (req.method !== route.want) throw new Said(WRONG_WAY, `Ask that address with ${route.want}.`);
-    return route.say(req);
+    return route.say(req, gone);
   };
   const s = http.createServer((req, res) => {
-    const send = (status: number, out: object) => {
+    const gone = new AbortController();
+    res.on("close", () => { if (!res.writableEnded) gone.abort(); });
+    const send = (status: number, out: object | Uint8Array) => {
       if (res.destroyed) return;
-      res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" }).end(JSON.stringify(out));
-      if (req.complete) return;
-      // Answered before all of it came: the rest is dropped for a while so the answer is read, then the line is cut.
+      const body = out instanceof Uint8Array ? out : JSON.stringify(out);
+      res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body), "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      if (req.complete) return void res.end(body);
+      // Answered before all of it came: the rest is dropped for a while so the answer is read, then the line is cut. The answer is ended
+      // only then: Node closes a "Connection: close" line at the end of its answer, and one closed with more coming is reset and loses it.
+      res.write(body);
       req.resume();
       const cut = setTimeout(() => req.destroy(), readMs);
-      req.on("close", () => clearTimeout(cut));
+      req.on("close", () => { clearTimeout(cut); res.end(); });
     };
-    answer(req).then((out) => send(200, out), (e: unknown) => { // CAD: HTTP status
+    answer(req, gone.signal).then((out) => send(200, out), (e: unknown) => { // CAD: HTTP status
       if (e instanceof Said) return send(e.status, { ok: false, refusal: e.message, ...e.more });
-      if (req.destroyed && !req.complete) return; // the asker went away part way through
+      if (gone.signal.aborted || (req.destroyed && !req.complete)) return; // the asker went away part way through
       console.error(`Ivaldi CAD beds: a request failed: ${(e as Error)?.stack ?? String(e)}`);
-      send(FAULT, { ok: false, refusal: `Something went wrong working out that ${routeOf(req)?.d.one ?? "bed"}. Try again.` });
+      send(FAULT, { ok: false, refusal: `Something went wrong working out that ${routeOf(req)?.noun ?? "bed"}. Try again.` });
     }).catch((e: unknown) => { console.error(`Ivaldi CAD beds: an answer could not be sent: ${String(e)}`); res.destroy(); });
   });
   // What Node cannot read never reaches the routes, so it is answered here, in the same shape as every other refusal.
@@ -330,6 +299,9 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
     const out = JSON.stringify({ ok: false, refusal: long ? "That request's headers are too long." : "That is not a request we can read." });
     socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(out)}\r\nConnection: close\r\n\r\n${out}`);
   });
+  // close() by itself waits for every question under way, a long one among them: ours fail first. A second later, when they have been told, so does what is still arriving.
+  const close = s.close.bind(s);
+  s.close = (done) => { shop.close(); setTimeout(() => s.closeAllConnections(), 1000).unref(); return close(done); }; // CAD: milliseconds
   // One piece of each kind and size before the first customer, so that customer does not wait for the engine to warm up.
   for (const k of kinds) for (const by of byValues(k)) { const made = passes(k, asItComes(k, by), check); if (made) bedPreview(made.parts, k.seen, k.noun); }
   return new Promise((ok, no) => {
@@ -341,5 +313,5 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
 if (process.argv[1] === import.meta.filename) {
   const port = Number(process.env.IVALDI_BEDS_PORT || 5179); // CAD: port
   await start(port);
-  console.log(`Ivaldi CAD beds: http://127.0.0.1:${port} (this computer only${process.env.IVALDI_BEDS_KEY ? "" : "; no IVALDI_BEDS_KEY, so the shop's answer is off"})`);
+  console.log(`Ivaldi CAD beds: http://127.0.0.1:${port} (this computer only${process.env.IVALDI_BEDS_KEY ? "" : "; no IVALDI_BEDS_KEY, so what needs our key is off"})`);
 }

@@ -25,6 +25,7 @@ const lit = (p: Page) => p.locator(".group.on").evaluateAll((all) => all.map((e)
 const at = async (p: Page, line: Locator, share = 0.5) => { const q = await along(line, share); await p.mouse.move(q.x, q.y); await frames(p); return q; };
 /** Where the top of a box is in the window, that far along X and Y: the ends of its upright edges, which Fillet draws. */
 async function tops(p: Page, part: string): Promise<(u: number, v: number) => [number, number]> {
+  await done(p, await p.locator(".rule [data-step]").count()); // solids may still be on their way: a view with the plates alone stands closer
   await find(p, "fit"); await use(p, "fillet"); await choose(p, "Part", part).catch(() => {}); await still(p);
   const q = await edge(p, part, "Z").locator(".edgeline").evaluateAll((all) => all.map((e) => { const l = e as unknown as SVGPathElement, q = l.getPointAtLength(l.getTotalLength()), m = l.getScreenCTM()!; return [q.x * m.a + m.e, q.y * m.d + m.f]; }));
   await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });

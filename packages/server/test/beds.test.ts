@@ -360,10 +360,10 @@ test("a request that never ends is answered and let go, too big or not", async (
   const quick = await start(0, { key: KEY, readMs: 200 });
   try {
     const at = (quick.address() as AddressInfo).port;
-    for (const [what, chunk, status, p] of [["too big", "x".repeat(20_000), 413, "/api/bed"], ["slow", " ", 408, "/api/bed"], ["no key", " ", 401, "/api/bed/shop"]] as const) {
+    for (const [what, chunk, status, p, length] of [["too big", "x".repeat(20_000), 413, "/api/bed", 900_000_000], ["slow", " ", 408, "/api/bed", 1000], ["no key", " ", 401, "/api/bed/shop", 900_000_000]] as const) {
       const said = await new Promise<string>((ok, no) => {
         let text = "";
-        const s = net.connect(at, "127.0.0.1", () => { s.write(`POST ${p} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 900000000\r\n\r\n`); more = setInterval(() => s.write(chunk), 20); });
+        const s = net.connect(at, "127.0.0.1", () => { s.write(`POST ${p} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${length}\r\n\r\n`); more = setInterval(() => s.write(chunk), 20); });
         let more: NodeJS.Timeout | undefined;
         const end = setTimeout(() => { s.destroy(); no(new Error(`${what}: still open`)); }, 5000);
         s.on("data", (c) => { text += c; }).on("error", () => {}).on("close", () => { clearInterval(more); clearTimeout(end); ok(text); });
