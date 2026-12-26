@@ -32,10 +32,10 @@ function install(home, copy, id = "11111111") {
   put(path.join(root, "package-lock.json"), '{"packages":{}}');
   put(path.join(root, ".ivaldi-offline"), "");
   put(path.join(root, ".ivaldi-installed"), marker(copy));
-  for (const file of ["start.mjs", "edge.mjs", "copies.mjs", "still-starting.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
+  for (const file of ["start.mjs", "copies.mjs", "still-starting.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
   put(path.join(root, "packages/desktop/launch.mjs"), `export async function main() {
-    const { IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: port, NODE_OPTIONS: options } = process.env;
-    console.log(JSON.stringify({ data, backup, port, options, cwd: process.cwd() }));
+    const { IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: port } = process.env;
+    console.log(JSON.stringify({ data, backup, port, cwd: process.cwd() }));
     return !process.env.QA_REOPENED;
   }`);
   return { root, start: path.join(root, "packages/desktop/start.mjs") };
@@ -115,18 +115,6 @@ test("a version counts as one to go back to only once it has started by itself",
   assert.equal(fs.existsSync(started), false, "it only opened a copy that was already running");
   await start(app, env);
   assert.equal(fs.existsSync(started), true);
-});
-
-test("the shop tool, and nothing else, draws with the Edge Windows has", async (t) => {
-  const app = install(folder(t), REAL), { options } = await start(app, { LOCALAPPDATA: path.join(app.root, "Local") });
-  put(path.join(app.root, "node_modules/playwright/package.json"), '{"type":"module","exports":"./index.js"}');
-  put(path.join(app.root, "node_modules/playwright/index.js"), "export const chromium = { launch: (options) => console.log(JSON.stringify(options)) };");
-  const script = 'import { chromium } from "playwright"; chromium.launch({ args: ["--x"] });';
-  put(path.join(app.root, "tools/shop-files.ts"), script);
-  put(path.join(app.root, "tools/other.ts"), script);
-  const drawn = async (file) => JSON.parse((await run(process.execPath, [path.join(app.root, "tools", file)], { env: { ...process.env, NODE_OPTIONS: options } })).stdout);
-  assert.deepEqual(await drawn("shop-files.ts"), { args: ["--x"], channel: "msedge" });
-  assert.deepEqual(await drawn("other.ts"), { args: ["--x"] });
 });
 
 test("the test copy's page says so in the tab and on the screen, and a changed page is never left unmarked", () => {
