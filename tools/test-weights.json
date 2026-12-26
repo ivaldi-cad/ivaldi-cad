@@ -95,6 +95,7 @@
  "packages/brep/test/features.test.ts": 8,
  "packages/brep/test/hole-step.test.ts": 5,
  "packages/brep/test/hollow-sweep.test.ts": 5,
+ "packages/brep/test/lips-joined.test.ts": 11,
  "packages/brep/test/many-holes.test.ts": 36,
  "packages/brep/test/measure.test.ts": 2,
  "packages/brep/test/open-up.test.ts": 13,

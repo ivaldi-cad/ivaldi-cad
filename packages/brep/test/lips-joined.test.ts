@@ -99,8 +99,8 @@ test("E08: a folded part the modeller has lost steel from is never written, thou
 const steel = ({ geom, flat }: ReturnType<typeof bent>, t: number) =>
   (flat.area + geom.flanges.reduce((sum, f) => sum + (f.b - f.a) * f.flange.angle * Math.PI / 180 * 0.1 * t, 0)) * t;
 
-/** Angles whose bend starts less than 0.0000005 in short of the slot at the least stop our own message asks for, by gauge. */
-const HAIRS = [["sheet 7ga", 0.1793, [25, 86]], ["sheet 11ga", 0.1196, [61, 53.13]], ["sheet 14ga", 0.0747, [81, 85]], ["sheet 16ga", 0.0598, [71.5, 81.69]]] as const;
+/** Angles, plain ones among them, whose bend starts under 0.0000004 in short of the slot at the least stop our own message asks for. */
+const HAIRS = [["sheet 7ga", 0.1793, [25, 86]], ["sheet 11ga", 0.1196, [53.13, 78.49]], ["sheet 14ga", 0.0747, [48.5, 85]], ["sheet 16ga", 0.0598, [70.42, 78.49]]] as const;
 const EDGE = ["bottom", "right", "top", "left"] as const;
 const WAYS = [["up", "down"], ["down", "up"], ["up", "up"], ["down", "down"]] as const;
 
