@@ -58,7 +58,7 @@
 "packages/core/src/stock.ts":{"numbers":22,"words":34,"units":71},
 "packages/core/src/templates/bar.ts":{"numbers":41,"words":9,"units":29},
 "packages/core/src/templates/bed-picket.ts":{"numbers":38,"words":2,"units":21},
-"packages/core/src/templates/bed-platform.ts":{"numbers":31,"words":3,"units":32},
+"packages/core/src/templates/bed-platform.ts":{"numbers":31,"words":3,"units":31},
 "packages/core/src/templates/blank.ts":{"numbers":0,"words":0,"units":0},
 "packages/core/src/templates/cabinet.ts":{"numbers":0,"words":0,"units":0},
 "packages/core/src/templates/case-goods.ts":{"numbers":150,"words":27,"units":170},

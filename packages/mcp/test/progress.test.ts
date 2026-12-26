@@ -121,7 +121,7 @@ test("shop files: with a 5 s client limit the call finishes with progress, the b
 
     // No progress asked for: the client gives up at its limit. The smallest shop job (a platform bed's,
     // about 5 s) against a 1 s limit: with no beats in play, a slower PC only makes this surer.
-    const small = path.join(data, "Bed Queen v1.json"); // in the data folder: the connector writes a design nowhere else (QA H1)
+    const small = path.join(data, "designs", "Bed Queen v1.json"); // the one folder the connector writes a design in (step AI1, one-place.test.ts)
     const made = (await c.callTool({ name: "ivaldi_new", arguments: { template: "bed.platform@1", params: { size: "queen", finish: "black-matte" }, customer: "Progress Test", job: "Beds", item: "Bed Queen", by: "Claude", why: "progress test", out: small } })) as Answer;
     assert.notEqual(made.isError, true, made.content.map((x) => x.text).join("\n"));
     await assert.rejects(c.callTool({ name: "ivaldi_shop", arguments: { pieces: [{ design: small }], drawn: "Claude", out: temp(), why: "progress test" } }, undefined, { timeout: 1000 }),
