@@ -196,7 +196,7 @@ export const commandEntries = {
       "<name> is letters, digits and underscores, starting with a letter. Capitals do not count, and no two named sizes may share one, nor may one have the name of a template setting.",
       'value= is inches (12, 12-1/2 or 12.5, at most four decimals) or a formula with other named sizes and settings, such as value="deck / 2 - 1", which is kept as typed. add needs it. note= is a few words about it.', // CAD: how a size is typed
       "change takes only what you give it. name= renames it, and every formula that uses it follows.",
-      "remove is refused while anything uses it, and the answer names what does.",
+      "remove is refused while anything uses it, also a step that is turned off, and the answer names what does.",
       "A value that a part, a solid or the template cannot be built with is refused: the answer names the part and why, and nothing is written.",
       "When the solid modeller does not start, no solid can be tried, so the change is saved and the answer names every solid that is not checked.",
       WHO,
@@ -380,6 +380,7 @@ export const commandEntries = {
     details: [
       "a is before, b is after. Both are built and checked. It reads only: nothing is written or recorded.",
       "Cut-list lines are matched by what they are, how they are cut and where they go: a line whose length or quantity moved is changed; the others are added or removed.",
+      "A named size is told as added, changed, renamed or taken out. One that may be a new size instead of a new name is told as taken out and added.",
     ],
     examples: ['ivaldi compare "Bed King 80x85 v1.json" "Bed King 80x85 v2.json" --json'],
   },

@@ -147,7 +147,10 @@ test("Part of E16, E37 and E40: what cannot be is refused in words by command an
   }
   // A ring, and a name that is not there.
   await refused(f, ["change", "W", "value=deck * 2"], change("W", { value: "deck * 2" }), /W uses deck, and deck uses W, so neither has a value\. Nothing was written/);
-  await refused(f, ["change", "leg", "value=leg + 1"], change("leg", { value: "leg + 1" }), /leg uses leg.*Nothing was written/);
+  await refused(f, ["change", "leg", "value=leg + 1"], change("leg", { value: "leg + 1" }), /^leg uses itself in its own formula, so it has no value\. Nothing was written\.$/);
+  await refused(f, ["add", "gap", "value=GAP / 2"], add("gap", { value: "GAP / 2" }), /^gap uses itself in its own formula, so it has no value\. Nothing was written\.$/);
+  const ring = written(dir, "Ring", [PANEL], [{ name: "W", value: 24 }, { name: "deck", value: "W / 2" }, { name: "leg", value: "deck / 6" }]);
+  await refused(ring, ["change", "W", "value=leg * 12"], change("W", { value: "leg * 12" }), /^W uses leg, leg uses deck, and deck uses W, so none of them has a value\. Nothing was written\.$/);
   await refused(f, ["add", "gap", "value=dekc / 2"], add("gap", { value: "dekc / 2" }), /size gap: "dekc" is not a named size or a setting\. The named sizes are W, deck, leg, lip, gap\. Nothing was written/);
   // A value that is no size (E40).
   await refused(f, ["change", "leg", "value="], change("leg", { value: "" }), /value= is empty/);
@@ -260,7 +263,7 @@ test("the list says each named size, what it comes to and what uses it, the same
   assert.deepEqual(asked.structuredContent.sizes, typed.json.sizes);
   assert.deepEqual(everything(dir), was, "listing writes nothing");
   assert.match((await run(["size", written(dir, "None", [{ ...PANEL, w: 24, holes: [] }], []), "list"])).text, /no named sizes/);
-  // A switched off flange that names a size that is gone: the list says so, and does not call the others not used.
+  // A switched off flange that names a size that is gone: the list says so, and still says what the others come to and what uses them.
   const lost = await run(["size", written(dir, "Lost", [PANEL, { kind: "flange", name: "Lip", plate: "Panel", edge: "bottom", height: "lip", angle: 90, way: "up", off: true }], [{ name: "W", value: 24 }, { name: "deck", value: "W / 2" }]), "list"]);
-  assert.equal(lost.text, ["  W     24", "  deck  W / 2", 'Lip height: "lip" is not a named size or a setting. The named sizes are W, deck.'].join("\n"));
+  assert.equal(lost.text, ["  W     24  used by size deck, Panel w, Panel hole 2 x", "  deck  W / 2 = 12  not used", 'Lip height: "lip" is not a named size or a setting. The named sizes are W, deck.'].join("\n"));
 });
