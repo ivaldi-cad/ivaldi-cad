@@ -28,8 +28,9 @@ function folder(t: { after: (f: () => void) => void }): { dir: string; file: str
 }
 /** Every start of a browser goes through `how`, with Playwright's own start as `launch`. */
 const instead = (how: string) => `import { chromium } from ${JSON.stringify(import.meta.resolve("playwright"))}; const launch = chromium.launch.bind(chromium); chromium.launch = (o) => ${how};`;
-/** The one time limit of a cover, 4 s here, and what a browser does once it runs: `b` is the browser, `p` its page. */
-const SOON = "const later = setTimeout; globalThis.setTimeout = (f, ms, ...a) => later(f, ms === 180000 ? 4000 : ms, ...a);";
+/** The one time limit of a cover, 4 s only while a hang is played: a slow computer needs longer than that to start a browser that works. */
+const soon = (hangs: string) => `const later = setTimeout; globalThis.setTimeout = (f, ms, ...a) => later(f, ms === 180000 && ${hangs} ? 4000 : ms, ...a);`;
+/** What a browser does once it runs: `b` is the browser, `p` its page. */
 const page = (does: string) => `launch(o).then((b) => { const make = b.newPage.bind(b); b.newPage = async (x) => { const p = await make(x); ${does} return p; }; return b; })`;
 const never = "() => new Promise(() => {})";
 // The page's own program crashes, as when Windows runs out of memory.
@@ -45,7 +46,7 @@ for (const [what, how, words] of [
   ["a browser that is ended half way", page("const shot = p.screenshot.bind(p); p.screenshot = async (x) => { await b.close(); return shot(x); };"), "its cover picture is drawn by a browser, and Playwright's stopped before it was done (Target page, context or browser has been closed). Make the shop files again"],
 ] as const) test(`E47: ${what}: the shop files name the drawing and why, and nothing is left`, { timeout: 120000 }, async (t) => {
   const { dir, file } = folder(t), first = path.join(dir, "first.mjs"), out = path.join(dir, "shop");
-  fs.writeFileSync(first, SOON + instead(how));
+  fs.writeFileSync(first, soon(String(what === "a browser that hangs")) + instead(how));
   const r = await node(path.join(ROOT, "tools/shop-files.ts"), [file, "--drawn", "Test", "--out", out], first, { IVALDI_DATA: dir, IVALDI_BACKUP: "off", ...(what === "no browser" && { PLAYWRIGHT_BROWSERS_PATH: path.join(dir, "none") }) });
   assert.equal(r.code, 2, r.err);
   assert.equal(r.err.trim(), `${NAMED}${words}. The shop files were stopped there. Nothing was kept.`);
@@ -88,7 +89,7 @@ await renderCover(JSON.parse(fs.readFileSync(process.argv[2], "utf8"))).catch((e
 test("E47: wherever the browser hangs the cover stops at its one time limit, and no browser is left running, also after a good cover", { timeout: 120000 }, async (t) => {
   const { dir, file } = folder(t), first = path.join(dir, "first.mjs"), ask = path.join(dir, "ask.mjs");
   // Every browser that is started is kept in `all`; `hang` says which call of the page never answers.
-  fs.writeFileSync(first, SOON + `globalThis.all = []; globalThis.hang = "";` + instead(page("if (hang) p[hang] = " + never + ";").replace("return b; })", "all.push(b); return b; })")));
+  fs.writeFileSync(first, soon("hang") + `globalThis.all = []; globalThis.hang = "";` + instead(page("if (hang) p[hang] = " + never + ";").replace("return b; })", "all.push(b); return b; })")));
   fs.writeFileSync(ask, `import fs from "node:fs"; import { renderCover, approvalSet } from ${JSON.stringify(import.meta.resolve("../src/index.ts"))};
 const design = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), say = (what, said) => console.log([what, said, all.length + " started", all.filter((b) => b.isConnected()).length + " running"].join(" | "));
 say("good", (await renderCover(design, { width: 300, height: 200 })).subarray(1, 4).toString());
