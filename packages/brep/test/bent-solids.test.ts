@@ -97,7 +97,7 @@ test("the forming shop's file has the flat clear beside the fold, 1 in to the ri
   // Up on the left, the fold runs 0 to 12 in X. Down at 135 on the right, it runs past 12: nothing of the flat is over it either.
   for (const more of [lip("left"), lip("right", { angle: 45, way: "down" })]) {
     const { geom, flat } = build(plate(), more)[0]!.sheetMetal!, { products } = readStep(await sheetStep(geom, flat, "Tray").text());
-    const [fold, plan] = ["folded", "flat"].map((k) => products.find((p) => p.name === `Tray / ${k}`)!.box) as [number[], number[]];
+    const [fold, plan] = ["folded", "flat"].map((k) => products.find((p) => p.name === `Tray / ${k}`)!.box as number[]) as [number[], number[]];
     near(plan[0]!, fold[1]! + 1, 1e-6, "the gap");
     near(plan[1]! - plan[0]!, flat.w, 1e-6); near(plan[3]! - plan[2]!, flat.h, 1e-6);
   }
