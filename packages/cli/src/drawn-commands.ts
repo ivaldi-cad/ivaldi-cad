@@ -21,7 +21,7 @@ const VERBS: Record<string, string[]> = {
   plate: ["add", "change", "remove"], member: ["add", "change", "remove", "frame"], flange: ["add", "change", "remove"], step: ["list", "earlier", "later", "off", "on", "remove"],
   size: ["list", "add", "change", "remove"],
 };
-const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
+export const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
 /** Words added to core's refusal, saying what to type. */
 const HINTS: [RegExp, string][] = [
   [/runs off the plate|runs into|\d overlap\.$/, // core's words for the cut-outs of a plate, not the modeller's for two solids

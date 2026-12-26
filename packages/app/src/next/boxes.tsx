@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { DrawnCombine } from "@gerarden-cad/core/drawn";
 import { FARTHEST } from "@gerarden-cad/core/drawn-common";
 import type { FaceHit } from "../viewer.ts";
-import { badBoxSize, COMBINES, EDGE_AXES, readAmount, type EdgeStep, type ReplayStep } from "../solids/rules.ts";
+import { badBoxSize, COMBINES, comes, EDGE_AXES, orNamed, readAmount, type EdgeStep, type ReplayStep } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
 import { askFace, boxOf, plainBoxes, nameOf, NOT_PLAIN, openSide, snap, unseenPart } from "./draw.tsx";
 import { At, Line, path, Size, tabRound } from "./marks.tsx";
@@ -22,7 +22,7 @@ const GRIP = 8, OUT = 52, LEAST = 1 / 16, NEAR = 0.01; // CAD: pixels of the gri
 const amount = (step: BoxStep) => (step.kind === "fillet" ? step.r : step.kind === "chamfer" ? step.d : step.thickness);
 const sized = (step: BoxStep, n: number): BoxStep => (step.kind === "fillet" ? { ...step, r: n } : step.kind === "chamfer" ? { ...step, d: n } : { ...step, thickness: n });
 /** A gauge is read here too; all else as the old screen reads it. */
-const read = (t: string) => (/ga/i.test(t) ? readSize(t) : readAmount(t));
+const read = (c: Ctx, t: string) => orNamed((/ga/i.test(t) ? readSize(t) : null) ?? readAmount(t), t, c.resolveDrawing);
 
 /** One edge of a box: from where to where, and the two faces that meet there, each by its axis and end (0 the least, 1 the most). */
 interface Edge { a: P3; b: P3; faces: [number, number][] }
@@ -49,9 +49,10 @@ function useFaces(c: Ctx, on: boolean, then: { current: (f: FaceHit) => void }):
 /** Fillet, Chamfer and Shell: the group of edges or the open face is clicked, and the size is typed or pulled at one of its edges. */
 export function BoxTool({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; step: BoxStep }) {
   const { want, made, keep, wait, drop } = useKeep(c, s, step), [{ size: text }, setTyped] = useTyped(c), shell = step.kind === "shell", label = LABEL[step.kind];
-  const value = amount(step), n = text === undefined ? value : read(text), bad = !(typeof n === "number" && n > 0 && n <= FARTHEST);
+  const come = (n: number | null) => (n === null ? 0 : comes(n, c.resolveDrawing) ?? 0), fits = (n: number | null) => come(n) > 0 && come(n) <= FARTHEST;
+  const typedIn = amount(step), value = come(typedIn), bad = !fits(text === undefined ? typedIn : read(c, text));
   const put = (now: BoxStep) => { wait(); if (!bad) s.say(null); c.setPreview(now); };
-  const type = (t: string) => { const d = read(t); setTyped({ size: t }); s.say(null); wait(); if (d && d > 0 && d <= FARTHEST) c.setPreview(sized(step, d)); };
+  const type = (t: string) => { const d = read(c, t); setTyped({ size: t }); s.say(null); wait(); if (fits(d)) c.setPreview(sized(step, d!)); };
   const names = plainBoxes(c, step).filter((name) => name === step.into || !unseenPart(c, name)), box = boxOf(c, step.into);
   useShown(c, step.into);
   useSeen(c, lens, [step.into], 1, step.into);
@@ -100,7 +101,7 @@ export function BoxTool({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; s
     const r = c.host.current!.getBoundingClientRect(), to = (x: number, y: number) => along(lens, spot.from, spot.dir, [x - r.left, y - r.top]), was = to(e.clientX, e.clientY), start = Math.max(value, 0);
     drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { setTyped({}); wait(); s.say(null); c.setPreview(sized(step, Math.min(FARTHEST, Math.max(LEAST, snap(start + to(e.clientX + dx, e.clientY + dy) - was))))); }, () => {});
   };
-  const line = (e: Edge) => path([pixel(lens, e.a), pixel(lens, e.b)]), done = () => (bad ? s.say(badBoxSize(step.kind, text ?? String(value)), true) : keep());
+  const line = (e: Edge) => path([pixel(lens, e.a), pixel(lens, e.b)]), done = () => (bad ? s.say(badBoxSize(step.kind, text ?? String(typedIn)), true) : keep());
   const sides = EDGE_AXES.flatMap((axis, i) => (["min", "max"] as const).map((end) => { const n = inward([i, end === "min" ? 1 : 0]); return { name: sideOf(n), open: { axis, side: end } }; }));
   return <>
     <svg class="over boxes" aria-hidden="true">
@@ -110,7 +111,7 @@ export function BoxTool({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; s
       {spot && <><Line class="dimline" d={path([spot.a, grip!])} /><circle class="turngrip" cx={grip![0]} cy={grip![1]} r={GRIP} onPointerDown={pull} /></>}
     </svg>
     <div class="floats" role="group" aria-label={shell ? "Shell" : step.kind === "fillet" ? "Fillet" : "Chamfer"}>
-      <At p={beside} tag={label} off={grip ? [grip, spot!.a] : []}><Size label={label} value={exactSize(value)} text={text} first bad={bad || !!made.wrong} onText={type} onKeep={done} /></At>
+      <At p={beside} tag={label} off={grip ? [grip, spot!.a] : []}><Size label={label} value={exactSize(typedIn)} text={text} first bad={bad || !!made.wrong} onText={type} onKeep={done} /></At>
       <Card p={beside}>
         {shell ? <label>Open side <select aria-label="Open side" value={sides.find(({ open }) => open.axis === step.open?.axis && open.side === step.open?.side)?.name ?? ""} onChange={(e) => put({ ...step, open: sides.find(({ name }) => name === e.currentTarget.value)!.open })}>{sides.map(({ name }) => <option value={name}>{name}</option>)}</select></label>
           : <><span>Edges along</span><span class="switch" role="group" aria-label="Edges along">{EDGE_AXES.map((way) => <button aria-pressed={step.edges?.straightAxis === way} onClick={() => put({ ...step, edges: { straightAxis: way } })}>{way}</button>)}</span></>}

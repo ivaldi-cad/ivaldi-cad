@@ -101,6 +101,7 @@ function cuts(input: Input, key: string, flagName: string, keys: string[]): stri
 const HOLE = ["x", "y", "d"], SLOT = ["x", "y", "w", "h", "r"], NOTCH = ["edge", "at", "w", "depth"], CORNER = ["x", "y", "r"];
 // Step 2.8e: the settings of a sketch or a solid step by their names on the command line.
 const NAMES = { sketch: str("the sketch it is made from"), into: str("the part it changes"), name: str("its new name, with change") };
+const BY_NAME = "or a formula with named sizes, kept as typed";
 const AXIS: Schema = { enum: ["X", "Y", "Z"], description: "the four edges that run along this axis" };
 const NEW_PART = { op: { enum: ["new", "join", "cut", "intersect"], description: "a new part (unless given), or joined to, cut from or crossed with the part into names; intersect with add only" }, material: str("what a new part is made of") };
 /** The tool of one solid command, or of a flange: add, change or remove a step by its name. shapes: a sketch's own lists, and what they give the command. */
@@ -230,11 +231,13 @@ export const TOOLS: ToolDef[] = [
     polygons: rowsOf(POLYGON, 0, "even-sided shapes: the middle of each, 3 to 12 sides, and the size across the circle its corners stand on"),
   }, shapeFlags),
   solid("extrude", "the step's name, and the part's when it is a new one", { ...NAMES, distance: length("how far it is pushed: inches as a number or a text, or a formula with named sizes, kept as typed"), way: { enum: ["away", "toward", "both"] }, ...NEW_PART }),
-  solid("revolve", "the step's name, and the part's when it is a new one", { ...NAMES, axis: { enum: ["x", "y"], description: "the line it turns about: across or up through the sketch's zero point" }, angle: length("degrees, all the way round when left out"), ...NEW_PART }),
-  solid("hole", "the step's name", { ...NAMES, depth: length('inches, or "through"') }),
-  solid("fillet", "the step's name", { into: NAMES.into, edges: AXIS, r: length("the radius"), name: NAMES.name }),
-  solid("chamfer", "the step's name", { into: NAMES.into, edges: AXIS, d: length("how far along each face"), name: NAMES.name }),
-  solid("shell", "the step's name", { into: NAMES.into, open: { enum: ["top", "bottom", "front", "back", "left", "right"], description: "the face that is left open" }, thickness: length("the wall"), name: NAMES.name }),
+  solid("revolve", "the step's name, and the part's when it is a new one", { ...NAMES, axis: { enum: ["x", "y"], description: "the line it turns about: across or up through the sketch's zero point" }, angle: length(`degrees, all the way round when left out; ${BY_NAME}`), ...NEW_PART }),
+  solid("hole", "the step's name", { ...NAMES, depth: length(`inches, or "through"; ${BY_NAME}`),
+    counterbore: { ...listOf(length(), 2), description: `a wider top with a flat bottom on every hole, for a bolt head: [across, deep], each inches ${BY_NAME}; "none" takes it off` },
+    countersink: length('a wider top with sloped sides on every hole, for a flat head screw: how far across at the face, or "1,90" for one 1 in across that is not at 82 degrees; each may be a formula with named sizes; "none" takes it off') }), // CAD: an example, and the angle core COUNTERSINK has
+  solid("fillet", "the step's name", { into: NAMES.into, edges: AXIS, r: length(`the radius; ${BY_NAME}`), name: NAMES.name }),
+  solid("chamfer", "the step's name", { into: NAMES.into, edges: AXIS, d: length(`how far along each face; ${BY_NAME}`), name: NAMES.name }),
+  solid("shell", "the step's name", { into: NAMES.into, open: { enum: ["top", "bottom", "front", "back", "left", "right"], description: "the face that is left open" }, thickness: length(`the wall; ${BY_NAME}`), name: NAMES.name }),
   solid("combine", "the step's name", { op: { enum: ["join", "cut", "intersect"] }, into: str("the part that is kept"), tool: str("the part that is used up"), name: NAMES.name }),
   {
     name: "ivaldi_open", command: "open", internal: false,

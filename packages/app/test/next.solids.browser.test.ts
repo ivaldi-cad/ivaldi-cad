@@ -56,7 +56,7 @@ test("by keyboard: a pin is spun and joined to a block, opened again, cut out of
     await size(p, "Angle").fill(bad);
     assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled(), bad);
     await p.keyboard.press("Enter");
-    await says(p, /^The angle is how far it turns, in degrees, more than 0 and at most 360\.$/);
+    await says(p, bad === "half" ? /^"half" is not a named size or a setting\. / : /^The angle is how far it turns, in degrees, more than 0 and at most 360\.$/);
   }
   await size(p, "Angle").fill("360");
   await tabTo(p, "Join"); await p.keyboard.press("Enter");
@@ -387,7 +387,7 @@ test("by Tab alone, every box, button and list of the card is reached in the ord
   await round("Thick", ["New part", "Both ways", ...ends]);
   await p.keyboard.press("Escape");
   await step(p, "Hole 1").dblclick(); await use(p, "pattern"); await ready(p);
-  await round("X", ["Y", "Size", "Deep", "All the way", "Once", "Row", "Mirror", "Count", "Spacing", "Direction", ...ends]);
+  await round("X", ["Y", "Size", "Deep", "All the way", "Top", "Once", "Row", "Mirror", "Count", "Spacing", "Direction", ...ends]);
   const turned = p.waitForResponse((r) => /"step":\[0,/.test(r.request().postData() ?? "")); // the way passed over does not fit, so Keep is grey until this one is built
   await to("Direction"); await p.keyboard.press("ArrowDown"); await p.keyboard.press("ArrowDown"); assert.equal(await p.locator(".floats").getByLabel("Direction").inputValue(), "+Y"); await turned; await ready(p);
   await size(p, "X").focus(); await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Shift+Tab");
