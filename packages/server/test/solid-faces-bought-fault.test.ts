@@ -1,6 +1,6 @@
 // Step 2.9k: the faces of one body of a bought part cannot be read, by a made up fault in facesOf. The whole part then has no
 // faces, never those of its other body as if they were all, and everything else about it and the parts beside it is as it was.
-import { registerHooks } from "node:module";
+import { createRequire, registerHooks, syncBuiltinESMExports } from "node:module";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,6 +9,7 @@ import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
 
+const threads = createRequire(import.meta.url)("node:worker_threads") as typeof import("node:worker_threads");
 type How = "fails" | "miscounts" | "throws later" | "refuses later";
 const fault: { how?: How | undefined; met: number; refusal?: () => Error } = (globalThis as { bodyFault?: { met: number } }).bodyFault = { met: 0 };
 registerHooks({
@@ -24,7 +25,6 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-fault-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { block } = await import("../../brep/test/outside-files.ts"); // it loads faces.ts, so after the fault is in place
-const { getOC } = await import("replicad");
 const { Refusal } = await import("@gerarden-cad/core");
 fault.refusal = () => new Refusal("made up refusal");
 const { initKernel } = await import("@gerarden-cad/brep");
@@ -53,15 +53,16 @@ test("one body of two cannot be read, its numbers do not add up, or anything aft
   assert.deepEqual(lost, []);
 });
 
-test("the modeller gives no number for how loose a part is, or only its edges are loose: it has no faces, and says why", async (t) => {
+test("a body whose edges alone are loose, its corners fine: the answer has no faces, says why, has no weight, and the part is not checked", async (t) => {
+  // In every file tried the modeller has a corner as loose as its edges, so this is made up, in the thread that reads the file.
   fault.how = undefined;
-  const o = { design: design([await bought("Foot", [{ shape: block(0, 0, 0, 1, 1, 1) }])]), faces: true };
-  assert.equal(Object.keys(whole((await post(base, o)).json.solids[0]!)).length, 6);
-  // The last: only its edges are loose. In every file tried the modeller has a corner as loose as its edges, so this is made up too.
-  const { BRep_Tool, TopAbs_ShapeEnum: kind } = getOC(), edges = (of: { ShapeType(): unknown }) => (of.ShapeType() === kind.TopAbs_EDGE ? 0.5 : 0);
-  for (const says of [() => NaN, edges]) {
-    const made = t.mock.method(BRep_Tool, "Tolerance", says as typeof BRep_Tool.Tolerance);
-    assert.match((await post(base, o)).json.solids[0]!.noFaces ?? "its faces were sent", /^The file of Foot has a fault/);
-    made.mock.restore();
-  }
+  const ask = async (w: number) => (await post(base, { design: design([await bought("Foot", [{ shape: block(0, 0, 0, w, 1, 1) }], { material: "steel" })]), faces: true })).json.solids[0]!;
+  const sound = await ask(1), why = "its corners and edges do not lie on its faces";
+  assert.deepEqual([sound.notChecked, sound.faces?.length, sound.weightLb === null], [undefined, 6, false]);
+  const { Worker } = threads;
+  t.after(() => { threads.Worker = Worker; syncBuiltinESMExports(); });
+  threads.Worker = class extends Worker { constructor(url: URL, o: object) { super(url, { ...o, execArgv: ["--import", new URL("./loose-edges.ts", import.meta.url).href] }); } };
+  syncBuiltinESMExports();
+  const s = await ask(2); // another file, as what was read of the first is kept
+  assert.deepEqual([s.noFaces, s.faces, s.notChecked, s.weightLb, s.why], [`The file of Foot has a fault (${why}), so its faces cannot be trusted and none of them can be picked.`, undefined, why, null, `weight not known: ${why}`]);
 });
