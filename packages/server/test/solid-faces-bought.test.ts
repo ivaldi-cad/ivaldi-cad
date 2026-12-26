@@ -157,7 +157,7 @@ test("E04: a file a few thousandths off, or a sound one far from everything, kee
 });
 
 test("sound files, as the modeller has them: a swept bar, a loft and rounds on a crossing of two bars are each under 0.00001 in loose, and have their faces", async () => {
-  const ring = (r: number, at: Vec3, way: Vec3) => assembleWire([makeCircle(r, at, way)]);
+  const ring = (r: number, at: [number, number, number], way: [number, number, number]) => assembleWire([makeCircle(r, at, way)]);
   const shapes: Shape3D[] = [makeCylinder(1, 6).fuse(makeCylinder(0.7, 6, [0, 0, 3], [0.3, 1, 0.2])).fillet(0.1) as Shape3D,
     genericSweep(ring(0.25, [0, 0, 0], [0, 0, 1]), assembleWire([makeBSplineApproximation([[0, 0, 0], [0, 0.5, 3], [1, 2, 5], [4, 3, 6]])]), {}) as Shape3D,
     loft([ring(1, [0, 0, 0], [0, 0, 1]), makePolygon([[-1, -1, 3], [1, -1, 3], [1, 1, 3], [-1, 1, 3]]).outerWire()]) as Shape3D];

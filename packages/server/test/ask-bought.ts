@@ -5,8 +5,7 @@ import assert from "node:assert/strict";
 import { assembleWire, basicFaceExtrusion, makeCircle, makeFace, makePolygon, Vector } from "replicad";
 import { runFeatures } from "@gerarden-cad/brep";
 import type { DrawnBought, Vec3 } from "@gerarden-cad/core";
-import type { SolidOut } from "../src/solids.ts";
-import type { PartFace } from "../../brep/src/faces.ts";
+import type { SentSkin, SolidOut } from "../src/solids.ts";
 import { stepBytes, UP, type Bodies } from "../../brep/test/outside-files.ts";
 import { fingerprint, keep } from "../src/kept.ts";
 import { design, look, post, type Reply } from "./ask-faces.ts";
@@ -42,7 +41,7 @@ export function whole(s: SolidOut): Record<string, number> {
   for (const k of ["edges", "curves", "corners"] as const) for (const x of s[k]!) assert.ok(x.faces.every((f) => known.has(f)), `${x.name} names a face there is not`);
   return got;
 }
-type Flat = Extract<PartFace, { kind: "flat" }>;
+type Flat = Extract<SentSkin["faces"][number], { kind: "flat" }>;
 /** The one flat face that looks this way and lies this far out along it. */
 export function facing(s: SolidOut, way: Vec3, out: number): Flat {
   const along = (p: Vec3) => p[0] * way[0] + p[1] * way[1] + p[2] * way[2];

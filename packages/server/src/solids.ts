@@ -297,7 +297,7 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
       bodies = shapes.map((shape) => ({ shape, mesh: shape.mesh(SCREEN_MESH) }));
       mesh = meshOf(bodies.map((b) => b.mesh));
     } catch (e) { if (!(e instanceof Refusal)) throw e; m.unbuilt = e.message; }
-    const skin = facesOf && (m.unbuilt ? skinOf(facesOf, name, { steps: [] }, undefined, []) : boughtSkin(facesOf, getOC(), name, m.bad, bodies)); // out here, so nothing that goes wrong in it takes the part with it
+    const skin = facesOf && (m.unbuilt ? skinOf(facesOf, name, { steps: [], body: null }, undefined, []) : boughtSkin(facesOf, getOC(), name, m.bad, bodies)); // out here, so nothing that goes wrong in it takes the part with it
     measures.push(m);
     const { material, weightLb, why } = solidPart(name, materialOf(step), m, step);
     solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material: step.weight === undefined ? material : "as typed", weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [], ...skin });
