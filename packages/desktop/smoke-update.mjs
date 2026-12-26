@@ -3,6 +3,7 @@
 // set     saves a design and changes the settings on screen
 // check   every setting is as it was left, and every saved design opens
 // more    the same, then saves a second version and makes its shop files, all on screen
+// shop    makes the shop files of two more designs, a drilled solid and a bent tray, put among the saved ones as files
 // broken  nothing starts
 // beside  the real copy and the test copy open at once, each with its own designs and settings
 // Edge keeps one profile between phases, as a person's browser does: the screen keeps its settings there.
@@ -10,9 +11,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
+import { FILES, OWN, SUPPLIED } from "./shop-designs.mjs";
 import { EDGE, nodeIsBlocked, start } from "./smoke-app.mjs";
 
 const [phase, blocked, launcher, port, data, testLauncher] = process.argv.slice(2);
+process.env.TZ = "UTC"; // for the program too: the day on its papers is the one shop-set.mjs works out
 await nodeIsBlocked(blocked);
 
 if (phase === "broken") {
@@ -82,10 +85,28 @@ async function everyDesignOpens(page) {
   assert.ok(files.length > 0);
 }
 
+/** Makes the shop files of the saved design on screen. shop-set.mjs compares them with the ones made on Linux. */
+async function shopFiles(page, { customer, item, version }) {
+  const began = Date.now();
+  await page.locator("[data-shop]").click();
+  const shop = page.getByLabel("Shop files", { exact: true });
+  await shop.locator("header", { hasText: `Shop files for ${customer}: ${item} ${version} (saved)` }).waitFor();
+  await shop.getByLabel("Why", { exact: true }).fill("Check the installed app makes them with no network");
+  await shop.getByRole("button", { name: "Make them" }).click();
+  await shop.locator(".made, .refusal").waitFor({ timeout: 120000 });
+  assert.equal(await shop.locator(".refusal").count(), 0, await shop.innerText());
+  // Each file is really there and holds something; whether it is the right one is seen on Linux.
+  const root = path.join(data, "shop"), runs = fs.readdirSync(root).filter((run) => fs.existsSync(path.join(root, run, "Exports", `${customer} - ${item} ${version}.design.json`)));
+  assert.equal(runs.length, 1, runs.join());
+  assert.deepEqual(FILES[item].filter((file) => !fs.statSync(path.join(root, runs[0], file), { throwIfNoEntry: false })?.size), [], `${item}: files that are missing or empty`);
+  console.log(`${item}: made ${(await shop.locator("pre").innerText()).trim().split("\n").length} shop files with no network in ${((Date.now() - began) / 1000).toFixed(1)} s.`);
+  await shop.getByRole("button", { name: "Close" }).click();
+}
+
 try {
   if (phase === "set") {
     await open(launcher, async (page) => {
-      await page.getByLabel("Design", { exact: true }).selectOption({ label: "Platform bed, king (house template)" });
+      await page.getByLabel("Design", { exact: true }).selectOption({ label: SUPPLIED.from });
       await parameters(page);
       await page.getByLabel("Size", { exact: true }).selectOption("queen");
       await save(page, "v1", { Customer: "Installer test", Job: "Smoke", Item: "Sample bed", "Your name": "Installer test", Why: "Check an update keeps designs" });
@@ -130,15 +151,18 @@ try {
       await parameters(page);
       await page.getByLabel("Size", { exact: true }).selectOption("king");
       await save(page, "v2", { Why: "Saved by the newer version" });
-      await page.locator("[data-shop]").click();
-      const shop = page.getByLabel("Shop files", { exact: true });
-      await shop.getByLabel("Why", { exact: true }).fill("Check the installed app makes them with no network");
-      await shop.getByRole("button", { name: "Make them" }).click();
-      await shop.locator(".made, .refusal").waitFor({ timeout: 120000 });
-      assert.equal(await shop.locator(".refusal").count(), 0, await shop.innerText());
-      const made = fs.readdirSync(path.join(data, "shop"), { recursive: true });
-      for (const kind of [/\.pdf$/, /\.dxf$/, /\.csv$/, /\.step$/]) assert.ok(made.some((file) => kind.test(file)), `No ${kind} in ${made.join(", ")}`);
-      console.log(`Made ${made.length} shop files with no network.`);
+      await shopFiles(page, SUPPLIED.as);
+    });
+  }
+  if (phase === "shop") {
+    const folder = path.join(data, "designs", OWN[0].customer, OWN[0].job);
+    fs.mkdirSync(folder, { recursive: true });
+    for (const design of OWN) fs.writeFileSync(path.join(folder, `${design.item} ${design.version}.json`), JSON.stringify(design));
+    await open(launcher, async (page) => {
+      for (const design of OWN) {
+        await page.getByLabel("Design", { exact: true }).selectOption({ label: `${design.customer}: ${design.item} ${design.version} (saved)` });
+        await shopFiles(page, design);
+      }
     });
   }
 } finally { await edge.close(); }

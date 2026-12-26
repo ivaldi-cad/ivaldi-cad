@@ -2,7 +2,6 @@
 // until the @gerarden-cad packages are linked: a ZIP or an installer cannot carry those links, so they are made here.
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import util from "node:util"; // whole: an old Node has no parseEnv, and has to get as far as the message that says so
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -62,7 +61,6 @@ try {
         throw new Error(`Port ${process.env.PORT} is the real Ivaldi CAD's. Put another one in ${path.resolve(".env")}, for example PORT=5180.`);
       }
     }
-    process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${pathToFileURL(path.join(import.meta.dirname, "edge.mjs"))}`.trim();
     process.title = installed.name;
   }
   const { sayWhileStarting } = await import("./still-starting.mjs");

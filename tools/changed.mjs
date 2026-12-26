@@ -99,8 +99,8 @@ export function touched(files, heavy, weights, read, room = 600) {
 // of packages, so a break in it can show there first. packages/server starts, saves and locks files there, so it counts.
 // A file not named here runs them.
 const FAR = /^(packages\/(app|brep|cli|core|drawings|geom|mcp|pricing|render|shop|solver)\/(src|test)\/.+\.(tsx?|css)|packages\/server\/test\/.+\.ts|tests\/(?!desktop-)[\w.-]+\.test\.(ts|mjs))$/;
-// What they build from, change or import by its own path: packages/app/build.mjs, package-installer.mjs, edge.mjs, desktop-launch.
-const NEAR = ["packages/app/src/main.tsx", "packages/app/src/worker.ts", "packages/app/src/style.css", "packages/drawings/src/render.ts", "packages/core/src/index.ts"];
+// What they build from, change or import by its own path: packages/app/build.mjs, package-installer.mjs, desktop-launch. render.ts picks the installed program's browser, and png.ts reads its picture for shop-set.mjs.
+const NEAR = ["packages/app/src/main.tsx", "packages/app/src/worker.ts", "packages/app/src/style.css", "packages/drawings/src/render.ts", "packages/render/src/png.ts", "packages/core/src/index.ts"];
 export const isFeltOnWindows = (file) => NEAR.includes(file) || !(isDocument(file) || LISTS.includes(file) || FAR.test(file));
 /** Whether the Windows jobs run: always in the line, on main, by hand and for the label `full`. */
 export const needsWindows = ({ event, full = false, files }) => event !== "pull_request" || full || !files?.length || files.some(isFeltOnWindows);
@@ -206,7 +206,7 @@ const HEAVY = new Set([
   "packages/cli/test/cli.test.ts", "packages/cli/test/drawn-changes.test.ts", "packages/cli/test/errors.outputs.test.ts", "packages/cli/test/hardening.test.ts", "packages/cli/test/rules-held.test.ts", "packages/cli/test/shop-async.test.ts",
   "packages/cli/test/shop-run.test.ts", "packages/cli/test/solid-files.test.ts", "packages/cli/test/stuck-doors.test.ts", "packages/cli/test/table-leg.test.ts", "packages/cli/test/walk-faults.test.ts",
   "packages/drawings/test/cover.test.ts", "packages/drawings/test/long-notes.test.ts", "packages/mcp/test/solid-tools.test.ts", "packages/server/test/server.test.ts", "packages/server/test/shop.test.ts",
-  "tests/compare-renders.test.mjs", "tests/desktop-launch.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
+  "tests/compare-renders.test.mjs", "tests/desktop-launch.test.mjs", "tests/desktop-shop-set.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
 ]);
 // Light whatever they weigh: a change to documents only runs just the light tests, and these read a document (step GP3f). None may open a browser or build the app.
 export const READERS = new Set(["packages/cli/test/phase6.test.ts"]);
