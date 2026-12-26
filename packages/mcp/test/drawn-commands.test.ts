@@ -53,7 +53,7 @@ async function refusedAll(cases: [string, Record<string, unknown>, RegExp][]) {
 }
 /** A design with these drawn steps, written by hand: what only the screen makes. */
 async function onScreen(item: string, drawn: unknown[]) {
-  const file = path.join(data, `${item} v1.json`);
+  const file = path.join(data, "designs", `${item} v1.json`);
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(await blank(`${item} seed`), "utf8")), item, drawn }));
   return file;
 }
@@ -87,7 +87,7 @@ test("the connector makes the same plate and frame the commands do: same steps, 
 test("the connector refuses a wrong call in words that say what to type, and writes nothing", async () => {
   const made = await done("ivaldi_plate", { design: await blank("Refused"), action: "add", name: "Base", params: { stock: "sheet 11ga", at: [0, 0, 0], w: 12, h: 8 } });
   const f = (await done("ivaldi_member", { design: made.file, action: "add", name: "Rail", params: { stock: "tube 1x1 16ga", from: [0, 2, 0.5], to: [24, 2, 0.5] } })).file;
-  const flanged = path.join(data, "Flanged v1.json");
+  const flanged = path.join(data, "designs", "Flanged v1.json");
   fs.writeFileSync(flanged, JSON.stringify({ ...JSON.parse(fs.readFileSync(made.file, "utf8")), item: "Flanged", version: "v1", drawn: [...made.design.drawn!, { kind: "flange", name: "Lip", plate: "Base", edge: "bottom", height: 2, angle: 90, way: "up" }] }));
   const cases: [string, Record<string, unknown>, RegExp][] = [
     ["ivaldi_plate", { design: f, action: "change", name: "Base", params: { w: 12.000001 } }, /w=12\.000001 has too many decimal places\. Type at most four/],
