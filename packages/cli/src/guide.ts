@@ -24,7 +24,7 @@ const argumentsOf: Record<string, Pick<CommandInfo, "options" | "repeat" | "flag
   flange: { options: ["--by", "--why", "--version", "--out"], repeat: ["--hole", "--slot"] },
   step: { options: ["--by", "--why", "--version", "--out"] },
   size: { options: ["--by", "--why", "--version", "--out"] },
-  sketch: { options: ["--by", "--why", "--version", "--out"], repeat: ["--rect", "--circle", "--slot", "--polygon"] },
+  sketch: { options: ["--by", "--why", "--version", "--out"], repeat: ["--rect", "--circle", "--slot", "--polygon", "--near"], flags: ["--force"] },
   ...Object.fromEntries(["extrude", "revolve", "hole", "fillet", "chamfer", "shell", "combine"].map((c) => [c, { options: ["--by", "--why", "--version", "--out"] }])),
   open: { options: ["--by", "--why", "--version", "--out"] },
   bought: { options: ["--by", "--why", "--version", "--out"] },

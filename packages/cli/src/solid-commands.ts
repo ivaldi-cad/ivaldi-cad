@@ -3,15 +3,18 @@
 // step may be, the solid modeller tries every change before it is kept, and saveVersion is the save.
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { buildAround, checkKept, COUNTERSINK, decimal, PrecisionRefusal, Refusal, sketchTools as T, solidsWeight, solidsWith, SOLID_MATERIALS, typedSize, walk, weight, withMaterial, type Design, type DrawnSketch, type DrawnStep, type SolidPart } from "@gerarden-cad/core";
+import { buildAround, checkKept, COUNTERSINK, decimal, lockWords, PrecisionRefusal, Refusal, sketchTools as T, solidsWeight, solidsWith, SOLID_MATERIALS, typedSize, walk, weight, withMaterial, type Design, type DrawnSketch, type DrawnStep, type SolidPart } from "@gerarden-cad/core";
 import { either, FARTHEST, SMALLEST } from "@gerarden-cad/core/drawn-common";
-import { placeShape, type Caught } from "@gerarden-cad/core/sketch-draw";
+import { editShape, placeShape, type Caught } from "@gerarden-cad/core/sketch-draw";
+import { breakAt, extend, trim, type Edited } from "@gerarden-cad/core/sketch-edit";
+import { offset } from "@gerarden-cad/core/sketch-offset";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
 import { about, follow, kept, mustBeSeen, mustBuild, named, refused, SETTING, settings, SIZE_HINT, stillBuilds, useInstead, without, type DrawnArgs } from "./drawn-commands.ts";
 import { COMMANDS } from "./guide.ts";
 import { saveVersion, solvedDrawing, type Answer } from "./index.ts";
 
 type Fields = Record<string, unknown>;
+type SolidArgs = DrawnArgs & { flag?: Record<string, boolean> };
 
 /** A plain number in its range, named by its box: a place, or a size of a sketch's shape. */
 function number(box: string, text: string, least: number, most: number, unit = "inches"): number {
@@ -236,18 +239,79 @@ async function changed(a: DrawnArgs, old: Design, action: string, name: string, 
   return { next, made, said, ...(renamed ? { renamed } : {}) };
 }
 
-/** ivaldi sketch, extrude, revolve, hole, fillet, chamfer, shell and combine: <design.json> add|change|remove <name> ... */
-export async function solidCommand(a: DrawnArgs, who: () => { by: string; why: string }): Promise<Answer> {
+const CUTS = { trim, extend, break: breakAt, offset: undefined };
+/** Where on a sketch something is, in numbers. */
+const spot = (p: readonly number[]) => p.map((n) => decimal(n)).join(", ");
+/** One change of a sketch in words: what is new, what went, and which locks say something else now. */
+function editWords(m: Edited & { message: string; lost?: string[]; size?: string }): string[] {
+  const { items, points } = m.sketch, at = (p: string) => spot(points[p]!);
+  const where = (id: string) => { const it = items[id]!; return "circle" in it ? `circle ${id}, ${decimal(it.d)} across, about ${at(it.circle)}` : "arc" in it ? `arc ${id} from ${at(it.arc[1])} round to ${at(it.arc[2])}` : `line ${id} from ${at(it.line[0])} to ${at(it.line[1])}`; };
+  const say = (what: string, all: string[] = []) => (all.length ? [`    ${what}: ${all.join("; ")}`] : []);
+  return [
+    ...say("new", m.items.filter((id) => !m.guides.includes(id)).map(where)),
+    ...say("now", m.cut.filter((id) => !m.guides.includes(id)).map(where)),
+    ...say("gone", m.gone),
+    ...say("no room was left for", m.lost),
+    ...say(m.size ? "guide lines that hold it" : "stays as a guide line, for what it holds", m.guides.map(where)),
+    ...say("held by one size", m.size ? [`${m.size}, ${lockWords(m.sketch.locks![m.size]!)}`] : []),
+    ...say("not held any more", m.off.map((k) => `${k.id}, ${k.was}`)),
+    ...say("held another way", m.turned.map((k) => `${k.id}, ${k.now} (was ${k.was})`)),
+    `    ${m.message}`,
+  ];
+}
+
+/** Trim, extend, break and offset (step 4.9a): one change after another in the order typed, kept as one version. */
+async function reshaped(a: SolidArgs, old: Design, action: keyof typeof CUTS, name: string, words: [string, string][], unnamed: string) {
+  const list = old.drawn ?? [], found = named(list, name, unnamed), tool = CUTS[action];
+  if (found.kind !== "sketch") throw new Refusal(`"${found.name}" is made with ${found.kind}, not sketch: ${useInstead(found, a.pos[0]!)}`);
+  const two = (box: string, typed: string[]): [number, number] => [place(`${box} x`, typed[0]!), place(`${box} y`, typed[1]!)];
+  const near = (a.many["--near"] ?? []).map((typed, i) => {
+    const parts = typed.split(","), of = parts[2]?.trim(); // CAD: x, y and then the item
+    if (parts.length < 2 || parts.length > 3 || of === "") throw new Refusal(`--near is x,y on the sketch, beside the line that is meant, or x,y,l1 to say which one, not "${typed}".`); // CAD: a count
+    return { at: two(`--near ${i + 1}`, parts), of };
+  });
+  if (!near.length) throw new Refusal(`Say where, with --near x,y on the sketch beside the line that is meant, such as --near 5,0.`); // CAD: an example of a place
+  const given = Object.fromEntries(words), takes = tool ? [] : ["distance", "toward", "corners", "chain"], odd = Object.keys(given).find((k) => !takes.includes(k));
+  if (odd !== undefined) throw new Refusal(`${action} takes ${tool ? "--near only" : `${takes.join("=, ")}= and --near`}, not ${odd}=.`);
+  let edit = (s: DrawnSketch, n: (typeof near)[number], guide: boolean): Edited => tool!(s, n.at, n.of, guide);
+  if (!tool) {
+    if (given.distance === undefined || given.toward === undefined) throw new Refusal(`offset needs distance= and toward=x,y, a place on the side the copy goes to, such as distance=1/2 toward=3,2.`); // CAD: an example
+    const d = number("distance=", given.distance, 0, FARTHEST), to = given.toward.split(",");
+    if (to.length !== 2) throw new Refusal(`toward= is x,y, a place on the side the copy goes to, not "${given.toward}".`); // CAD: across and up
+    const toward = two("toward=", to), round = oneOf("corners=", given.corners ?? "sharp", { sharp: false, round: true }), alone = oneOf("chain=", given.chain ?? "yes", { yes: false, no: true });
+    edit = (s, n) => offset(s, n.at, toward, d, { round, alone, ...(n.of === undefined ? {} : { of: n.of }) });
+  }
+  let now: DrawnSketch = found;
+  const said: string[] = [], edits: object[] = [];
+  for (const n of near) {
+    const m = await editShape(now, (s, guide) => edit(s, n, guide), solve), { sketch, ...what } = m;
+    now = sketch;
+    said.push(`  ${action} near ${spot(n.at)}${n.of ? ` on ${n.of}` : ""}:`, ...editWords(m));
+    edits.push({ near: n.at, ...what });
+  }
+  // A hole step drills the circles of its sketch: one less is a hole less, and nothing else would say so.
+  const left = (s: DrawnSketch) => Object.keys(s.items).filter((id) => "circle" in s.items[id]! && !s.items[id]!.construction), less = left(found).filter((id) => !left(now).includes(id));
+  const drills = list.filter((s) => s.kind === "hole" && s.sketch === found.name).map((s) => `"${s.name}"`);
+  if (less.length && drills.length && !a.flag?.["--force"]) throw new Refusal(`${drills.join(", ")} drills circle ${less.join(", ")} of "${found.name}", and would lose it. If that is meant, run it again with --force.`);
+  return { next: list.map((s) => (s === found ? now as DrawnStep : s)), made: new Set([found.name]), said, edits };
+}
+
+/** ivaldi sketch, extrude, revolve, hole, fillet, chamfer, shell and combine: <design.json> add|change|remove <name> ...; and sketch trim|extend|break|offset <name> ... */
+export async function solidCommand(a: SolidArgs, who: () => { by: string; why: string }): Promise<Answer> {
   const [file, action, name, ...more] = a.pos, usage = `Usage: ${COMMANDS[a.command]!.usage}`, unnamed = `Name the ${a.command} after ${action}`;
-  if (file === undefined || (action !== "add" && action !== "change" && action !== "remove")) throw new Refusal(`Say what to do: add, change or remove.\n${usage}`);
+  const cuts = a.command === "sketch" && action !== undefined && Object.hasOwn(CUTS, action);
+  if (file === undefined || (!cuts && action !== "add" && action !== "change" && action !== "remove")) throw new Refusal(`Say what to do: add, change${a.command === "sketch" ? ", trim, extend, break, offset" : ""} or remove.\n${usage}`);
   if (!name?.trim()) throw new Refusal(`${unnamed}.\n${usage}`);
   if (action === "add" && SETTING.test(name)) throw new Refusal(`${unnamed}: "${name}" reads as a setting.\n${usage}`);
   if (action === "remove" && (more.length || Object.keys(a.many).length)) throw new Refusal(`"remove" takes only the name.\n${usage}`);
+  const stray = cuts ? Object.keys(a.many).find((k) => k !== "--near") : a.many["--near"] ? "--near" : a.flag?.["--force"] ? "--force" : undefined;
+  if (stray) throw new Refusal(cuts ? `${action} takes --near, not ${stray}: draw a new shape with add or change.\n${usage}` : `${stray} goes with trim, extend, break or offset.\n${usage}`);
   const w = who(), old = kept(file), out = a.opt["--out"], version = a.opt["--version"]?.trim();
-  let next: DrawnStep[], said: string[] = [];
+  let next: DrawnStep[], said: string[] = [], edits: object[] | undefined;
   try {
-    const did = await changed(a, old, action, name, settings(more, TAKES[a.command]!.need[Object.keys(TAKES[a.command]!.need).at(-1)!]), `${unnamed}.\n${usage}`);
-    said = did.said ?? [];
+    const typed = settings(more, cuts ? "distance=1/2" : TAKES[a.command]!.need[Object.keys(TAKES[a.command]!.need).at(-1)!]), ask = `${unnamed}.\n${usage}`; // CAD: an example
+    const did: Awaited<ReturnType<typeof changed>> & { edits?: object[] } = cuts ? await reshaped(a, old, action as keyof typeof CUTS, name, typed, ask) : await changed(a, old, action!, name, typed, ask);
+    ({ said = [], edits } = did);
     mustBuild(old, did.next, did.made, did.renamed);
     next = ((await solvedDrawing({ ...old, drawn: did.next })) as DrawnStep[] | undefined) ?? did.next;
     await modellerAgrees(renamedIn(old, did.renamed), { ...old, drawn: next }, did.made);
@@ -261,6 +325,6 @@ export async function solidCommand(a: DrawnArgs, who: () => { by: string; why: s
   lines.splice(lines.findIndex((l) => /^ {2}\d+ parts, /.test(l)), 0, ...said, ...changedSolids(before.solids, after.solids));
   return {
     ...answer, text: lines.join("\n"),
-    json: { ...answer.json, weightLb: after.weightLb, solids: after.solids.map(fact), before: { weightLb: before.weightLb, solids: before.solids.map(fact) } },
+    json: { ...answer.json, ...(edits ? { edits } : {}), weightLb: after.weightLb, solids: after.solids.map(fact), before: { weightLb: before.weightLb, solids: before.solids.map(fact) } },
   };
 }

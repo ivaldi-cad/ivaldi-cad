@@ -25,7 +25,7 @@ export function newSketch(name: string, plane: SketchPlane, at: [number, number,
 }
 
 /** The working copy of a sketch and the ids it has added so far. */
-class Work {
+export class Work {
   readonly sketch: DrawnSketch;
   readonly points: string[] = [];
   readonly items: string[] = [];
