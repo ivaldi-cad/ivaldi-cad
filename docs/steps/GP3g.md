@@ -1,10 +1,11 @@
 # GP3g A change behind a package's index finds the heavy tests that feel it
 
-- **State:** to do
+- **State:** done
 - **Parent:** GP3f
 - **Added:** 2026-12-25
+- **Finished:** 2026-12-26
 - **When done:** A ready pull request that changes a file behind a package's `src/index.ts` runs the heavy tests that take that package in through its index, as far as the 10 minutes reach, the quickest first. Today it runs only heavy tests that import or name the changed file itself.
-- **Proof:** A test that fails first: a change to `packages/brep/src/step-in.ts` touches `packages/brep/test/step-in.test.ts`. The time the part takes on the last ten merged pull requests, before and after. What no longer fits is still named on the run's page.
+- **Proof:** A test that fails first: a change to `packages/brep/src/step-in.ts` touches `packages/brep/test/step-in.test.ts`. The time the part takes on the last ten merged pull requests, before and after. What no longer fits is still named on the run's page. By the weights, on the last ten merged pull requests: five filled up from 10, 85, 378, 486 and 568 seconds of heavy tests to 580 to 592, one went from 596 to 599, and four stayed as they were. No part goes past the 10 minutes. The table is in the pull request.
 - **Size:** small
 - **Waits for:** GP3f
 - **Lane:** Commands

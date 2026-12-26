@@ -1,6 +1,7 @@
 // What a GitHub run has to test, from the files it changes (steps GP3a, GP3 and GP3c, 24 and 25 Dec 2026).
 //   node tools/changed.mjs        decides: writes run=all, part, docs, quick or passed for test.yml, with the files of a part, and windows=yes, no, passed or save for windows-desktop.yml
-//   node tools/changed.mjs light  lists the light test files, which docs and quick run
+//   node tools/changed.mjs beside, and alone  list the light test files, which docs and quick run: those that go beside others, and those that go one at a time (step GP3h)
+//   node tools/changed.mjs once   the end of the quick job: fails unless node finished each light test file once (IVALDI_FINISHED)
 //   node tools/changed.mjs ran    a test job that ended well: hands on the test files node finished in it (IVALDI_FINISHED)
 //   node tools/changed.mjs lost   after a red test job: writes the jobs to do once more, or fails when one was not a lost machine
 //   node tools/changed.mjs gate   the last job of test.yml: fails unless every job that had to run ran and passed
@@ -9,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { QUIET_GAIN, UNKNOWN_WEIGHT, isQuiet, machineLost, ranOnce } from "./test-run.mjs";
+import { QUIET_GAIN, UNKNOWN_WEIGHT, isQuiet, isTimed, machineLost, ranOnce } from "./test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -59,6 +60,9 @@ function reach(file, read, within, seen = new Set()) {
   return seen;
 }
 
+/** Where a test and the helpers it imports live. */
+const HELPERS = /^(packages\/[^/]+\/test|tests)\//;
+
 /**
  * Which heavy tests open the screen a changed style sheet is for. A sheet that main.tsx loads, itself or through a panel, is the new
  * screen's; one that index.html links is the old screen's (next/switch.ts turns it off on the new one); one that nothing loads counts for both.
@@ -71,24 +75,36 @@ function opening(files, read) {
   const linked = (f) => page.includes(`href="${f.slice(app.length)}"`), isNew = sheets.some((f) => bundle.has(f) || !linked(f)), isOld = sheets.some((f) => linked(f) || !bundle.has(f));
   return (test) => {
     // The test with the helpers it imports: next.page.ts opens the new screen for most.
-    const text = [...reach(test, read, /^(packages\/\w+\/test|tests)\//)].map(read).join("\n");
+    const text = [...reach(test, read, HELPERS)].map(read).join("\n");
     if (!/from "playwright"/.test(text) || !/\/build\.mjs"/.test(text)) return false;
     const opensNew = text.includes("screen=new");
     return (isNew && opensNew) || (isOld && (!opensNew || /screen=(old|\$\{)/.test(read(test))));
   };
 }
 
+/** Which heavy tests take a changed file in through the index of a package, their own import or that of a helper they import; an index reaches other packages too. */
+function feeling(files, read) {
+  const known = new Map();
+  const reaches = (index) => {
+    if (!known.has(index)) { const all = reach(index, read, /^packages\/[^/]+\/src\//); known.set(index, files.some((f) => all.has(f))); }
+    return known.get(index);
+  };
+  return (test) => [...reach(test, read, HELPERS)].flatMap((f) => importsOf(f, read(f))).some((i) => /^packages\/[^/]+\/src\/index\.ts$/.test(i) && reaches(i));
+}
+
 /**
  * The heavy test files a change touches: those it changed, then those that import a changed file, then those that name one,
- * then those that open the screen of a changed style sheet, the quickest first, as many as fit in `room` seconds by their weights. The rest are `left` to the merge line.
- * shortcut: for code a direct import or a name is all it looks at, so a file reached through another is left to the merge line, as every heavy test is; follow imports further when the line turns red too often.
+ * then those that open the screen of a changed style sheet, then those that take a changed file in through a package's index (step GP3g),
+ * each the quickest first, as many as fit in `room` seconds by their weights. The rest are `left` to the merge line.
+ * shortcut: for code a direct import, a name or an index is all it looks at, so a file reached through any other is left to the merge line, as every heavy test is; follow imports further when the line turns red too often.
  */
 export function touched(files, heavy, weights, read, room = 600) {
   const cost = (f) => weights[f] ?? UNKNOWN_WEIGHT, run = [], left = [];
   const own = heavy.filter((f) => files.includes(f)), using = heavy.filter((f) => !own.includes(f) && importsOf(f, read(f)).some((i) => files.includes(i)));
   const naming = heavy.filter((f) => !own.includes(f) && !using.includes(f) && files.some((i) => names(read(f), i)));
   const opens = opening(files, read), showing = heavy.filter((f) => ![own, using, naming].some((l) => l.includes(f)) && opens(f));
-  for (const f of [own, using, naming, showing].flatMap((l) => l.sort((a, b) => cost(a) - cost(b)))) {
+  const feels = feeling(files, read), behind = heavy.filter((f) => ![own, using, naming, showing].some((l) => l.includes(f)) && feels(f));
+  for (const f of [own, using, naming, showing, behind].flatMap((l) => l.sort((a, b) => cost(a) - cost(b)))) {
     if (cost(f) > room) left.push(f);
     else { room -= cost(f); run.push(f); }
   }
@@ -220,15 +236,28 @@ export function testFiles() {
   return { light: files.filter((f) => !heavy.includes(f)), heavy };
 }
 
+/** The light test files in the two parts of the quick job: those that go beside others, and those with a stopwatch, one at a time after them. */
+export function lightParts(light, read) {
+  const timed = (f) => isTimed(read(f));
+  return { beside: light.filter((f) => !timed(f)), alone: light.filter(timed) };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const github = (at) => execFileSync("gh", ["api", `repos/${process.env.GITHUB_REPOSITORY}/${at}`], { encoding: "utf8", stdio: "pipe", timeout: 60_000, maxBuffer: 64 * 2 ** 20 });
   const say = (name, value) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`); };
   const summary = (words) => { console.log(words); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${words}\n`); };
+  const source = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+  /** The files node finished, each with its seconds. */
+  const finished = () => fs.readFileSync(process.env.IVALDI_FINISHED, "utf8").split("\n").filter(Boolean).map((l) => l.split("\t")).map(([f, ms]) => [repoName(f), Math.round(ms / 1000)]).sort(([a], [b]) => (a < b ? -1 : 1));
   const event = process.env.GITHUB_EVENT_NAME, full = process.env.FULL === "true";
-  if (process.argv[2] === "light") console.log(testFiles().light.join("\n"));
-  else if (process.argv[2] === "ran") {
+  if (["beside", "alone"].includes(process.argv[2])) console.log(lightParts(testFiles().light, source)[process.argv[2]].join("\n"));
+  else if (process.argv[2] === "once") {
+    const took = finished(), wrong = ranOnce(testFiles().light, [took.map(([f]) => f)]);
+    console.log(`the quick job ran these ${took.length} light test files to the end, each with its seconds:\n${took.map(([f, s]) => `${f} ${s}`).join("\n")}\n${wrong || "each light test file ran once"}`);
+    if (wrong) process.exitCode = 1;
+  } else if (process.argv[2] === "ran") {
     const index = process.env.IVALDI_SHARD.split("/")[0];
-    const took = fs.readFileSync(process.env.IVALDI_FINISHED, "utf8").split("\n").filter(Boolean).map((l) => l.split("\t")).map(([f, ms]) => [repoName(f), Math.round(ms / 1000)]).sort(([a], [b]) => (a < b ? -1 : 1));
+    const took = finished();
     console.log(`test job ${index} ran these ${took.length} test files to the end, each with its seconds (what tools/test-weights.json holds):\n${took.map(([f, s]) => `${f} ${s}`).join("\n")}`);
     say(`ran${index}`, JSON.stringify(took.map(([f]) => f)));
   } else if (process.argv[2] === "lost") {
@@ -279,10 +308,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } catch (e) { console.log(`The merge run could not be looked up: ${e.message}`); }
     let run = decide({ event, draft: process.env.DRAFT === "true", full, files, merged });
     if (run === "part") try {
-      const { light, heavy } = testFiles(), chosen = touched(files, heavy, JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8")), (f) => fs.readFileSync(path.join(ROOT, f), "utf8"));
+      const { light, heavy } = testFiles(), chosen = touched(files, heavy, JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8")), source);
       say("part", JSON.stringify([...light, ...chosen.run]));
       const rest = heavy.filter((f) => !chosen.run.includes(f) && !chosen.left.includes(f)), list = (l) => l.map((f) => `\n  ${f}`).join("") || " none";
-      console.log(`Heavy tests that this change changes, or that import or name a changed file or open the screen of a changed style sheet, run now:${list(chosen.run)}\nThe same, but past 10 minutes, so left to the merge line:${list(chosen.left)}\nNot named or imported directly, left to the merge line:${list(rest)}`);
+      console.log(`Heavy tests that this change changes, or that import or name a changed file or open the screen of a changed style sheet, or take a changed file in through a package's index, run now:${list(chosen.run)}\nThe same, but past 10 minutes, so left to the merge line:${list(chosen.left)}\nNone of these, left to the merge line:${list(rest)}`);
     } catch (e) { console.log(`The heavy tests it touches could not be worked out: ${e.message}`); run = "all"; }
     console.log(`${event ?? "by hand"}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
     say("run", run);

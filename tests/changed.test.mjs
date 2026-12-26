@@ -7,7 +7,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { READERS, WINDOWS_JOBS, changedFiles, decide, gate as gateOf, importsOf, isDocument, isFeltOnWindows, isHeavy, lostJobs, meaning, mergeRunOf, needsWindows, repoName, testFiles, touched } from "../tools/changed.mjs";
+import { READERS, WINDOWS_JOBS, changedFiles, decide, gate as gateOf, importsOf, isDocument, isFeltOnWindows, isHeavy, lightParts, lostJobs, meaning, mergeRunOf, needsWindows, repoName, testFiles, touched } from "../tools/changed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replaceAll("\r\n", "\n");
@@ -388,6 +388,18 @@ test("a heavy test that starts or opens a changed file by its name is touched to
   assert.deepEqual(touched(["packages/p/src/size.ts"], heavy, {}, (f) => source[f] ?? "", 3), { run: [heavy[2]], left: [heavy[0]] });
 });
 
+test("a heavy test that takes a changed file in through a package's index is touched last, the quickest first", () => {
+  const { heavy } = testFiles(), of = (file, room) => touched([file], heavy, JSON.parse(read("tools/test-weights.json")), read, room);
+  assert.ok(of("packages/brep/src/step-in.ts", Infinity).run.includes("packages/brep/test/step-in.test.ts"));
+  // Small ones: the index of p reaches b.ts through a.ts, the index of q reaches p's; a test takes an index in itself or through its helper.
+  const source = { "packages/p/src/index.ts": 'export * from "./a.ts";', "packages/p/src/a.ts": 'import "./b.ts"; import "./a.ts";', "packages/q/src/index.ts": 'import "@gerarden-cad/p";', "packages/q/test/helper.ts": 'import "../src/index.ts";',
+    t1: 'import "@gerarden-cad/p";', t2: 'import "./packages/q/test/helper.ts";', t3: 'import "@gerarden-cad/p/a";', t4: "b.ts", t5: 'import "@gerarden-cad/q"; import "@gerarden-cad/p/b";' };
+  const tests = ["t1", "t2", "t3", "t4", "t5"], small = (file, room) => touched([file], tests, { t1: 50, t2: 20, t3: 1, t4: 90, t5: 90 }, (f) => source[f] ?? "", room);
+  assert.deepEqual(small("packages/p/src/b.ts"), { run: ["t5", "t4", "t2", "t1"], left: [] }, "after those that import or name it; t3 takes in no index");
+  assert.deepEqual(small("packages/p/src/b.ts", 210), { run: ["t5", "t4", "t2"], left: ["t1"] }, "what does not fit is named");
+  assert.deepEqual(small("packages/p/src/loose.ts"), { run: [], left: [] }, "a file no index reaches");
+});
+
 test("a style sheet touches the heavy tests that open the screen it is for, told from what loads it", () => {
   const { heavy } = testFiles(), opened = (...files) => touched(files, heavy, {}, read, Infinity).run;
   const next = opened("packages/app/src/next/next.css"), make = opened("packages/app/src/next/make.css"), old = opened("packages/app/src/style.css");
@@ -460,14 +472,15 @@ test("the pick command, as the workflow runs it: the part, the label, the line, 
     };
     git("init", "-qb", "main");
     for (const f of ["changed.mjs", "test-run.mjs"]) put(`tools/${f}`, read(`tools/${f}`));
-    put("tools/test-weights.json", '{"packages/p/test/a.test.ts":1,"packages/p/test/b.test.ts":50,"packages/p/test/c.test.ts":900,"packages/p/test/d.test.ts":50}');
+    put("tools/test-weights.json", '{"packages/p/test/a.test.ts":1,"packages/p/test/b.test.ts":50,"packages/p/test/c.test.ts":900,"packages/p/test/d.test.ts":50,"packages/p/test/e.test.ts":40}');
     put("packages/p/src/a.ts", "1\n");
-    for (const f of "abcd") put(`packages/p/test/${f}.test.ts`, f === "d" ? "" : 'import "../src/a.ts";\n');
+    put("packages/p/src/index.ts", 'export * from "./a.ts";\n');
+    for (const f of "abcde") put(`packages/p/test/${f}.test.ts`, f === "d" ? "" : `import "../src/${f === "e" ? "index" : "a"}.ts";\n`);
     git("add", "-A"); git("commit", "-qm", "base");
     const code = { "packages/p/src/a.ts": "2\n" }, part = pick(code);
     assert.equal(part.run, "part");
-    assert.deepEqual(JSON.parse(part.part), ["packages/p/test/a.test.ts", "packages/p/test/b.test.ts"], "the light one and the heavy one that fits");
-    assert.match(part.said, /run now:\n  packages\/p\/test\/b\.test\.ts\nThe same, but past 10 minutes.*line:\n  packages\/p\/test\/c\.test\.ts\nNot named or imported directly.*line:\n  packages\/p\/test\/d\.test\.ts\n/);
+    assert.deepEqual(JSON.parse(part.part), ["packages/p/test/a.test.ts", "packages/p/test/b.test.ts", "packages/p/test/e.test.ts"], "the light one, the heavy one that fits and the one behind the index");
+    assert.match(part.said, /run now:\n  packages\/p\/test\/b\.test\.ts\n  packages\/p\/test\/e\.test\.ts\nThe same, but past 10 minutes.*line:\n  packages\/p\/test\/c\.test\.ts\nNone of these.*line:\n  packages\/p\/test\/d\.test\.ts\n/);
     assert.equal(part.windows, "yes", "a package it does not know");
     for (const [why, files, env] of [["the label", code, { FULL: "true" }], ["the line", code, { GITHUB_EVENT_NAME: "merge_group" }], ["a push", code, { GITHUB_EVENT_NAME: "push" }],
       ["a file it does not know", { "packages/p/src/a.css": "" }], ["the runner", { "tools/test-run.mjs": `${read("tools/test-run.mjs")}\n` }]]) {
@@ -511,8 +524,6 @@ test("the workflow: the one check always runs and waits for every test job; a lo
   assert.deepEqual(every.match(/needs: \[(.*)\]/)[1].split(", ").sort(), jobs.filter((j) => j !== "every").sort());
   assert.match(every, /NEEDS: \$\{\{ toJSON\(needs\) \}\}\n\s+FULL: \*full\n\s+run: node tools\/changed\.mjs gate\n/);
   assert.doesNotMatch(yml, /continue-on-error/, "it would turn a failed job green");
-  assert.match(job("quick"), /run: \|\n\s+set -o pipefail\n/, "a failed light test is not lost behind tee");
-  assert.ok(job("quick").includes("if grep -E '^﹣' run.log | grep -v 'design agent folder'; then echo \"A skip that is not the design agent folder\"; exit 1; fi\n"), "any other skip is red");
   assert.match(yml.split(/^jobs:/m)[0], /permissions:\n  contents: read\nconcurrency/, "only the pick and lost jobs may read runs");
   assert.match(job("pick"), /permissions:\n      contents: read\n      actions: read\n/);
   // The workflow's own expressions, as in the test of the groups below: one job for a part, eight for any other answer, none too.
@@ -532,6 +543,72 @@ test("the workflow: the one check always runs and waits for every test job; a lo
   assert.match(again, /needs: \[pick, lost\]\n    if: \$\{\{ !cancelled\(\) && needs\.lost\.result == 'success' \}\}\n/);
   assert.ok(again.includes("shard: ${{ fromJSON(needs.lost.outputs.shards) }}\n    env: *shard\n    outputs: *ran\n    steps: *test-steps\n"));
   assert.equal(again.match(/timeout-minutes: \d+/)[0], job("test").match(/timeout-minutes: \d+/)[0]);
+});
+
+// The stopwatch in two pieces, so that this file is not taken for one that holds it.
+const STOPWATCH = ["performance.now()", "- t0"].join(" ");
+test("the light files that hold a stopwatch are picked by what is in them, and only those", () => {
+  const { light } = testFiles(), { beside, alone } = lightParts(light, read);
+  assert.deepEqual([...beside, ...alone].sort(), [...light].sort(), "every light file in one of the two");
+  for (const f of ["packages/server/test/endpoint.test.ts", "packages/server/test/endpoint-door.test.ts", "packages/solver/test/errors.e55.test.ts", "packages/brep/test/quick-sweep.test.ts", "packages/server/test/errors.e38.test.ts"]) assert.ok(alone.includes(f), f);
+  for (const f of ["packages/server/test/library-sync.test.ts", "packages/cli/test/rules-commands.test.ts", "packages/cli/test/render-turn.test.ts", "tests/changed.test.mjs", "tests/test-runner.test.mjs"]) assert.ok(beside.includes(f), `${f} reads a clock and times nothing`);
+  const timed = (text) => lightParts(["a"], () => text).alone.length === 1;
+  for (const text of [STOPWATCH, STOPWATCH.replace("performance", "Date"), ["cpuUsage", "(from)"].join(""), ["process.hrtime", ".bigint()"].join(""), ["fixedWork", "()"].join("")]) assert.ok(timed(text), text);
+  for (const text of ["Date.now() / 1000", "{ now: Date.now() }", "Date.now() > end", "Date.now() + 5000", "setTimeout(f, 1)", "{ timeout: 5000 }"]) assert.ok(!timed(text), text);
+});
+
+/** The quick job's own script, run in a small repo with these light files: how it ended, what it said and when each file ran. */
+function quickly(files, breakIt = () => {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-quick-")));
+  try {
+    const put = (f, s, mode) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s, { mode }); };
+    for (const f of ["test-run.mjs", "finished.mjs", "changed.mjs"]) put(`tools/${f}`, read(`tools/${f}`));
+    put("tools/test-weights.json", "{}");
+    put("bin/npx", "#!/bin/bash\n", 0o755); // the types
+    for (const [f, s] of Object.entries(files)) put(`tests/${f}.test.mjs`, s);
+    breakIt(put);
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["add", "tests"], { cwd: dir });
+    const env = { ...process.env, PATH: `${path.join(dir, "bin")}:${process.env.PATH}`, TIMES: path.join(dir, "times.txt"), GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "" };
+    delete env.NODE_TEST_CONTEXT; delete env.IVALDI_FINISHED;
+    const script = read(".github/workflows/test.yml").split("- name: Types and light tests\n")[1].split(/^  (?=\S)/m)[0].split("run: |\n")[1].replace(/^ {10}/gm, "");
+    const r = spawnSync("bash", ["-e", "-c", script], { cwd: dir, env, encoding: "utf8" });
+    const times = fs.existsSync(env.TIMES) ? fs.readFileSync(env.TIMES, "utf8").trim().split("\n").map((l) => l.split(" ")).map(([name, from, to]) => ({ name, from: +from, to: +to })) : [];
+    return { status: r.status, said: r.stdout + r.stderr, times };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+/** A test file that takes 0.4 s and writes down when. */
+const slow = (name, more = "") => `import { test } from "node:test";\nimport fs from "node:fs";\nconst from = Date.now();\ntest("${name}", async () => { await new Promise((ok) => setTimeout(ok, 400)); fs.appendFileSync(process.env.TIMES, \`${name} \${from} \${Date.now()}\\n\`); });\n// ${more}\n`;
+
+test("in the quick job a file that holds a stopwatch is never beside another, and every light file runs once", () => {
+  const { status, said, times } = quickly({ a: slow("a"), b: slow("b", STOPWATCH), c: slow("c"), d: slow("d", STOPWATCH), e: slow("e") });
+  assert.equal(status, 0, said);
+  assert.deepEqual(times.map((t) => t.name).sort(), ["a", "b", "c", "d", "e"]);
+  for (const t of times.filter((x) => "bd".includes(x.name))) for (const o of times) if (o !== t) assert.ok(o.to <= t.from || o.from >= t.to, `${t.name} ran beside ${o.name}`);
+  assert.match(said, /ran these 5 light test files to the end[^]*each light test file ran once/);
+});
+
+test("the quick job is red when either part is, for a skip in either, and for a file that nobody ran or that ran twice", () => {
+  const red = 'import { test } from "node:test";\ntest("red", () => { throw new Error("no"); });\n', skipped = (why) => red.replace('"red",', `"red", ${JSON.stringify({ skip: why })},`), skip = skipped("no reason"), timed = `// ${STOPWATCH}\n`;
+  const half = red.replace('() => { throw new Error("no"); }', "() => new Promise((ok) => { setTimeout(() => process.exit(0), 50); setTimeout(ok, 5000); })");
+  const good = { a: ok, b: ok + timed };
+  // One after another would take a while: each of these is a whole run of the script.
+  for (const [why, files, says, breakIt] of [
+    ["a red file beside others", { ...good, c: red }, /✖ red/],
+    ["a red file that goes alone", { ...good, c: red + timed }, /✖ red/],
+    ["a skip beside others", { ...good, c: skip }, /A skip that is not the design agent folder/],
+    ["a skip that goes alone", { ...good, c: skip + timed }, /A skip that is not the design agent folder/],
+    ["one that stops half way", { ...good, c: half + timed }, /no job finished tests\/c\.test\.mjs/],
+    ["one in neither part", good, /no job finished tests\/b\.test\.mjs/, (put) => put("tools/changed.mjs", read("tools/changed.mjs").replace("alone: light.filter(timed)", 'alone: ["tests/a.test.mjs"]').replace("beside: light.filter((f) => !timed(f))", 'beside: []'))],
+    ["one in both", good, /more than one job ran tests\/b\.test\.mjs/, (put) => put("tools/changed.mjs", read("tools/changed.mjs").replace("beside: light.filter((f) => !timed(f))", "beside: light"))],
+  ]) {
+    const r = quickly(files, breakIt);
+    assert.notEqual(r.status, 0, why);
+    assert.match(r.said, says, why);
+    assert.match(r.said, /✔ ok/, `${why}: the other files still ran`);
+  }
+  // A design agent skip is the one a runner may have.
+  assert.equal(quickly({ ...good, c: skipped("The design agent folder is not at /x") }).status, 0);
 });
 
 test("a test job is green only when its run ended well and at least one test passed", () => {
