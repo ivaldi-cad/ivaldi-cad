@@ -89,9 +89,11 @@ export function shardFiles(files, index, count, weights, reserve = 5, quiet = ()
   const jobs = Array.from({ length: count }, (_, i) => ({ alone: i === count - 1 ? reserve : 0, beside: 0, longest: 0 }));
   const add = (j, f) => (beside.has(f) ? { ...j, beside: j.beside + w(f), longest: Math.max(j.longest, w(f)) } : { ...j, alone: j.alone + w(f) });
   const seconds = (j) => j.alone + j.longest + (j.beside - j.longest) / QUIET_GAIN;
-  const bins = jobs.map(() => []), beside = new Set(files.filter(quiet));
+  const bins = jobs.map(() => []), beside = new Set(files.filter(quiet)), heaviest = Math.max(0, ...[...beside].map(w));
   for (const f of [...files].sort((a, b) => beside.has(b) - beside.has(a) || w(b) - w(a) || (a < b ? -1 : 1))) {
-    const now = jobs.map(seconds), k = now.indexOf(Math.min(...now));
+    // The heaviest file that goes beside others gets little beside it, or it nears the limit of a file (tests/test-runner.test.mjs).
+    const full = (j) => beside.has(f) && j.longest === heaviest && j.beside + w(f) >= 1.2 * heaviest;
+    const now = jobs.map((j) => (full(j) ? Infinity : seconds(j))), k = now.indexOf(Math.min(...now));
     bins[k].push(f);
     jobs[k] = add(jobs[k], f);
   }
