@@ -5,10 +5,10 @@ import path from "node:path";
 import util from "node:util"; // whole: an old Node has no parseEnv, and has to get as far as the message that says so
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const offline = path.join(ROOT, ".ivaldi-offline"), packaged = fs.existsSync(offline);
 const marker = path.join(ROOT, ".ivaldi-installed");
 // What the installer wrote there is the test copy's name and port (copies.mjs); the real copy's marker is empty.
 const installed = fs.existsSync(marker) && { name: "Ivaldi CAD", ...JSON.parse(fs.readFileSync(marker, "utf8") || "{}") };
+const LIST = ".ivaldi-offline", offline = fs.existsSync(path.join(ROOT, LIST)), packaged = offline || !!installed;
 
 /** The ports the test copy must leave alone: the real copy's usual one, and the one it is set to. */
 async function realPorts(outside) {
@@ -27,7 +27,7 @@ function lookForParts() {
     if (!inside.has(folder)) try { inside.set(folder, new Set(fs.readdirSync(path.join(ROOT, folder)))); } catch (e) { if (e.code !== "ENOENT") throw e; inside.set(folder, new Set()); }
     return inside.get(folder).has(path.basename(file));
   };
-  const gone = fs.readFileSync(offline, "utf8").split("\n").filter((file) => file && !there(file)), kinds = {};
+  const gone = (offline ? fs.readFileSync(path.join(ROOT, LIST), "utf8") : LIST).split("\n").filter((file) => file && !there(file)), kinds = {};
   if (!gone.length) return;
   for (const file of gone) kinds[/\.ttf$/.test(file) ? "a font" : file.startsWith("packages/app/dist/") ? "the page" : /\/planegcs\//.test(file) ? "the sketch solver" : /\/replicad/.test(file) ? "the 3D engine" : "a program file"] ??= file;
   const named = Object.entries(kinds).map(([kind, file]) => `${kind} (${file})`), more = gone.length - named.length;

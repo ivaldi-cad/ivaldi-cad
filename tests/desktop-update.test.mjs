@@ -120,6 +120,10 @@ test("E45: a part of the program that is missing is named at the start, one of e
     await says(`${name} (${file}). Run Ivaldi CAD Setup again.`);
     fs.renameSync(at + ".gone", at);
   }
+  // The list itself gone: an installed copy is still one, and is not told to run npm.
+  fs.renameSync(list, list + ".gone");
+  await says("a program file (.ivaldi-offline). Run Ivaldi CAD Setup again.");
+  fs.renameSync(list + ".gone", list);
   // A whole folder gone, and a second kind with it: each kind once, and how many more.
   fs.rmSync(path.join(now.root, "packages/app"), { recursive: true });
   fs.rmSync(path.join(now.root, parts["the 3D engine"]));

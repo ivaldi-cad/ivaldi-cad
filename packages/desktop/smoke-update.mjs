@@ -39,7 +39,7 @@ if (phase === "missing") {
     try { await assert.rejects(running.said, (error) => { console.log(`Without ${file}: ${error.message.trim()}`); return error.message.includes(words); }); } finally { await running.stop(); }
     fs.renameSync(beside(file), path.join(more, file));
   }
-  for (const file of Object.keys(parts)) fs.rmSync(path.join(more, file));
+  for (const file of Object.keys(parts)) fs.renameSync(path.join(more, file), beside(file)); // moved, because Windows deletes no node.exe that runs
   process.exit();
 }
 
