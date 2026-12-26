@@ -46,10 +46,10 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 
 | Lane | Order | Who |
 | --- | --- | --- |
-| Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.36, 2.8, 5.3, 2.30, 2.9g, 2.13, 2.15, 2.4a, 3.1b, 3.1c, 3.1d, 3.1e, 3.1f, 2.44, 2.44a, 2.44b, 2.44d, 2.49, 2.8f, 2.51, 3.1a, 3.1g, 2.44c, 2.3a, 2.8g, 2.8h, 2.8i, 2.8j, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
+| Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.36, 2.8, 5.3, 2.30, 2.9g, 2.9i, 2.9j, 2.9k, 2.9m, 2.9n, 2.13, 2.15, 2.4a, 2.9l, 3.1b, 3.1c, 3.1d, 3.1e, 3.1f, 2.44, 2.44a, 2.44b, 2.44d, 2.49, 2.8f, 2.51, 3.1a, 3.1g, 2.44c, 2.3a, 2.8g, 2.8h, 2.8i, 2.8j, 2.8k, 2.8l, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.1h, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
 | Pilot | P2, P3, P4, P5, P6, P7, P8, P9, P10 | a builder |
-| Commands | GP3a, 2.18, 2.19, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, GP3, 2.10, 2.38, 2.34, 2.35, 2.39, 2.40, 2.41, 2.37, 2.43, GP3b, K1, 2.46, 2.46a, 2.46d, 2.46e, 2.46f, 2.46g, 2.46k, 2.46l, 2.52, 2.47, 2.48, 2.44e, 2.44f, 2.16a, 2.16c, 2.16d, 2.16e, 2.44g, 2.44h, 2.44i, 2.44j, 2.8e, AI3, AI3a, AI1, 2.47a, 2.34a, 2.37a, 2.37b, 2.41a, 2.9h, 2.11, 2.12, 2.46b, 2.46c, 2.45, 2.48a | a builder |
-| Engine | 2.14, 4.1, 4.17, 4.17a, 4.17b, 4.17c, 2.26, 2.27, 2.31, 2.33, 2.42, 10.2a, 2.9f, 4.6, L1, L1a, L2, L2a, L2b, L2c, 4.8 | a builder |
+| Commands | GP3a, 2.18, 2.19, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, GP3, 2.10, 2.38, 2.34, 2.35, 2.39, 2.40, 2.41, 2.37, 2.43, GP3b, GP3c, GP3d, GP3e, GP3f, GP3g, K1, 2.46, 2.46a, 2.46d, 2.46e, 2.46f, 2.46g, 2.46k, 2.46l, 2.47, 2.48, 2.44e, 2.44f, 2.16a, 2.16c, 2.16d, 2.16e, 2.16f, 2.16g, 2.44g, 2.44h, 2.44i, 2.44j, 2.44k, 2.8e, AI3, AI3a, AI3c, AI3d, AI3e, AI3f, AI3b, AI1, AI1a, 2.47a, 2.34a, 2.37a, 2.37b, 2.41a, 2.9h, 2.11, 2.12, 2.12a, 2.12b, 2.46b, 2.46c, 2.46h, 2.46i, 2.46j, 2.45, 2.48a | a builder |
+| Engine | 2.14, 4.1, 4.17, 4.17a, 4.17b, 4.17c, 2.52, 2.53, 4.17d, 2.26, 2.27, 2.31, 2.33, 2.42, 10.2a, 2.9f, 4.6, L1, L1a, L2, L2a, L2b, L2c, L2d, 4.8 | a builder |
 | Screen | S3, S12, S12a, S13, S14, 2.16, S4, K1a, 2.50, 2.37c, S13a, 2.16b, S15, K2, L3, 2.9b, 2.9c, 2.9d, 2.24, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S10, S7, S11, S12b | a builder, after S2 |
 | Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
 | Proof | GP1, GP2, GP5, GP4, 2.6, 3.3, 4.2, 4.5, 4.3, 4.4, 4.7 | Tester, Fusion Expert, Dave |
@@ -104,7 +104,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 2: Solid parts and the tools around them
 
-**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.19, 2.26, 2.27, 2.31, 2.33, 2.42, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, 2.30, 2.8b, 2.8c, 2.8d, 2.36, 2.8, 2.13, 2.15, 2.10, 2.38, 2.39, 2.40, 2.41, 2.34, 2.35, 2.37, 2.43, 2.44, 2.44a, 2.44b, 2.44d, 2.44e, 2.44f, 2.46, 2.46a, 2.46d, 2.46e, 2.46f, 2.46g, 2.46k, 2.46l, 2.47, 2.48, 2.49, 2.44g, 2.44h, 2.44i, 2.44j, 2.8e, 2.8f, 2.8g, 2.8h, 2.8i, 2.8j, 2.51, 2.52, 2.47a, 2.34a, 2.37a, 2.37b, 2.37c, 2.44c, 2.11, 2.12, 2.46b, 2.46c, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.24, 2.6, 2.45, 2.48a
+**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.19, 2.26, 2.27, 2.31, 2.33, 2.42, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, 2.30, 2.8b, 2.8c, 2.8d, 2.36, 2.8, 2.13, 2.15, 2.10, 2.38, 2.39, 2.40, 2.41, 2.34, 2.35, 2.37, 2.43, 2.44, 2.44a, 2.44b, 2.44d, 2.44e, 2.44f, 2.46, 2.46a, 2.46d, 2.46e, 2.46f, 2.46g, 2.46k, 2.46l, 2.47, 2.48, 2.49, 2.44g, 2.44h, 2.44i, 2.44j, 2.44k, 2.8e, 2.8f, 2.8g, 2.8h, 2.8i, 2.8j, 2.8k, 2.8l, 2.51, 2.52, 2.53, 2.47a, 2.34a, 2.37a, 2.37b, 2.37c, 2.44c, 2.11, 2.12, 2.12a, 2.12b, 2.46b, 2.46c, 2.46h, 2.46i, 2.46j, 2.3a, 2.3, 2.4a, 2.9l, 2.4, 2.7a, 2.7, 2.24, 2.6, 2.45, 2.48a
 
 **Goal:** Anything you model is a real part: it is counted, weighed, checked and sent to the shop.
 
@@ -117,7 +117,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone S: The new screen and drawing in 3D
 
-**Steps:** S1, S2, S3, S12, S12a, S13, S14, 2.16, 2.16a, 2.16c, 2.16d, 2.16e, 2.16b, K1, S4, K1a, 2.41a, 2.50, S13a, S15, S12b, K2, 2.9a, 2.9f, 2.9g, 2.9h, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, S5
+**Steps:** S1, S2, S3, S12, S12a, S13, S14, 2.16, 2.16a, 2.16c, 2.16d, 2.16e, 2.16f, 2.16g, 2.16b, K1, S4, K1a, 2.41a, 2.50, S13a, S15, S12b, K2, 2.9a, 2.9f, 2.9g, 2.9i, 2.9j, 2.9k, 2.9m, 2.9n, 2.9h, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, S5
 
 **Goal:** A Fusion user sits down and already knows the way, and it looks better than anything they have used.
 
@@ -139,7 +139,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone AI: Any AI builds, your shop's rules decide
 
-**Steps:** AI2, AI1, AI3, AI3a, AI4
+**Steps:** AI2, AI1, AI1a, AI3, AI3a, AI3c, AI3d, AI3e, AI3f, AI3b, AI4
 
 **Goal:** You tell your own AI what you want, and your shop's rules say whether it is good.
 
@@ -157,7 +157,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone L: The design library
 
-**Steps:** L1, L1a, L2, L2a, L2b, L2c, L3
+**Steps:** L1, L1a, L2, L2a, L2b, L2c, L2d, L3
 
 **Goal:** You see all your designs at once, fast, wherever the folders are.
 
@@ -177,7 +177,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 3: Sheet metal on screen
 
-**Steps:** 3.1b, 3.1c, 3.1d, 3.1e, 3.1f, 3.1a, 3.1g, 3.1, 3.2, 3.3
+**Steps:** 3.1b, 3.1c, 3.1d, 3.1e, 3.1f, 3.1a, 3.1g, 3.1, 3.1h, 3.2, 3.3
 
 **Goal:** You bend a tray on screen and get the flat file for the laser.
 
@@ -207,7 +207,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 4: First beta, used in our own shop (First beta)
 
-**Steps:** 4.1, 4.17, 4.17a, 4.17b, 4.17c, 4.8, 4.6, 4.14, 4.9, 4.16, 4.13, 4.10, 4.12, 4.11, 4.15, K3, 4.2, 4.5, 4.3, 4.4, 4.7
+**Steps:** 4.1, 4.17, 4.17a, 4.17b, 4.17c, 4.17d, 4.8, 4.6, 4.14, 4.9, 4.16, 4.13, 4.10, 4.12, 4.11, 4.15, K3, 4.2, 4.5, 4.3, 4.4, 4.7
 
 **Goal:** Gerarden designs, checks and sends furniture to the floor in Ivaldi alone.
 
@@ -277,7 +277,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone GP: Go private
 
-**Steps:** GP1, GP2, GP3a, GP3, GP3b, GP4, GP5, GP6, GP7
+**Steps:** GP1, GP2, GP3a, GP3, GP3b, GP3c, GP3d, GP3e, GP3f, GP3g, GP4, GP5, GP6, GP7
 
 **Goal:** The heavy testing is done while test machines are free, then the code becomes private, on Dave's word.
 
