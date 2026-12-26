@@ -48,7 +48,9 @@ export function plateLines(d: DrawnPlate): ViewLines {
 const isRound = (w: number, h: number, r: number) => Math.abs(w - h) < 1e-6 && r >= Math.min(w, h) / 2 - 1e-6;
 
 /** How many of each: "4 x" before a callout when there is more than one. */
-const times = (n: number) => (n > 1 ? `${n} x ` : "");
+export const times = (n: number) => (n > 1 ? `${n} x ` : "");
+/** The width of anything round. */
+export const across = (d: number) => `Ø${dimensionSize(d)}`;
 
 /** Each position once, itself and not rounded, so its exact size prints as the cut list has it. */
 const once = (xs: number[]) => [...new Map(xs.map((x) => [dimensionSize(x), x])).values()].filter((x) => x > 1e-6).sort((a, b) => a - b); // CAD: rounding
@@ -147,7 +149,7 @@ function callouts(d: DrawnPlate): { text: string; from: [number, number] }[] {
   const high = <T extends { x: number; y: number }>(xs: T[]) => [...xs].sort((p, q) => q.y - p.y || p.x - q.x);
   // A round slot is a hole to the shop: called by its diameter, and counted with the holes of its size.
   const round = (d.slots ?? []).filter((o) => isRound(o.w, o.h, o.r));
-  for (const o of high([...(d.holes ?? []), ...round.map((sl) => ({ x: sl.x, y: sl.y, d: sl.w }))])) call(`Ø${fractionWithDecimal(o.d)}`, [o.d], pt(o.x + o.d / 2 * Math.SQRT1_2, o.y + o.d / 2 * Math.SQRT1_2));
+  for (const o of high([...(d.holes ?? []), ...round.map((sl) => ({ x: sl.x, y: sl.y, d: sl.w }))])) call(across(o.d), [o.d], pt(o.x + o.d / 2 * Math.SQRT1_2, o.y + o.d / 2 * Math.SQRT1_2));
   for (const o of high((d.slots ?? []).filter((sl) => !round.includes(sl))))
     call(`${fractionWithDecimal(o.w)} x ${fractionWithDecimal(o.h)} SLOT${o.r > 1e-9 ? `, R ${fractionWithDecimal(o.r)}` : ""}`, [o.w, o.h, o.r], pt(o.x + o.w / 2 - o.r + o.r * Math.SQRT1_2, o.y + o.r * Math.SQRT1_2));
   for (const n of ns) {
@@ -159,7 +161,7 @@ function callouts(d: DrawnPlate): { text: string; from: [number, number] }[] {
   const r = d.r ?? 0, ch = d.chamfer ?? 0;
   if (ch > 1e-9) call(`${fractionWithDecimal(ch)} x 45° CHAMFER TYP`, [ch], pt(ch / 2, d.h - ch / 2));
   // A round plate (a foot pad) is a disc to the shop: its diameter, not its corner radius.
-  else if (r > 1e-9) call(isRound(d.w, d.h, r) ? `Ø${fractionWithDecimal(d.w)}` : `R ${fractionWithDecimal(r)} TYP`, [r, 0], pt(r - r * Math.SQRT1_2, d.h - r + r * Math.SQRT1_2)); // its own callout: a hole as big is not the plate
+  else if (r > 1e-9) call(isRound(d.w, d.h, r) ? across(d.w) : `R ${fractionWithDecimal(r)} TYP`, [r, 0], pt(r - r * Math.SQRT1_2, d.h - r + r * Math.SQRT1_2)); // its own callout: a hole as big is not the plate
   // Each rounded corner of a free outline, from its arc's middle, one callout per radius.
   const o = corners.length ? drawnOutline(d) : undefined;
   // From the highest arc of each radius (then the leftmost), as for holes, so its line crosses the least of the plate.
@@ -176,7 +178,7 @@ function callouts(d: DrawnPlate): { text: string; from: [number, number] }[] {
   const c0 = loop[0]?.kind === "arc" ? loop[0].c : undefined;
   const disc = c0 !== undefined && arcs.every((g) => Math.abs(g.rr - arcs[0]!.rr) < 1e-6)
     && loop.every((g) => g.kind === "arc" && Math.hypot(g.c[0] - c0[0], g.c[1] - c0[1]) < 1e-6);
-  if (disc) { const g = high(arcs)[0]!; call(`Ø${fractionWithDecimal(2 * g.rr)}`, [g.rr, 0], pt(g.x, g.y)); }
+  if (disc) { const g = high(arcs)[0]!; call(across(2 * g.rr), [g.rr, 0], pt(g.x, g.y)); }
   else for (const g of high(arcs)) call(`R ${fractionWithDecimal(g.rr)}`, [g.rr], pt(g.x, g.y));
   return [...sizes.values()].map((c) => ({ text: `${times(c.n)}${c.text}`, from: c.from }));
 }

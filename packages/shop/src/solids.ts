@@ -4,14 +4,14 @@
 import { EPS, SMALLEST } from "@gerarden-cad/core/drawn-common";
 import { activeRules } from "@gerarden-cad/core/rules/active";
 import { cross, decimal, fraction, fractionWithDecimal, loopArea, narrowest, plateFits, Refusal, segPoints, STOCK, type DrawnStep, type P2, type Seg, type SheetStock, type SolidPart } from "@gerarden-cad/core";
-import { boxOf, replayDrawn, volumeOf, type Built } from "@gerarden-cad/brep";
+import { boxOf, type extrudeFeatures, replayDrawn, volumeOf, type Built } from "@gerarden-cad/brep";
 import { MIN_WEB, profile, thinnestWeb, type Profile } from "./dxf.ts";
 
 export type Shape = Built["shape"];
 /** A solid the laser cuts: the sheet it is cut from and its outline. */
 export interface Flat { stock: string; label: string; profile: Profile }
-/** line: its line on the lists. shapes: one, or each body of a bought part. flat, or why not: only for a part we make. */
-export interface ShopSolid { line: SolidPart; shapes: Shape[]; flat?: Flat; notFlat?: string }
+/** line: its line on the lists. shapes: one, or each body of a bought part. flat, or why not, and steps, those it was built by and those of each part used up in it: only for a part we make. */
+export interface ShopSolid { line: SolidPart; shapes: Shape[]; flat?: Flat; notFlat?: string; steps?: ReturnType<typeof extrudeFeatures>[string] }
 
 /** A solid's name as every 3D file has it: "Modelled / Block". */
 export const solidName = (s: ShopSolid) => `${s.line.assembly} / ${s.line.name}`;
@@ -26,13 +26,14 @@ export function shopSolids(drawn: readonly DrawnStep[], lines: readonly SolidPar
   const made = lines.some((l) => !l.bought) ? replayDrawn(drawn) : undefined, replayed = new Map(made ? Array.from(made) : []);
   return lines.flatMap((line): ShopSolid[] => {
     if (line.bought) { const shapes = bought.get(line.name); return shapes ? [{ line, shapes }] : []; }
-    const shape = replayed.get(line.name)?.body, box = line.box;
+    const part = replayed.get(line.name), shape = part?.body, box = line.box;
     // What goes to the shop is what was measured and checked, or nothing goes.
     if (!shape || line.volume === null || !box || Math.abs(volumeOf(shape) - line.volume) > 1e-6 * line.volume || boxOf(shape).some((x, i) => Math.abs(x - box[i]!) > 1e-5)) { // CAD: a share of the volume, and inches
       throw new Refusal(`"${line.name}" did not come out as the solid that was measured and checked, so nothing was made. Nothing was written.`);
     }
     const flat = flatOf(shape, line);
-    return [{ line, shapes: [shape], ...(typeof flat === "string" ? { notFlat: flat } : { flat }) }];
+    const steps = [part!, ...(part!.consumed ?? [])].flatMap((p) => p.steps).flatMap((s) => (s.status === "ok" ? [s.feature] : []));
+    return [{ line, shapes: [shape], steps, ...(typeof flat === "string" ? { notFlat: flat } : { flat }) }];
   });
 }
 

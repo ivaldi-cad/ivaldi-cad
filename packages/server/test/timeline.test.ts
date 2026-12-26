@@ -4,10 +4,11 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { buildDesign, checkDesign } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import { isSolid } from "@gerarden-cad/geom";
 import { start, designs } from "../src/server.ts";
-import { timeline } from "../src/timeline.ts";
+import { solidsOf } from "../src/solids.ts";
+import { stepWords, timeline } from "../src/timeline.ts";
 
 let server: http.Server;
 let base = "";
@@ -94,4 +95,25 @@ test("a step or a marker that cannot be used is refused before anything is built
 test("an empty place in the list of steps is refused, not stepped over", async () => {
   const step = { op: "extrude", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [0, 0, 1, 1] } }, depth: 1, mode: "new" };
   await assert.rejects(timeline({ features: [step, , step] }), /^.*Step 2: this is not a step this program knows: op is \(nothing\)/);
+});
+
+test("a drilled step says its counterbore or countersink in the parts list, a row's and a mirror's too, and a plain one says what it said (step 2.8k)", async () => {
+  const block = T.rectangle(T.newSketch("Outline", "top", [0, 0, 1]), [0, 0], [6, 4]).sketch, bolt = T.circle(T.newSketch("Bolt", "top", [0, 0, 1]), [1, 1], [1.25, 1]).sketch;
+  const words = async (more: object) => {
+    const drawn = [block, { kind: "extrude", name: "Block", sketch: "Outline", distance: 1 }, bolt, { kind: "hole", name: "Drill", sketch: "Bolt", into: "Block", depth: "through", ...more }];
+    const { solids } = await solidsOf({ design: { schema: SCHEMA, customer: "Shop Stock", job: "Words", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } });
+    assert.equal(solids[0]!.steps[1]!.status, "ok", solids[0]!.steps[1]!.message);
+    return solids[0]!.steps[1]!.words;
+  };
+  const sink = { countersink: { d: 1 } }, bore = { counterbore: { d: 0.875, depth: 0.375 } };
+  assert.equal(await words({}), "Drill 1 hole through");
+  assert.equal(await words({ depth: 0.4375 }), "Drill 1 hole 0.4375 in deep");
+  assert.equal(await words(sink), "Drill 1 hole through, countersink 1 in at 82 degrees");
+  assert.equal(await words({ countersink: { d: 1, angle: 90 } }), "Drill 1 hole through, countersink 1 in at 90 degrees");
+  assert.equal(await words({ ...bore, depth: 0.75 }), "Drill 1 hole 0.75 in deep, counterbore 0.875 in x 0.375 in deep");
+  assert.equal(await words({ ...sink, copies: { row: { n: 3, step: [1.5, 0, 0] } } }), "Drill 3 holes through (row), countersink 1 in at 82 degrees");
+  assert.equal(await words({ ...bore, mirror: { axis: "x", at: 3 } }), "Drill 2 holes through (mirror at x = 3 in), counterbore 0.875 in x 0.375 in deep");
+  const plane = { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, 0, 1] } as const, hole = { op: "hole", plane, x: 1, y: 1, d: 0.5, depth: "through" } as const;
+  assert.deepEqual([stepWords(hole as never), stepWords({ ...hole, sink: { d: 1, angle: 90 } } as never), stepWords({ ...hole, depth: 0.75, bore: { d: 1, depth: 0.25 } } as never)],
+    ["Hole 0.5 in, through", "Hole 0.5 in, through, countersink 1 in at 90 degrees", "Hole 0.5 in, 0.75 in deep, counterbore 1 in x 0.25 in deep"]);
 });

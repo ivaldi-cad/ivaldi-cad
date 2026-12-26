@@ -8,6 +8,7 @@ import { modelledOf, solidSizes, type Shape, type ShopSolid } from "@gerarden-ca
 import { VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { clearNumbers } from "./clear.ts";
 import { DIM, sides } from "./dims.ts";
+import { holeNotes } from "./holes.ts";
 import { PAGE_H } from "./sheet.ts";
 import { at, noScale, project, ptPerInch, SCALES, type Placed } from "./views.ts";
 
@@ -35,7 +36,7 @@ const ROOM = { name: 22, edge: 30 }; // CAD: points under a view for its name, a
 
 /**
  * One solid's sheet.
- * shortcut: overall sizes only, never larger than life; size each hole and step when the shop makes one from its sheet and not from its STEP file.
+ * shortcut: overall sizes, and the drilled holes in words, never larger than life; say where each hole is when the shop makes one from its sheet and not from its STEP file.
  */
 export function solidSheet([s]: readonly ShopSolid[]): ViewSheet {
   return threeViews([s!.shapes[0]!], () => new Refusal(`"${s!.line.name}" does not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}; model it in smaller pieces.`));
@@ -75,12 +76,13 @@ const lb = ({ line: s }: ShopSolid) => (s.weightLb === null ? `weight not known:
 const names = (g: readonly ShopSolid[]) => g.map((s) => s.line.name).join(", ");
 
 export function solidNotes(g: readonly ShopSolid[], qty: number, per: string): string[] {
-  const s = g[0]!, [w, d, h] = solidSizes(s.line);
+  const s = g[0]!, [w, d, h] = solidSizes(s.line), holes = holeNotes(g);
   return [
     `${names(g)}: ${s.line.material}, ${w} W x ${d} D x ${h} H overall, ${lb(s)}${g.length > 1 ? " each" : ""}. QTY ${g.length} PER ${per}, BUILD ${g.length * qty}.`,
     ...(s.flat || s.line.made === "not known" ? [] : [`How it is made: ${s.line.made}.`]),
     s.flat ? `Cut on the laser from ${s.flat.label}: its outline is in the Laser folder.` : `Not in the laser files: ${s.notFlat}.`,
-    "Overall sizes only. Take every other size from the STEP file in Exports.",
+    ...holes,
+    holes.length ? "Overall sizes and drilled holes only. Take every other size, and where each hole is, from the STEP file in Exports." : "Overall sizes only. Take every other size from the STEP file in Exports.",
   ];
 }
 

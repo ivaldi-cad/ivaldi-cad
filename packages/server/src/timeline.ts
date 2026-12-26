@@ -2,7 +2,7 @@
 // computer, not in the page, so the page sends a design and a part (to open it up into features) or a feature list
 // (to replay it) and gets each step's status and its plain words back. Nothing is read from or written to disk.
 // Step 2.37a: in the server this runs on threads beside the program (modeller.ts), so nobody waits behind a long build.
-import { buildDesign, checkDesign, Refusal } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, COUNTERSINK, decimal, Refusal, type DrawnHoleStep } from "@gerarden-cad/core";
 import { isSolid } from "@gerarden-cad/geom";
 import { askBeside, beside } from "./modeller.ts";
 
@@ -17,17 +17,21 @@ export interface TimelineAnswer { part?: string; features: Feature[]; steps: Ste
 export const MOST_STEPS = 200;
 
 const inches = (n: number) => `${Math.round(n * 10000) / 10000} in`;
-/** One step in plain words, for its chip on the timeline. */
-export function stepWords(f: Feature): string {
+/** A hole's wider top in words, after the hole's own. */
+const top = (bore?: { d: number; depth: number }, sink?: { d: number; angle?: number }) =>
+  bore ? `, counterbore ${inches(bore.d)} x ${inches(bore.depth)} deep` : sink ? `, countersink ${inches(sink.d)} at ${decimal(sink.angle ?? COUNTERSINK.angle)} degrees` : "";
+/** One step in plain words, for its chip on the timeline. A drawn hole's wider top comes with its step (brep extrudeFeatures). */
+export function stepWords(f: Feature & Pick<DrawnHoleStep, "counterbore" | "countersink">): string {
   switch (f.op) {
     case "extrude": return f.mode === "cut" ? `Cut ${inches(f.depth)} deep` : f.mode === "join" ? `Add ${inches(f.depth)}` : f.mode === "intersect" ? `Keep only the overlap, ${inches(f.depth)}` : `Push out ${inches(f.depth)}`;
     case "revolve": return f.mode === "cut" ? "Cut by turning" : "Turn into a solid";
-    case "hole": return `Hole ${inches(f.d)}${f.depth === "through" ? ", through" : `, ${inches(f.depth)} deep`}`;
+    case "hole": return `Hole ${inches(f.d)}${f.depth === "through" ? ", through" : `, ${inches(f.depth)} deep`}${top(f.bore, f.sink)}`;
     case "drill": {
-      if (f.mirror) return `Drill 2 holes through (mirror at ${f.mirror.axis} = ${inches(f.mirror.at)})`;
-      if (f.copies) return `Drill ${f.copies.row.n} holes through (row)`;
+      const wider = top(f.counterbore, f.countersink);
+      if (f.mirror) return `Drill 2 holes through (mirror at ${f.mirror.axis} = ${inches(f.mirror.at)})${wider}`;
+      if (f.copies) return `Drill ${f.copies.row.n} holes through (row)${wider}`;
       const count = f.circles.length;
-      return `Drill ${count} ${count === 1 ? "hole" : "holes"}${f.depth === "through" ? " through" : ` ${inches(f.depth)} deep`}`;
+      return `Drill ${count} ${count === 1 ? "hole" : "holes"}${f.depth === "through" ? " through" : ` ${inches(f.depth)} deep`}${wider}`;
     }
     case "loft": return "Loft between sections";
     case "sweep": return "Sweep along a path";
