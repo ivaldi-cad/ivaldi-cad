@@ -124,6 +124,13 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit): DrawnStep[] {
         return c;
       });
     };
+    // How far in from the sides of its face a plate or a sketch stands (step 2.9g).
+    if ((o.kind === "plate" || o.kind === "sketch") && typeof o.on === "object" && o.on) o.on = Object.fromEntries(Object.entries(o.on).map(([k, v]) => {
+      if (typeof v !== "object" || !v) return [k, v];
+      const c = { ...v } as Record<string, unknown>;
+      one(c, "in", `${nm} ${k}`);
+      return [k, c];
+    }));
     if (o.kind === "member") { vec(o, "from", nm); vec(o, "to", nm); }
     else if (o.kind === "plate" && !("sketch" in o)) {
       for (const k of ["w", "h", "r", "chamfer"]) one(o, k, nm);

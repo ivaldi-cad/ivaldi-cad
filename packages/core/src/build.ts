@@ -5,6 +5,7 @@ import type { Part } from "./part.ts";
 import { resolveSizes } from "./sizes.ts";
 import { templateKind } from "./kind.ts";
 import { drawnParts } from "./drawn.ts";
+import { standing } from "./sketch-face.ts";
 import { keepSolids } from "./solids.ts";
 import { walk, type StepInfo } from "./steps.ts";
 import { oneReading } from "./templates/geom.ts";
@@ -36,7 +37,9 @@ const LINES: Record<string, (params: Record<string, unknown>, parts: readonly Pa
 };
 
 export function buildDesign(input: unknown): Build & { design: Design } {
-  return buildFrom(resolveSizes(checkDesign(input)).design);
+  const { design } = resolveSizes(checkDesign(input)); // it has refused one that lost its face
+  const drawn = design.drawn && standing(design.drawn).drawn;
+  return buildFrom(drawn === design.drawn ? design : { ...design, drawn });
 }
 
 /**

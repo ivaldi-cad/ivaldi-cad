@@ -454,7 +454,7 @@ test("an unknown key on a drawn plate or member, or inside a hole, slot, notch o
     [{ ...member, rotation: 90 }, /"Rail": a drawn member has no "rotation"; did you mean "turn"\?/],
     [{ ...member, Ends: ["square", "square"] }, /a drawn member has no "Ends"; did you mean "ends"\?/],
     // No key near it: the keys it takes, not a guess.
-    [{ ...PLATE, id: 3 }, /"Mounting Plate 4x4": a drawn plate has no "id"; it takes kind, name, stock, plane, at, w, h, r, holes, slots, finish, color, assembly, toward, chamfer, notches, shape, grain, sketch and off\./],
+    [{ ...PLATE, id: 3 }, /"Mounting Plate 4x4": a drawn plate has no "id"; it takes kind, name, stock, plane, at, w, h, r, holes, slots, finish, color, assembly, toward, chamfer, notches, shape, grain, sketch, on and off\./],
     [{ ...PLATE, qty: 3 }, /a drawn plate has no "qty"; it takes kind, name/],
     [{ ...PLATE, thickness: 0.25 }, /a drawn plate has no "thickness"; did you mean "stock", which sets its thickness\?/],
     [{ ...member, length: 24 }, /"Rail": a drawn member has no "length"; it takes kind, name, stock, from, to, turn, finish, color, assembly, ends and off\./],

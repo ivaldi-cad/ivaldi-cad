@@ -41,6 +41,7 @@ const SOLIDS: Record<string, Record<string, number>> = {
   "26-combine-cut-and-intersect.json": { Block: 6 * 4 * 2 - 2 * 2 * 2, Slab: PI / 2 * 4 },
   "28-bought-parts-and-a-sketch-from-a-file.json": { Caster: 4 * 2 * 1 - PI / 4, "Caster 2": 4 * 2 * 1 - PI / 4 },
   "29-block-and-plate-from-a-dxf.json": { Block: 6 * 4 * 1 },
+  "30-standing-on-a-moved-face.json": { Block: 6 * 4 * 1.5 - PI * 0.25 ** 2 * 1.5 },
 };
 /**
  * Since step 2.8c the checks cover the modelled parts too. Worked by hand from where they stand: these files hold two parts with

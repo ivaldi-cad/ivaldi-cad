@@ -5,6 +5,7 @@ import { checkDesign, Refusal, type Design } from "./design.ts";
 import { KeptRefusal } from "./refusal.ts";
 import { activeRules } from "./rules/active.ts";
 import { resolveSizes } from "./sizes.ts";
+import { isHeld, standsOn } from "./sketch-face.ts";
 import { waitsWords } from "./words/steps.ts";
 export { waitsWords };
 
@@ -30,7 +31,7 @@ const lipsOf = (design: Design): DrawnStep[] => (design.drawn ?? []).filter((s) 
  */
 export const stepList = (design: Design): StepInfo[] => walk(design).infos;
 
-/** Every step's line, and the drawn list as a build can take it: sizes worked out, each step that did not build turned off (so it keeps its place and role). */
+/** Every step's line, and the drawn list as a build can take it: sizes worked out, each step that stands on a face in its place, each step that did not build turned off (so it keeps its place and role). */
 export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } {
   const drawn = design.drawn ?? [];
   resolveSizes({ ...design, drawn: [] });
@@ -52,13 +53,12 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
     };
     out.push({ ...raw, off: true } as DrawnStep); // replaced below when the step builds
     if (isOff(raw)) return info("off");
-    // The sketch it is made from, then the extrude a join or cut changes: the first that did not build is what it waits on.
+    // The sketch it is made from, then the extrude a join or cut changes, then the solid it stands on: the first that did not build is what it waits on.
     const into = (raw as { into?: unknown }).into;
-    const need = [needs(raw), typeof into === "string" ? into : undefined, raw.kind === "combine" ? raw.tool : undefined].find((n) => n !== undefined && done.get(n) && done.get(n)!.state !== "built"), was = need === undefined ? undefined : done.get(need);
+    const need = [needs(raw), typeof into === "string" ? into : undefined, raw.kind === "combine" ? raw.tool : undefined, ...standsOn(raw, drawn)].find((n) => n !== undefined && done.get(n) && done.get(n)!.state !== "built"), was = need === undefined ? undefined : done.get(need);
     if (was) return info("waits", { waitsOn: need!, why: waitsWords(need!, was.state) });
     try {
-      const step = resolved(design, raw);
-      checkDrawn([...built, step], activeRules());
+      const step = checkDrawn([...built, resolved(design, raw)], activeRules()).at(-1)!;
       built.push(step);
       out[out.length - 1] = step;
       return info("built");
@@ -86,10 +86,10 @@ export function checkKept(input: unknown): Design {
     if (!stuck(i)) return;
     const alone: DrawnStep[] = [], seen = new Set<DrawnStep>();
     const add = (s: DrawnStep) => {
-      if (seen.has(s)) return;
+      if (seen.has(s)) { if (!alone.some((x) => x.name === s.name)) throw strict; return; } // a ring: none of them can be the first
       seen.add(s);
       const { into, tool } = s as { into?: unknown; tool?: unknown };
-      for (const need of [needs(s), into, tool]) { const found = list.find((x) => x.name === need); if (found) add(found); }
+      for (const need of [needs(s), into, tool, ...standsOn(s, list)]) { const found = list.find((x) => x.name === need); if (found) add(found); }
       alone.push(s === step ? s : { ...s, off: false } as DrawnStep);
     };
     add(step);
@@ -104,11 +104,30 @@ export function checkKept(input: unknown): Design {
   return design;
 }
 
-/** What a save asks beside checkKept (step 2.46g): the sides of the plates, on or off, against the design it was opened from. */
+/** What a save asks beside checkKept (step 2.46g): the sides of the plates, on or off, against the design it was opened from. And (step 2.9g) that nobody typed a place that does nothing. */
 export function checkRange(old: Design, next: Design): void {
   // One whose sizes cannot be worked out stays as typed: its name still counts, and nothing is measured against it.
   const sized = (design: Design) => (design.drawn ?? []).map((s) => { try { return resolved(design, s); } catch (e) { if (e instanceof Refusal) return s; throw e; } });
-  checkSides(sized(old), sized(next));
+  const was = sized(old), now = sized(next);
+  checkSides(was, now);
+  // The face decides where a step that stands on one is, so a new "at" typed beside the same "on" would be lost without a word.
+  now.forEach((s, i) => {
+    const o = was.findIndex((x) => x.name === s.name), same = (k: "on" | "at", a: object = old.drawn![o]!, b: object = next.drawn![i]!) => JSON.stringify((a as Record<string, unknown>)[k]) === JSON.stringify((b as Record<string, unknown>)[k]);
+    if (o < 0 || (s.kind !== "plate" && s.kind !== "sketch") || !("on" in s) || !s.on || !same("on") || same("at") || same("at", was[o], s)) return;
+    const { face, ...sides } = s.on;
+    throw new Refusal(`"${s.name}" stands on ${face}, which decides its place, so a new "at" does nothing. Change how far in it is from ${Object.values(sides).map((v) => v.from).join(" and ")}, or take "on" out to place it by hand.`);
+  });
+}
+
+/** Each step that stands on a face and is somewhere else now, though nobody changed what it stands on: from where, and to where. The file's own "at" says nothing of it. */
+export function carried(before: Design, after: Design): { path: string; from: number[]; to: number[] }[] {
+  if (!after.drawn?.some(isHeld)) return [];
+  const was = new Map(walk(before).drawn.map((s, i) => [s.name, { s, on: JSON.stringify((before.drawn![i] as { on?: unknown }).on) }]));
+  return walk(after).drawn.flatMap((s, i) => {
+    const o = was.get(s.name);
+    if (!isHeld(s) || !o || !isHeld(o.s) || o.on !== JSON.stringify((after.drawn![i] as { on?: unknown }).on) || JSON.stringify(o.s.at) === JSON.stringify(s.at)) return [];
+    return [{ path: `drawn[${JSON.stringify(s.name)}].carried`, from: o.s.at, to: s.at }];
+  });
 }
 
 /**
@@ -122,7 +141,7 @@ export function canMove(list: readonly DrawnStep[], from: number, to: number): v
   const moved = list[from]!, rest = list.filter((_, i) => i !== from);
   const at = to > from ? to - 1 : to; // its place among the others
   const inputs = (s: DrawnStep): [name: unknown, how: string][] => s.kind === "combine" ? [[s.into, "is made from"], [s.tool, "is made from"]]
-    : [[needs(s), "is made from"], [(s as { into?: unknown }).into, "changes"]];
+    : [[needs(s), "is made from"], [(s as { into?: unknown }).into, "changes"], ...standsOn(s, list).map((n): [string, string] => [n, "stands on"])];
   for (const [need, how] of inputs(moved)) {
     const place = need === undefined ? -1 : rest.findIndex((s) => s.name === need);
     if (place >= at && place < from) throw new Refusal(`${moved.name} ${how} ${need}, so it stays after ${need}.`);

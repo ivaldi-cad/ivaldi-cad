@@ -21,6 +21,7 @@ import bends from "./bends.json" with { type: "json" };
 import { loadBendTable } from "./bend.ts";
 import { flangePart } from "./flange-part.ts";
 import { checkMaterials } from "./solids.ts";
+import { onItsFace, type StandsOn } from "./sketch-face.ts";
 import type { Flange } from "./sheet.ts";
 
 export { planeFrame, type SketchPlane } from "./drawn-common.ts";
@@ -42,6 +43,8 @@ export interface DrawnPlate {
   off?: boolean;
   /** The thickness comes toward the viewer instead of going away, so the plate sits on the face it is drawn against. */
   toward?: boolean;
+  /** The face of a solid it stands on and goes with (step 2.9g); it decides the place, "at" only says where it was drawn last. */
+  on?: StandsOn;
   /** Each corner cut off at 45 degrees, this far along each edge (END-RESULT B9); instead of a corner radius. */
   chamfer?: number;
   /** Square notches cut into the edges (END-RESULT B9). */
@@ -127,7 +130,7 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 
 // QA BUG-09: the keys each entry may have. Anything else is a misspelling (a "hole" for "holes" would send a plate to
 // the laser without its holes), refused by name with the key it most likely means.
-const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
+const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "on", "off"] as const;
 const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "material", "off"] as const;
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "material", "off"] as const;
 const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off", "copies", "mirror", "counterbore", "countersink"] as const;
@@ -160,16 +163,18 @@ const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
  * naming what is wrong and where. The timeline looks at one step, the last of the list it gives, those before it checked
  * already: `lips` is then every lip of the design, and those on that step's plate count for the size of its flat.
+ * Gives the list back with every step that stands on a face in its place.
  */
-export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN, lips?: readonly DrawnStep[]): DrawnStep[] {
-  if (!Array.isArray(list)) throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches.`);
+export function checkDrawn(given: unknown, rules: RuleSet = GERARDEN, lips?: readonly DrawnStep[]): DrawnStep[] {
+  if (!Array.isArray(given)) throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches.`);
+  const list = [...given] as unknown[], outlines = new Map();
   // QA CODE-07: names compared as the laser files are, without regard to case, so "Tab" and "tab" are refused here. A
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
   const names = new Map<string, { name: string; kind: DrawnStep["kind"] }>();
   // QA CODE-06: each kind counted on its own, so the first member is member 1 wherever it sits in the list.
   const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, hole: 0, flange: 0, fillet: 0, chamfer: 0, combine: 0, shell: 0, bought: 0 };
   list.forEach((x, i) => {
-    const d = x as Record<string, unknown>;
+    let d = x as Record<string, unknown>;
     const at = `Drawn part ${i + 1}`;
     if (!isObject(d)) throw new Refusal(`${at} must be an object.`);
     if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "hole" && d.kind !== "flange" && d.kind !== "fillet" && d.kind !== "chamfer" && d.kind !== "combine" && d.kind !== "shell" && d.kind !== "bought") {
@@ -199,6 +204,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN, lips?: read
     if (d.off !== undefined && typeof d.off !== "boolean") throw new Refusal(`${what}: "off" is yes or no (true or false).`);
     // A turned-off step builds nothing, so it is checked when it is turned on (a plate that names it says so, sketchBefore).
     if (d.off === true) return;
+    if (kind === "sketch" || (kind === "plate" && !Object.hasOwn(d, "sketch"))) list[i] = d = onItsFace(d as unknown as DrawnPlate, list.slice(0, i) as DrawnStep[], outlines) as unknown as Record<string, unknown>;
     if (kind === "sketch") { checkSketch(what, d); return; }
     if (kind === "bought") { checkBought(what, d); return; }
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
@@ -372,7 +378,7 @@ function plateLooks(what: string, s: Stock, d: Record<string, unknown>): void {
 /** What a plate made from a sketch takes from its sketch: each size key with its word, in the order they are named. */
 const FROM_SKETCH_SIZES = [["w", "width"], ["h", "height"], ["r", "corner radius"], ["chamfer", "chamfer"], ["notches", "notches"], ["shape", "corners"]] as const;
 /** And where it sits. */
-const FROM_SKETCH_PLACE = ["plane", "at", "toward"] as const;
+const FROM_SKETCH_PLACE = ["plane", "at", "toward", "on"] as const;
 /** "a, b or c". */
 const orListed = (xs: readonly string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}` : xs.join(""));
 
