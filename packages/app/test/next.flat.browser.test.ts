@@ -33,7 +33,7 @@ const shows = async (p: Page, name: string, w: number, h: number) => {
 };
 const none = async (p: Page, says: RegExp) => { await pane(p, "panel").getByRole("status").filter({ hasText: says }).waitFor(); assert.equal(await drawing(p).count(), 0, "no flat stands beside those words"); };
 const step = (p: Page, name: string) => p.locator(`.rule [data-step="${name}"]`);
-const card = (p: Page) => p.locator(".nx .card");
+const card = (p: Page) => p.locator(".nx .stepcard");
 const active = (p: Page) => p.evaluate(() => document.activeElement?.textContent ?? "");
 /** Presses it: by the mouse, or with the keyboard on it. */
 const press = async (p: Page, what: ReturnType<Page["locator"]>, look: Look) => { if (look === "light") await what.click(); else await what.press("Enter"); await frames(p); };

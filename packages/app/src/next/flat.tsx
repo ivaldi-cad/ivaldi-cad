@@ -80,7 +80,7 @@ function Card({ c, s, name, children }: { c: Ctx; s: Screen; name: string; child
   }, []);
   // The line of words stands over the card, however high that is.
   useLayoutEffect(() => { const el = ref.current!; el.parentElement!.style.setProperty("--card", `${el.offsetHeight}px`); });
-  return <section class="ui card" role="dialog" aria-label={name} ref={ref}><h2>{name}</h2>{c.outdated && <p class="warn">{CHANGED}.</p>}{children}<div class="btns"><button onClick={() => s.setPop(null)}>Close</button></div></section>;
+  return <section class="ui stepcard" role="dialog" aria-label={name} ref={ref}><h2>{name}</h2>{c.outdated && <p class="warn">{CHANGED}.</p>}{children}<div class="btns"><button onClick={() => s.setPop(null)}>Close</button></div></section>;
 }
 
 function FlangeCard({ c, s, d }: { c: Ctx; s: Screen; d: Flange }) {
