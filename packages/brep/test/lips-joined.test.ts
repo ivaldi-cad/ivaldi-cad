@@ -82,6 +82,18 @@ test("a lip that ends a hair from the line of a bend that stops elsewhere keeps 
     assert.deepEqual(named([plate(20, 12, "sheet 11ga", more), ...list]), "holes" in more ? [...faces, "hole"].sort() : faces);
 });
 
+test("a slot's wall a hair from the line of a bend moves onto it only where that bend runs to the corner", () => {
+  // The left lip stops 0.3588007 in short, so its slot's wall is at Y 0.3588007 - 0.1196 = 0.2392007. The front bend starts at Y 0.2392.
+  const wall = (from: number) => {
+    const s = foldedSolid(bent([plate(20, 12, "sheet 11ga"), lip("bottom", "up", 90, { from }), lip("left", "down", 90, { to: 0.3588007 })]).geom, true);
+    assert.deepEqual(look(s).slice(0, 2), [1, true]);
+    const ys = s.edges.flatMap((e) => [e.startPoint.y, e.endPoint.y]);
+    return [0.2392, 0.2392007].map((y) => ys.some((v) => Math.abs(v - y) < 1e-8));
+  };
+  assert.deepEqual(wall(0), [true, false], "the front lip runs to the corner");
+  assert.deepEqual(wall(2), [true, true], "it stops 2 in short, so the wall stays");
+});
+
 test("a lip no higher than where its own bend ends has no straight leg, and folds into one valid solid", () => {
   // At 90 degrees the bend ends 0.2392 up. The two lips are the arcs at half the thickness, 1.5 t round, and the left one's leg.
   const t = 0.1196, s = 2 * t, arc = Math.PI / 2 * 1.5 * t;
