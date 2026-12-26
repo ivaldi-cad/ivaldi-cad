@@ -3,12 +3,16 @@
 // in a clone of Gerarden's two files.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import gerarden from "../src/rules/gerarden.json" with { type: "json" };
 import sources from "../src/rules/gerarden.sources.json" with { type: "json" };
 import { ALWAYS_RUN, CHECK_IDS, GERARDEN, loadRuleSet, NUMBER_SCHEMA, Refusal, STOCK } from "../src/index.ts";
 import { useRules } from "../src/rules/active.ts";
 import { Waiting } from "../src/rules/load.ts";
 import { STOCK_NUMBERS } from "../src/rules/schema.ts";
+import { readSet } from "../src/rules/store.ts";
 
 const EM = String.fromCharCode(0x2014);
 type J = Record<string, any>;
@@ -152,6 +156,48 @@ test("rules: unknown check, duplicate, fields, always-run off", () => {
   bad((s) => { ruleOf(s, "carcass.toe").expected = "2"; }, "carcass.toe", /field "expected"/);
   bad((s) => { ruleOf(s, "base.z0").on = false; }, "base.z0", /runs on every set; it cannot be switched off/);
   bad((s) => { s.rules = {}; }, "rules", /must be a list/);
+});
+// Step AI3e. What a person types to approve a change is trimmed, so a code with spaces round it was one nobody could type.
+const ROUND = ["   ", " R16", "R16 ", "\u00a0R16"], ENDS = ["\tR16", "R16\n", "R16\r\n", "\t"];
+/** The change is refused by the loader, and as a shop's file on the line of the code itself. */
+const badCode = (put: (s: J, code: string) => void, where: string, tail: string) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-rule-code-")), file = path.join(dir, "shop.json");
+  try {
+    for (const code of [...ROUND, ...ENDS]) {
+      const s = set(); put(s, code);
+      const text = JSON.stringify(s, null, 2), line = text.slice(0, text.indexOf(`: ${JSON.stringify(code)}`)).split("\n").length;
+      const said = ROUND.includes(code) ? `Rule set gerarden: ${where} is "${code}"; write the rule code with no spaces round it${tail}.` : `Rule set gerarden: ${where} has a character that does not print; write it in plain letters.`;
+      fs.writeFileSync(file, text);
+      assert.throws(() => loadRuleSet(s), (e: unknown) => e instanceof Refusal && e.message === said, said);
+      assert.throws(() => readSet(file), { message: `${said} That is line ${line} of "${file}".` });
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+test("a number's code that is blank or has spaces round it is refused with its line; none, and spaces inside, are not", () => {
+  badCode((s, code) => { s.numbers.TOE.rule = code; }, "numbers.TOE.rule", ', or "" for none');
+  badCode((s, code) => { const e = s.numbers.TOE; delete e.value; e.status = "waiting"; e.rule = code; }, "numbers.TOE.rule", ', or "" for none');
+  for (const code of ["", "R1, R2", "CG wall"]) assert.equal(loads((s) => { s.numbers.TOE.rule = code; }).entry("TOE").rule, code);
+});
+test("a machine's code that is blank or has spaces round it is refused with its line", () => {
+  badCode((s, code) => { s.machines.saw.SAW_KERF.rule = code; }, "machines.saw.SAW_KERF.rule", ', or "" for none');
+  badCode((s, code) => { s.machines.laser.LASER_SHEET_W.rule = code; }, "machines.laser.LASER_SHEET_W.rule", ', or "" for none');
+});
+test("a check's code that is blank or has spaces round it is refused with its line, on, off or always run", () => {
+  badCode((s, code) => { ruleOf(s, "door.catch").code = code; }, 'rule "door.catch" code', "");
+  badCode((s, code) => { Object.assign(ruleOf(s, "door.catch"), { code, on: false }); }, 'rule "door.catch" code', "");
+  badCode((s, code) => { ruleOf(s, "base.z0").code = code; }, 'rule "base.z0" code', "");
+});
+test("a check with no code, or one that is not text, is refused on the line of the code, or of the check when it has none", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-rule-code-")), file = path.join(dir, "shop.json");
+  try {
+    for (const code of ["", 7, undefined]) {
+      const s = set(); ruleOf(s, "door.catch").code = code;
+      const text = JSON.stringify(s, null, 2), lines = text.split("\n"), check = lines.findIndex((l) => l.includes('"check": "door.catch"'));
+      const line = code === undefined ? lines.lastIndexOf("    {", check) + 1 : lines.findIndex((l, i) => i > check && l.includes('"code":')) + 1;
+      fs.writeFileSync(file, text);
+      assert.throws(() => readSet(file), (e: unknown) => e instanceof Refusal && /needs its code/.test(e.message) && e.message.endsWith(`That is line ${line} of "${file}".`), String(code));
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test("name places", () => {
   const named = (name: string) => (s: J) => { ruleOf(s, "carcass.toe").name = name; };
