@@ -209,7 +209,7 @@ export function replayDrawn(given: readonly DrawnStep[], trial = false) {
   const lies = (sk: DrawnSketch, f: DrawnFeature) => (feet: Footing) => (f.op === "drill" ? holesOff(sk, feet, everyHole(f), openAt(sk.on!.face)) : isOver(slabOn(sk, feet.looks), feet) ? undefined : noneOf(sk, "its outline"));
   /** How far from a place its face is open already: the widest hole drilled before down the very same line. */
   const openAt = (face: string) => (at: Vec3) => {
-    const part = owner(face), drills = [...part.steps, ...(part.consumed ?? []).flatMap((c) => c.steps)].flatMap(({ status, feature: f }) => (status === "ok" && f.op === "drill" ? [f as DrawnFeature & Drill] : []));
+    const part = owner(face), drills = [...part.steps, ...(part.consumed ?? []).flatMap((c) => c.steps)].flatMap(({ feature: f }) => (f.op === "drill" ? [f as DrawnFeature & Drill] : []));
     return Math.max(0, ...drills.flatMap((f) => { const { origin, x, normal } = f.plane, y = cross(normal, x), rel = at.map((v, k) => v - origin[k]!), [u, v] = [x, y].map((a) => rel[0]! * a[0] + rel[1]! * a[1] + rel[2]! * a[2]);
       return everyHole(f).filter((c) => Math.hypot(c.x - u!, c.y - v!) <= SAME).map((c) => Math.max(c.d, f.counterbore?.d ?? 0, f.countersink?.d ?? 0) / 2); })); // CAD: a radius is half a diameter
   };
@@ -225,7 +225,7 @@ export function replayDrawn(given: readonly DrawnStep[], trial = false) {
       part.steps.push({ feature: f, status: "broken", message: `${name} was already consumed by ${gone.by} into ${gone.owner}, so it is no longer a part of its own.` });
       continue;
     }
-    const sk = "sketch" in step && drawn.find((s): s is DrawnSketch => s.kind === "sketch" && s.name === step.sketch), off = sk && isHeld(sk) && (part.steps.at(-1)?.status ?? "ok") === "ok" ? stop(sk, lies(sk, f)) : undefined;
+    const sk = "sketch" in step && drawn.find((s): s is DrawnSketch => s.kind === "sketch" && s.name === step.sketch), off = sk && isHeld(sk) ? stop(sk, lies(sk, f)) : undefined;
     const tool = f.op === "combine" ? parts.get(f.tool) : undefined;
     if (off) part.steps.push({ feature: f, ...off });
     else if (f.counterbore || f.countersink) replayTopped(part, f, (step as DrawnHoleStep).sketch, name);

@@ -23,6 +23,8 @@ const cut = (name: string, corners: P2[], distance = 1, z = 1): DrawnStep[] => [
 const plate = (x: number, y: number, more = {}): DrawnStep => ({ kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [0, 0, 1], w: 2, h: 2, toward: true, on: { ...ON, left: { from: "Block > l4", in: x }, bottom: { from: "Block > l1", in: y } }, ...more } as DrawnStep);
 /** What the modeller says of each step that does not build, the drawn list placed as a build places it. */
 const said = (drawn: readonly DrawnStep[], name = "Block") => Object.fromEntries(replayDrawn(placed(drawn)).get(name)!.steps.filter((s) => s.status !== "ok").map((s) => [s.feature.sourceName, `${s.status}: ${s.message}`]));
+/** Never the faces themselves: a test that fails on one would print the whole modeller, and not end. */
+const words = (r: ReturnType<typeof footing>) => (typeof r === "string" ? r : "stands");
 const lost = (who: string, why: string) => `broken: "${who}" has lost ${why}. Put it on a face again.`;
 
 test("E21: a hole goes with its face: wider, moved, thicker, and a corner cut off elsewhere", () => {
@@ -48,6 +50,10 @@ test("a hole down the middle of an earlier one stands on the face round that one
   const deep: DrawnStep[] = [hold(circles("Dot 2", [0, 0, 1], [1, 1, 0.25])), { kind: "hole", name: "Pilot", sketch: "Dot 2", into: "Block", depth: "through" }];
   assert.deepEqual(said([...block(), hold(dot), { ...bore, depth: 0.5 } as DrawnStep, ...deep]), {});
   assert.deepEqual(said([...block(), hold(dot), { ...bore, depth: 0.5, counterbore: { d: 1, depth: 0.25 } } as DrawnStep, ...deep]), {}, "nor under a counterbore");
+  assert.deepEqual(said([...block(), hold(dot), { ...bore, depth: 0.5, countersink: { d: 1, angle: 90 } } as DrawnStep, ...deep]), {}, "nor under a countersink");
+  // The block joined into another part after its first hole: the hole is in that part's own past now.
+  const rest: DrawnStep[] = [outline("Under", box(0.5, 0.5, 5, 3), [0, 0, 0]), { kind: "extrude", name: "Slab", sketch: "Under", distance: 1 }, { kind: "combine", name: "One", into: "Slab", tool: "Block", op: "join" }];
+  assert.deepEqual(said([...block(), hold(dot), { ...bore, depth: 0.5 } as DrawnStep, ...rest, deep[0]!, { ...deep[1]!, into: "Slab" } as DrawnStep], "Slab"), {}, "the hole came in with the part it was drilled in");
   assert.deepEqual(said([...block(), hold(dot), { ...bore, depth: 0.5 } as DrawnStep, ...cut("Pocket", box(0.5, 0.5, 1, 1), 0.75), ...deep]),
     { Pilot: lost("Dot 2", "the face it stands on, Block > near: circle o1, at 1, 1 in the sketch, is not on what is left of it") });
   const beside = [hold(circles("Dot 2", [0, 0, 1], [1.125, 1, 0.25])), deep[1]!];
@@ -92,23 +98,46 @@ test("a plate needs some of its own steel on what is left of its face: a hole or
   assert.ok(part.body && Math.abs(part.steps.at(-2)!.volume! - (24 - 3 * 3 * 0.5)) < 1e-6, "the block itself is as it was drawn");
 });
 
+test("on the underside, where a sketch looks down out of the solid: what is pushed on from it stands there, and off it it is lost", () => {
+  const under = (x: number): DrawnStep[] => [{ ...outline("Foot sketch", box(0, 0, 1, 1)), on: { face: "Block > far", left: { from: "Block > l4", in: x }, bottom: { from: "Block > l1", in: 1 } } }, { kind: "extrude", name: "Foot", sketch: "Foot sketch", distance: 0.5, op: "join", into: "Block" }];
+  assert.deepEqual(said([...block(), ...under(2)]), {});
+  assert.deepEqual(said([...block(), ...under(7)]), { Foot: lost("Foot sketch", "the face it stands on, Block > far: none of its outline is on what is left of it") });
+});
+
+test("beside a step that failed: the next one on the solid waits, a plate from a sketch that is off says nothing, and a lost plate does not hide what a hole waits on", () => {
+  const off = said([...block(), ...cut("Pocket", box(0.5, 0.5, 1, 1), 0.5), ...held, hold(circles("Dot 2", [0, 0, 1], [1, 1, 0.25])), { kind: "hole", name: "Pilot", sketch: "Dot 2", into: "Block", depth: "through" }]);
+  assert.match(off.Drill!, /^broken: "Dot" has lost/);
+  assert.match(off.Pilot!, /^skipped: /, "one cause is said once");
+  assert.deepEqual(said([...block(), hold(outline("Post", box(7, 1, 1, 1), [0, 0, 1])), { kind: "plate", name: "Cover", stock: "sheet 11ga", sketch: "Post", off: true }]), {});
+  const wing: DrawnStep[] = [outline("Wing sketch", box(6, 0, 4, 4), [0, 0, 1]), { kind: "extrude", name: "Wing", sketch: "Wing sketch", distance: 1, op: "join", into: "Block", off: true }];
+  const wait = said([...block(), plate(20, 1), ...wing, circles("Dot", [0, 0, 1], [8, 1, 0.5]), bore]);
+  assert.equal(wait.Drill, "skipped: waits on Wing, which is turned off");
+});
+
+test("a block whose side the solver leans over: what was measured from it says so, though the list was placed before", () => {
+  const leans = [...plan([[0, 0], [6, 0], [6, 4], [1, 4]]), ...held];
+  assert.match(replayDrawn(leans).get("Block")!.steps.at(-1)!.message!, /^"Dot" has lost the left side it is measured from, Block > l4: l4 of Plan leans, and so far/);
+});
+
 test("nothing stands on a face or a side whose name is loose", () => {
   const loose = facesOf(replayDrawn(block()).get("Block")!, block());
-  const named = (face: string, mark: string) => footing({ ...hold(dot), at: [0, 0, 1] }, () => ({ ...loose, body: replayDrawn(block()).get("Block")!.body, faces: loose.faces.map((f) => (f.name === face ? { ...f, name: `${f.name}${mark}`, loose: true as const } : f)) }));
+  const named = (face: string, mark: string) => words(footing({ ...hold(dot), at: [0, 0, 1] }, () => ({ ...loose, body: replayDrawn(block()).get("Block")!.body, faces: loose.faces.map((f) => (f.name === face ? { ...f, name: `${f.name}${mark}`, loose: true as const } : f)) })));
   assert.equal(named("Block > near", " #1"), '"Dot" has lost the face it stands on, Block > near: nothing says for certain which face that is now. Put it on a face again.');
   assert.equal(named("Block > l1", ""), '"Dot" has lost the bottom side it is measured from, Block > l1: nothing says for certain which face that is now. Put it on a face again.');
-  assert.equal(typeof named("Block > l3", ""), "object", "one it does not stand on may be");
+  assert.equal(named("Block > l3", ""), "stands", "one it does not stand on may be");
 });
 
 test("the named face must lie where core worked it out, to a hundred-thousandth of an inch", () => {
   const part = replayDrawn(block()).get("Block")!, skin = { ...facesOf(part, block()), body: part.body };
-  const of = (at: [number, number, number]) => { const r = footing({ ...hold(dot), at }, () => skin); return typeof r === "string" ? r : "stands"; };
-  const words = (role: string, name: string) => `"Dot" has lost ${role}, ${name}: it is not where the sizes put it. Put it on a face again.`;
+  const of = (at: [number, number, number]) => words(footing({ ...hold(dot), at }, () => skin));
+  const moved = (role: string, name: string) => `"Dot" has lost ${role}, ${name}: it is not where the sizes put it. Put it on a face again.`;
   assert.equal(of([0, 0, 1]), "stands");
   assert.equal(of([0, 0, 1.000005]), "stands");
-  assert.equal(of([0, 0, 1.00002]), words("the face it stands on", "Block > near"));
-  assert.equal(of([0.00002, 0, 1]), words("the left side it is measured from", "Block > l4"));
-  assert.equal(of([0, -0.5, 1]), words("the bottom side it is measured from", "Block > l1"));
+  const turned = { ...skin, faces: skin.faces.map((f) => (f.name === "Block > near" && f.kind === "flat" ? { ...f, normal: [0, 0, -1] as const } : f)) };
+  assert.equal(words(footing({ ...hold(dot), at: [0, 0, 1] }, () => turned)), moved("the face it stands on", "Block > near"), "there, but looking the other way");
+  assert.equal(of([0, 0, 1.00002]), moved("the face it stands on", "Block > near"));
+  assert.equal(of([0.00002, 0, 1]), moved("the left side it is measured from", "Block > l4"));
+  assert.equal(of([0, -0.5, 1]), moved("the bottom side it is measured from", "Block > l1"));
 });
 
 test("a sketch the solver changed after the list was placed: a hole goes with it, and a plate, already made elsewhere, says so", () => {

@@ -13,7 +13,7 @@
 // sketch plane at any other angle is a later step, so a leaning or mitred face is refused in plain words.
 import { KeptRefusal, Refusal } from "./refusal.ts";
 import type { DrawnPlate, DrawnStep } from "./drawn.ts";
-import { EPS, FARTHEST, isObject, knownKeys, num, planeFrame, type SketchPlane } from "./drawn-common.ts";
+import { EPS, isObject, knownKeys, num, planeFrame, type SketchPlane } from "./drawn-common.ts";
 import { cross, type Box, type Vec3 } from "./part.ts";
 import type { P2 } from "./outlines.ts";
 import { profileOf, type SketchProfile } from "./profile.ts";
@@ -177,7 +177,7 @@ export function onItsFace<T extends DrawnPlate | DrawnSketch>(d: T, before: read
     const [word, more] = pair.filter((w) => on[w] !== undefined);
     if (!word || more) throw new Refusal(`${what}: "on" needs one of "${pair[0]}" and "${pair[1]}", the side it is measured from.`);
     const side = on[word];
-    if (!isObject(side) || typeof side.from !== "string" || !num(side.in) || Math.abs(side.in as number) > 2 * FARTHEST) throw new Refusal(`${what}: "${word}" needs "from", the name of a side, and "in", how far in from it in inches.`);
+    if (!isObject(side) || typeof side.from !== "string" || !num(side.in)) throw new Refusal(`${what}: "${word}" needs "from", the name of a side, and "in", how far in from it in inches.`);
     knownKeys(what, `"${word}"`, side, ["from", "in"]);
     const s = find(`the ${word} side it is measured from`, side.from, times([x, y][i]!, word === pair[0] ? -1 : 1));
     put(s.axis, s.at - s.way * (side.in as number));

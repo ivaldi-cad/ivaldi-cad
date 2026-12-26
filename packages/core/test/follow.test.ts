@@ -2,7 +2,7 @@
 // The block is 6 x 4 and 1 thick, its corner at 0, 0, 0: l1 is its front (Y 0), l2 its right (X 6), l3 its back (Y 4), l4 its left (X 0).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildAround, buildDesign, canMove, carried, checkKept, checkRange, deleteSize, renameSize, resolveSizes, SCHEMA, standOn, stepList, type Design, type DrawnStep, type SheetPart } from "../src/index.ts";
+import { buildAround, buildDesign, canMove, carried, checkDrawn, checkKept, checkRange, deleteSize, renameSize, resolveSizes, SCHEMA, standing, standOn, stepList, type Design, type DrawnStep, type SheetPart } from "../src/index.ts";
 
 type P2 = [number, number];
 type Step = Record<string, unknown> & { kind: string; name: string };
@@ -41,6 +41,7 @@ test("the block turned off or taken away: the plate waits or says what it lost, 
   const [plan, solid] = block() as [Step, Step], off = [plan, { ...solid, off: true }, plate()];
   assert.deepEqual(said(off), { Block: "off: ", Plate: "waits: waits on Block, which is turned off" });
   assert.equal(checkKept(design(off)).drawn!.length, 3);
+  assert.throws(() => buildDesign(design(off)), /^Refusal: "Plate" has lost the face it stands on, Block > near: Block is turned off\. Put it on a face again\.$/, "and no shop file is made while it waits");
   assert.deepEqual(said([plan, { ...solid, off: false }, plate()]), {});
   const gone = { Plate: 'broken: "Plate" has lost the face it stands on, Block > near: no step called Block comes before it. Put it on a face again.' };
   assert.deepEqual(said([plate()]), gone);
@@ -60,6 +61,15 @@ test("a ring is refused by name: a solid cannot stand on what stands on it", () 
   const [plan, solid] = block() as [Step, Step], ring = design([{ ...plan, on }, solid]);
   assert.deepEqual(said([{ ...plan, on }, solid]), { Plan: 'broken: "Plan" has lost the face it stands on, Block > near: no step called Block comes before it. Put it on a face again.', Block: "waits: waits on Plan, which is broken" });
   assert.throws(() => checkKept(ring), /"Plan" has lost the face it stands on, Block > near/);
+  // As a file changed by hand could have it: two solids on each other, whichever is first, and a step on itself.
+  const base = (name: string, under: string): Step[] => [{ ...outline(`${name} plan`, rect(6, 4)), toward: true, on: { face: `${under} > near`, left: { from: `${under} > l4`, in: 0 }, bottom: { from: `${under} > l1`, in: 0 } } }, { ...solid, name, sketch: `${name} plan` }];
+  const none = (who: string, under: string) => `"${who}" has lost the face it stands on, ${under} > near: no step called ${under} comes before it. Put it on a face again.`;
+  const pair = [...base("A", "B"), ...base("B", "A")];
+  assert.deepEqual(said(pair), { "A plan": `broken: ${none("A plan", "B")}`, A: "waits: waits on A plan, which is broken", "B plan": "waits: waits on A, which is waiting", B: "waits: waits on B plan, which is waiting" });
+  const own = { face: "Plate > near", left: { from: "Plate > l4", in: 0 }, bottom: { from: "Plate > l1", in: 0 } };
+  assert.deepEqual(said([plate(own)]), { Plate: `broken: ${none("Plate", "Plate")}` });
+  for (const [list, who, under] of [[pair, "A plan", "B"], [[plate(own)], "Plate", "Plate"]] as const)
+    for (const read of [checkKept, buildDesign]) assert.throws(() => read(design(list)), (e: Error) => e.message === none(who, under), `${who} in ${read.name}`);
 });
 
 test("a place held by a named size: a new value moves it, a rename and a delete reach it", () => {
@@ -81,6 +91,8 @@ test("a new place typed in at on a plate that stands on a face is not thrown awa
   checkRange(old, design([...block([2, 0, 0]), plate()])); // the block moved, the plate was not touched
   checkRange(old, design([...block(), plate({ face: "Block > near", left: { from: "Block > l4", in: 3 }, bottom: { from: "Block > l1", in: 1 } }, { at: [3, 1, 1] })])); // held anew
   checkRange(old, design([...block(), { ...plate(undefined, { at: [5, 1, 1] }), on: undefined }])); // let go
+  const named = design([...block(), plate(undefined, { at: ["inset", 1, 1] })], { sizes: [{ name: "inset", value: 2 }] });
+  checkRange(named, renameSize(named, "inset", "gap")); // the same place in other words
   checkRange(design(block()), typed); // new here
 });
 
@@ -128,6 +140,7 @@ test("what is no longer that face, or no longer looks the same way, is lost by n
     ["l4 is on the right now", lost([outline("Plan", [[6, 0], [0, 0], [0, 4], [6, 4]]), solid]), "the left side it is measured from, Block > l4: that is on the right side now, not on the left side"],
     ["the block turned to the front", lost([{ ...plan, plane: "front" }, solid]), "the face it stands on, Block > near: that is on the front now, not on the top"],
     ["the push is a cut now", lost([outline("Under", rect(6, 4)), push("Base", "Under", {}), plan, { ...solid, op: "cut", into: "Base", way: "away" }]), "the face it stands on, Block > near: that is on the bottom now, not on the top"],
+    ["a helper line, which makes no side", lost([{ ...plan, points: { ...plan.points as object, p5: [1, 0], p6: [1, 4] }, items: { ...plan.items as object, l9: { line: ["p5", "p6"], construction: true } } } as Step, solid], plate({ face: "Block > near", left: side("Block > l9", 1), bottom: side("Block > l1", 1) })), "the left side it is measured from, Block > l9: Plan has no line l9, which made it"],
     ["a turned solid", lost([{ ...plan, at: [1, 0, 0] }, { kind: "revolve", name: "Block", sketch: "Plan", axis: "y" }]), `the face it stands on, Block > near: Block is a revolve, and ${face}`],
     ["a plate", lost([plate(undefined, { name: "Block", on: undefined })]), `the face it stands on, Block > near: Block is a plate, and ${face}`],
     ["a round side", lost([...block()], plate({ face: "Dot > near", left: side("Dot > o1", 0), bottom: side("Block > l1", 0) })), "the face it stands on, Dot > near: no step called Dot comes before it"],
@@ -142,6 +155,7 @@ test('"on" written wrong is refused, never read as something else', () => {
   const good = plate().on as Record<string, unknown>, bad: [unknown, RegExp][] = [
     [true, /"Plate": "on" must say the face it stands on and two sides it is measured from\./],
     [{ ...good, face: 3 }, /"Plate": "on" needs "face"/],
+    [{ ...good, face: undefined }, /"Plate": "on" needs "face"/],
     [{ ...good, lft: 1 }, /"Plate": "on" has no "lft"; did you mean "left"\?/],
     [{ ...good, left: undefined }, /"Plate": "on" needs one of "left" and "right"/],
     [{ ...good, top: side("Block > l3", 1) }, /"Plate": "on" needs one of "bottom" and "top"/],
@@ -151,6 +165,7 @@ test('"on" written wrong is refused, never read as something else', () => {
     [{ ...good, left: { from: "Block > l4", in: 1, out: 2 } }, /"left" has no "out"/],
     [{ ...good, left: side("Block > l4", Infinity) }, /"left" needs "from"/],
     [{ ...good, left: side("Block > l4", 1995) }, /"Plate": its corner is at X 1995, more than 1000 in from the origin/],
+    [{ ...good, left: side("Block > l4", 1e300) }, /"Plate": its corner is far out on X, more than 1000 in from the origin/],
   ];
   for (const [on, words] of bad) assert.throws(() => checkKept(design([...block(), plate(on)])), words);
   assert.throws(() => checkKept(design([...block(), outline("Shape", rect(2, 2), [0, 0, 1]), { kind: "plate", name: "Plate", stock: "sheet 11ga", sketch: "Shape", on: good }])), /"Plate" sits where "Shape" is drawn, so it takes no on of its own/);
@@ -165,6 +180,8 @@ test("standOn holds a step where it is drawn, from the nearest straight side eac
   assert.deepEqual(put([...block(), free([5, 3.123, 1])]).on, { face: "Block > near", right: side("Block > l2", 1), top: side("Block > l3", 0.877) });
   assert.deepEqual(put([...block(), free([3, 2, 1])]).on, { face: "Block > near", left: side("Block > l4", 3), bottom: side("Block > l1", 2) });
   assert.deepEqual(put([...block(), free([-0.25, 0, 1])]).on, { face: "Block > near", left: side("Block > l4", -0.25), bottom: side("Block > l1", 0) });
+  const unsure = FACES.map((f) => (f.name === "Block > l4" ? { ...f, loose: true } : f));
+  assert.deepEqual(put([...block(), free([2, 1, 1])], "Plate", "Block > near", unsure).on, { face: "Block > near", right: side("Block > l2", 4), bottom: side("Block > l1", 1) }, "never from a side with a loose name, however near");
   // Kept to 4 decimals, as a sketch put on a face by hand is: it comes to lie right on it.
   assert.deepEqual(put([...block([0, 0, 0], 6, 4, 1 / 3), free([2, 1, 0.3333])]).at, [2, 1, 1 / 3]);
   // The sides of the solid's own step, not those of a boss that happens to be nearer; and only sides that are still there.
@@ -202,6 +219,7 @@ test("what a save says of a step its face carried along: from where to where, an
   assert.deepEqual(carried(from, to(block([0, 0, 0], 8))), [], "wider on the far side");
   assert.deepEqual(carried(from, to(block([2, 0, 0]), plate({ face: "Block > near", left: side("Block > l4", 3), bottom: side("Block > l1", 1) }))), [], "the change of its own distance is said");
   assert.deepEqual(carried(from, to([])), [], "a lost one is among the steps that are not built");
+  assert.deepEqual(carried(to(block([2, 0, 0])), to([])), [], "also one that had been carried before: it did not go back to where it was drawn");
   assert.deepEqual(carried(design([]), from), [], "a new one is said to be added");
 });
 
@@ -230,4 +248,25 @@ test("a member, a plate and a folded lip are no face to stand on yet, said in wo
   for (const [name, kind] of [["Rail", "member"], ["Tray", "plate"], ["Lip", "flange"]] as const)
     assert.throws(() => put([rail, tray, lip, free], "Plate", `${name} > near`, [{ name: `${name} > near` }]), new RegExp(`^Refusal: "Plate" cannot stand on ${name} > near: ${name} is a ${kind}, and so far a step stands only on a flat end or a straight side of a solid pushed out of a sketch\\.$`));
   assert.deepEqual((buildDesign(design([{ ...rail, from: [0, 0, 5], to: [24, 0, 5] }, tray, lip, free])).design.drawn!.at(-1) as unknown as { at: number[] }).at, [2, 1, 1]);
+});
+
+test("what a step stands on is all of it: a side of another solid too, and a sketch's own distance by a named size", () => {
+  const post = [outline("Post", rect(1, 4), [-3, 0, 0]), push("Wall", "Post", { way: "toward" })], held = plate({ face: "Block > near", right: side("Wall > l2", -4), bottom: side("Block > l1", 1) });
+  assert.deepEqual(corner([...post, ...block(), held]), [2, 1, 1], "the wall's right side is at X -2, and the plate starts 4 in out from it");
+  const off = [post[0]!, { ...post[1]!, off: true }, ...block(), held];
+  assert.deepEqual(said(off), { Wall: "off: ", Plate: "waits: waits on Wall, which is turned off" });
+  assert.throws(() => canMove(design([...block(), ...post, held]).drawn!, 4, 3), /Plate stands on Wall, so it stays after Wall/);
+  const shape = { ...outline("Shape", rect(2, 2), [0, 0, 1]), toward: true, on: { face: "Block > near", left: { from: "Block > l4", in: "inset" }, bottom: { from: "Block > l1", in: 1 } } }, cover: Step = { kind: "plate", name: "Cover", stock: "sheet 11ga", sketch: "Shape" };
+  assert.deepEqual(corner([...block(), shape, cover], { sizes: [{ name: "inset", value: 1.5 }] }), [1.5, 1, 1]);
+});
+
+test("placing a list writes to nothing it was given, a step that is off stays where it was drawn, and rounding is no move", () => {
+  const moved = [...block([2, 0, 0]), plate()], list = [...moved] as unknown as DrawnStep[];
+  assert.deepEqual((checkDrawn(list).at(-1) as unknown as { at: number[] }).at, [4, 1, 1]);
+  assert.deepEqual(list, moved);
+  const off = [...block([2, 0, 0]), { ...plate(), off: true }] as unknown as DrawnStep[];
+  assert.equal(standing(off).drawn, off);
+  // 0.1 and 0.2 are 0.30000000000000004 in a computer.
+  const still = [...block([0.1, 0, 0]), plate({ face: "Block > near", left: side("Block > l4", 0.2), bottom: side("Block > l1", 1) }, { at: [0.3, 1, 1] })] as unknown as DrawnStep[];
+  assert.equal(standing(still).drawn, still);
 });
