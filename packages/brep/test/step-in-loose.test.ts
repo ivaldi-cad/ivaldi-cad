@@ -69,6 +69,14 @@ test("an open solid placed twice is two open bodies, and a loose surface placed 
   assert.equal((await read(lastUnread(await stepText([gap(), small(), small(20)])))).bad, "1 of its 3 solids has an open surface"); // the one that could not be read is still counted
 });
 
+test("a solid whose skin falls into two pieces is one open solid, not two", async () => {
+  // Only the last two of the block's six faces are left in its skin, its base and its top: they touch nowhere.
+  const apart = (text: string) => changed(text, [/(?<!CLOSED_SHELL[\s\S]*)(CLOSED_SHELL\('',\()#\d+,#\d+,#\d+,#\d+,/g, "$1"]);
+  const alone = await read(apart(await plain()));
+  assert.deepEqual([alone.bodies.length, alone.bad], [2, "its surface is open"]);
+  assert.equal((await read(apart(await stepText([big(), small(), small(20)])))).bad, "1 of its 3 solids has an open surface");
+});
+
 test("a looseness that is no number is bad, and so is one that only the edges have", (t) => {
   // In every file tried the modeller has a corner as loose as its edges, so both are made up.
   const shape = block(0, 0, 0, 1, 1, 1), { BRep_Tool, TopAbs_ShapeEnum: kind } = getOC();
