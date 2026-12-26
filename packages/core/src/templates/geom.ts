@@ -82,19 +82,40 @@ export const rooms = (row: readonly (readonly Box[])[], way: Way, frame: readonl
 /** The room between two groups. */
 export const roomBetween = (low: readonly Box[], high: readonly Box[], way: Way, frame?: readonly Box[]): number => rooms([low, high], way, frame)[0]!.size;
 
-/** How far the parts with these roles, one thing made of them, reach from end to end: never further than the frame it is in; without one, no further than the longest of them reaches by itself (a mitred frame's rail), an inch at most, while each still reaches the others. */
-export const extent = (parts: readonly Part[], role: RegExp, way: Way, frame?: RegExp): number => {
-  const bs = boxesOf(parts, role), span = (all: readonly Box[]) => { const [lo, hi] = ends(all, way); return hi - lo; };
-  const most = frame ? span(boxesOf(parts, frame)) : Math.max(...bs.map((b) => span([b]))) + NEAR;
-  return inPlace(bs, frame && way) && span(bs) <= most + EPS ? span(bs) : 0;
+/** How far the parts with these roles, one thing made of them, reach from end to end: never further than the frame it is in. */
+export const extent = (parts: readonly Part[], role: RegExp, way: Way, frame: RegExp): number => {
+  const bs = boxesOf(parts, role), [size, most] = [bs, boxesOf(parts, frame)].map((all) => { const [lo, hi] = ends(all, way); return hi - lo; }) as [number, number];
+  return inPlace(bs, way) && size <= most + EPS ? size : 0;
 };
+
+/** Where the template put each part (withNotes): the moves by hand come after it. */
+const builtAt = new WeakMap<Part, Vec3>();
+
+/**
+ * The rule for a line about a group (step 2.44i): the parts with these roles, and what they sit on among them, still stand to each
+ * other as the template built them, but for a move along the `free` axes. Moved all as one they do; one of them moved alone, by
+ * however little, and the line says "as drawn".
+ */
+export const together = (parts: readonly Part[], role: RegExp, ...free: Way[]): boolean => {
+  const moves = parts.flatMap((p) => { const o = role.test(p.role) && p.shape !== "item" && builtAt.get(p); return o ? [sub(p.place.o, o)] : []; });
+  return moves.every((m) => m.every((x, k) => free.includes(k as Way) || Math.abs(x - moves[0]![k]!) < EPS));
+};
+
+/** Whether each of these stands whole on one of these rails along it, and none lies over another. */
+export const inRow = (row: readonly Box[], rails: readonly Box[], way: Way): boolean => {
+  const lo = 2 * way, hi = lo + 1;
+  return row.every((b) => rails.some((r) => b[lo]! > r[lo]! - EPS && b[hi]! < r[hi]! + EPS) && row.every((o) => o === b || b[hi]! < o[lo]! + EPS || o[hi]! < b[lo]! + EPS));
+};
+
+/** The box round all the parts with these roles, for a note and the drawing beside it. */
+export const spanOf = (parts: readonly Part[], role: RegExp): Box => { const bs = boxesOf(parts, role); return ([0, 1, 2] as const).flatMap((way) => ends(bs, way)) as unknown as Box; };
 
 /** How high the parts with these roles reach off the floor, while they stand in this frame. */
 export const highOf = (parts: readonly Part[], role: RegExp, frame: RegExp): number => { const bs = boxesOf(parts, role); return inPlace(bs, 2, boxesOf(parts, frame)) ? ends(bs, 2)[1] - floorOf(parts) : 0; };
 
 /** Outside to outside of all the parts with these roles, wherever they stand: width, depth, and the height off the floor. */
 export const outside = (parts: readonly Part[], role: RegExp): [number, number, number] => {
-  const [[x0, x1], [y0, y1], [, z1]] = ([0, 1, 2] as const).map((way) => ends(boxesOf(parts, role), way)) as [[number, number], [number, number], [number, number]];
+  const [x0, x1, y0, y1, , z1] = spanOf(parts, role);
   return [x1 - x0, y1 - y0, z1 - floorOf(parts)];
 };
 
@@ -125,11 +146,12 @@ export type Note = string | (() => string);
 const written = (notes: readonly Note[]): string[] => oneReading(() => notes.map((n) => {
   if (typeof n === "string") return n;
   const s = n();
-  return s.includes(DRAWN) ? `${s.replace(/\.$/, "")}. As drawn: see the elevations.` : s;
+  return /\bas drawn\b/.test(s) ? `${s.replace(/\.$/, "")}. As drawn: see the elevations.` : s;
 }));
 
 /** What a template gives back: its shop notes are written at their first read, when the moves are in (build.ts), and kept. One with a size no tape gives says where to look. */
-export function withNotes<T extends object>(out: T, notes: readonly Note[]): T & { readonly notes: string[] } {
+export function withNotes<T extends { parts: readonly Part[] }>(out: T, notes: readonly Note[]): T & { readonly notes: string[] } {
+  for (const p of out.parts) if (p.shape !== "item") builtAt.set(p, p.place.o);
   let kept: string[] | undefined;
   return Object.defineProperty(out, "notes", { get: () => (kept ??= written(notes)), enumerable: true, configurable: true }) as T & { readonly notes: string[] };
 }

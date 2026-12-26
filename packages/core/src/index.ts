@@ -23,6 +23,7 @@ export * from "./flat.ts";
 export * from "./web.ts";
 export * from "./cut.ts";
 export * from "./flange-part.ts";
+export { spanOf } from "./templates/geom.ts";
 export * as bedPicket from "./templates/bed-picket.ts";
 export * as bedPlatform from "./templates/bed-platform.ts";
 export * as caseGoods from "./templates/case-goods.ts";

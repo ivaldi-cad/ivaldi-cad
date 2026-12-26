@@ -44,7 +44,7 @@ import { Refusal, type Override } from "../design.ts";
 import { cross, localSize, placement, toWorld, worldBox, type Box, type EndCut, type Finish, type ItemBody, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { TOP_FOR_PANEL, TOPS_FOR_PANEL, TOP_WOODS as ALL_TOPS, cutSize, isButcherBlock, slabRefusal, STOCK, stock, type SheetStock } from "../stock.ts";
 import { OUTLINES, segPoints } from "../outlines.ts";
-import { alike, an, AX, boxesOf as boxesAt, boxFrame, boxOf, by, DRAWN, extent, floorOf, highOf, inPlace, neg, outside, roomBetween, rooms, said, told, withNotes, type Note, type Room } from "./geom.ts";
+import { alike, an, AX, boxesOf as boxesAt, boxFrame, boxOf, by, DRAWN, extent, floorOf, highOf, inPlace, inRow, neg, outside, roomBetween, rooms, said, together, told, withNotes, type Note, type Room } from "./geom.ts";
 import { KEYHOLE_PLATE, PLATE, PLATES, studOc } from "./keyhole.ts";
 
 /** The id the rule checks know a case good by: every case-goods template id starts "case.". */
@@ -290,7 +290,7 @@ export function carcass(params: Record<string, unknown>): Carcass {
   const { parts, lines, frame } = draftCarcass(params);
   return withNotes({ parts, frame }, lines);
 }
-function draftCarcass(params: Record<string, unknown>, nextId?: () => string, stack?: CarcassStack, saved: readonly Override[] = [], ownFront = false): Drafted {
+function draftCarcass(params: Record<string, unknown>, nextId?: () => string, stack?: CarcassStack, ownFront = false): Drafted {
   const P = readCarcass(params);
   const f = frameOf(P);
   const parts: Part[] = [];
@@ -470,19 +470,23 @@ function draftCarcass(params: Record<string, unknown>, nextId?: () => string, st
   item("top-screws", "screw GRK 1-1/4 T15", v("GUSSET_SCREWS") * 2 * P.gusset_at.length, "top, up through the gussets (R17)");
 
   const legs = (at: string) => boxesAt(parts, new RegExp(`^frame\\.leg\\.${at}$`));
-  /** Where these sit along the top (its middle, from the top's low end), while they are all under it and on this rail. */
-  const along = (mine: readonly Box[], rail: readonly Box[], way: 0 | 1): number[] => {
-    const top = boxOf(parts, "top.slab")!, lo = 2 * way, hi = lo + 1;
-    const on = inPlace([...mine, top], way, rail) && mine.every((m) => [rail, [top]].every((bs) => bs.some((b) => m[hi]! > b[lo]! && m[lo]! < b[hi]!)));
-    return mine.map((b) => (on ? (b[lo]! + b[hi]!) / 2 - top[lo]! : 0)).sort((a, b) => a - b);
+  /** Where these sit along the top (its middle, from the top's low end), while they are on it and on their rail (`on`). */
+  const along = (mine: readonly Box[], way: 0 | 1, on: boolean): number[] => {
+    const lo = 2 * way, from = boxOf(parts, "top.slab")![lo]!;
+    return mine.map((b) => (on ? (b[lo]! + b[lo + 1]!) / 2 - from : 0)).sort((a, b) => a - b);
   };
   const under = { left: "side.rail.L.top", right: "side.rail.R.top", front: "face.rail.top", back: "back.rail.top" };
-  /** The gussets where they stand, from the top's left end (or its front): each rail in its own words where a bar's front has its own (step 2.44i), or once one or the top has been moved by hand. */
+  /** The gussets where they stand, from the top's left end (or its front): each rail in its own words where a bar's front has its own (step 2.44i), or once one of them, its rail or the top has been moved by hand. */
   const gussetsApart = () => {
-    const rows = sets.map(([s]) => [s, along(boxesAt(parts, ofRole(`top.gusset.${s}`)), boxesAt(parts, ofRole(under[s])), deep ? 1 : 0)] as const).filter(([, at]) => at.length).map(([s, at]) => [s, listed(at), at.length] as const);
-    if (ownFront && (rows.length < 2 || rows[0]![1] !== rows[1]![1])) return rows.map(([s, at, count], k) => `${count}${k ? "" : ` gusset${count === 1 ? "" : "s"}`} on the ${s} rail ${at}`).join(" and ");
-    if (!parts.some((p) => /^top\.(slab$|gusset\.)/.test(p.role) && saved.some((o) => o.part === p.role || o.part === p.name))) return undefined;
-    return `gussets ${new Set(rows.map(([, at]) => at)).size === 1 && rows.length > 1 ? `${rows[0]![1]} on the ${rows.map(([s]) => s).join(" and ")} rails` : rows.map(([s, at]) => `${at} on the ${s} rail`).join(" and ")}`;
+    const way = deep ? 1 : 0, group = (s: keyof typeof under) => new RegExp(`${ofRole(`top.gusset.${s}`).source}|${ofRole(under[s]).source}|^top\\.slab$`);
+    const rows = sets.map(([s]) => {
+      const mine = boxesAt(parts, ofRole(`top.gusset.${s}`)), on = together(parts, group(s), way) && inRow(mine, boxesAt(parts, ofRole(under[s])), way) && inRow(mine, boxesAt(parts, /^top\.slab$/), way);
+      return [s, listed(along(mine, way, on)), mine.length] as const;
+    }).filter(([, , count]) => count);
+    const same = rows.length > 1 && rows[0]![1] === rows[1]![1], from = rows.every(([, at]) => at === DRAWN) ? "" : `, from the top's ${deep ? "front edge" : "left end"}`;
+    if ((same || !ownFront) && sets.every(([s]) => together(parts, group(s)))) return undefined;
+    if (ownFront && !same) return `${rows.map(([s, at, count], k) => `${at === DRAWN ? (k ? "those" : "gussets") : `${count}${k ? "" : ` gusset${count === 1 ? "" : "s"}`}`} on the ${s} rail ${at}`).join(" and ")}${from}`;
+    return `gussets ${same ? `${rows[0]![1]} on the ${rows.map(([s]) => s).join(" and ")} rails` : rows.map(([s, at]) => `${at} on the ${s} rail`).join(" and ")}${from}`;
   };
   const notes: Note[] = [
     () => {
@@ -505,7 +509,8 @@ function draftCarcass(params: Record<string, unknown>, nextId?: () => string, st
     + `welded on a leg's foot; no toe: the legs and bottom rails start ${told(feet(), (s) => `${s} up`)}, on the plates (Client B kitchen 9, Dave 2026-12-10).`);
   if (P.standing) notes.push(`Stands on a base: each leg on a 1/8 plate, the front two tapped 5/16-18 for tie bolts up through the base's top, a 3/8 x 3/4 pin welded under each back plate into the top (Client A 5).`);
   if (f.hang) notes.push(() => {
-    const at = along(boxesAt(parts, ofRole("hang.plate")), boxesAt(parts, /^(back\.rail\.top|frame\.leg\.B[LR])$/), 0);
+    const plates = boxesAt(parts, ofRole("hang.plate")), top = boxesAt(parts, /^top\.slab$/), rail = boxesAt(parts, /^(back\.rail\.top|frame\.leg\.B[LR])$/);
+    const at = along(plates, 0, inPlace([...plates, ...top], 0, rail) && plates.every((m) => [rail, top].every((bs) => bs.some((b) => m[1] > b[0] && m[0] < b[1]))));
     const pads = boxesAt(parts, /^hang\./), back = legs("B."), off = inPlace(pads, 1, back) ? pads.map((b) => b[3] - Math.max(...back.map((l) => l[3]))) : [0]; // CAD: a box's ends, by index
     return `Hangs on ${PLATES} keyhole plates ${told(at.slice(1).map((x, i) => x - at[i]!), (s) => `${s}" apart`)} on its 2x2 back top rail (${listed(at).replace("at", "at x").replace(", ", " and ")}), 3/8 lags in studs by the installer; `
       + `2 pads on the back legs' feet; it stands ${said(off, (s) => `${s} off the wall`, DRAWN, fraction)} (Dave 2026-12-10).`;
@@ -1830,7 +1835,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   const C = readCarcass(P.carcass);
   let n = 0;
   const id = () => `p${++n}`;
-  const base = draftCarcass(P.carcass, id, P.stack, saved, own !== undefined);
+  const base = draftCarcass(P.carcass, id, P.stack, own !== undefined);
   const f = base.frame;
   const parts = base.parts;
   const notes = base.lines;
@@ -2294,7 +2299,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       const z0 = f.fh - t11, z1 = f.fh, fy0 = f.faceY + 1, behind = fy0 + G.h, backLine = f.backY - 1 - G.h;
       const sinkBox = (i: number): Box => { const s = P.bays[i]!.sink!, [ox0, ox1] = openings[i]!, cx = (ox0 + ox1) / 2; return [cx - s.w / 2, cx + s.w / 2, s.y - s.d / 2, s.y + s.d / 2, f.fh - s.h, f.fh]; };
       const hits = (a: Box, b: Box) => [0, 2, 4].every((k) => a[k]! < b[k + 1]! - 1e-9 && b[k]! < a[k + 1]! - 1e-9);
-      let moved = 0;
+      const turned: { side: "L" | "R"; role: string }[] = [];
       const inBase: { what: string; bay: number; box: Box; part?: Part }[] = sinkBays.map(({ i }) => ({ what: `the sink in bay ${i + 1}`, bay: i, box: sinkBox(i) }));
       // Both rules judge the parts where the design's saved moves leave them.
       const movesOf = (role: string, name: string) => saved.filter((o) => o.part === role || o.part === name);
@@ -2334,9 +2339,19 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
           place: side === "L" ? boxFrame(box, neg(AX.y), neg(AX.x)) : boxFrame(box, AX.y, AX.x) };
         parts.push(g);
         inBase.push({ what: `the top gusset moved onto the ${side === "L" ? "left" : "right"} side rail to clear the sink in bay ${hit.i + 1}`, bay: hit.i, box, part: g });
-        moved++;
+        turned.push({ side: side as "L" | "R", role: g.role });
       });
-      if (moved) notes.push(`${moved} front gusset${moved === 1 ? "" : "s"} moved onto the side rails beside the sinks (Dave, 9 Dec, as the shop drew Client E's vanity): each as far back from the inside corner as it stood in from it.`);
+      if (turned.length) notes.push(() => {
+        const says = `${turned.length} front gusset${turned.length === 1 ? "" : "s"} moved onto the side rails beside the sinks (Dave, 9 Dec, as the shop drew Client E's vanity): `;
+        if (!own) return `${says}each as far back from the inside corner as it stood in from it.`;
+        // The one place that tells of it on a bar whose front has gussets of its own (step 2.44i).
+        const at = (["L", "R"] as const).filter((x) => turned.some((g) => g.side === x)).map((x) => {
+          const mine = new RegExp(turned.filter((g) => g.side === x).map((g) => ofRole(g.role).source).join("|")), rail = ofRole(`side.rail.${x}.top`), bs = boxesAt(parts, mine);
+          const on = together(parts, new RegExp(`${mine.source}|${rail.source}|^top\\.slab$`), 1) && inRow(bs, boxesAt(parts, rail), 1);
+          return `${listed(bs.map((b) => (on ? (b[2] + b[3]) / 2 - boxOf(parts, "top.slab")![2] : 0)).sort((a, b) => a - b))} on the ${x === "L" ? "left" : "right"} rail`; // CAD: a box's ends, by index
+        });
+        return `${says}${at.join(" and ")}${at.every((x) => x.startsWith(DRAWN)) ? "" : ", from the top's front edge"}.`;
+      });
       // Where a back gusset goes when a sink is set over it is not decided (only a front one's move is), so it is refused (step 2.27).
       C.gusset_at.forEach((c, k) => {
         const g = parts.find((p) => p.role === `top.gusset.back.${k + 1}`) as SheetPart, moves = movesOf(g.role, g.name), at = placed(worldBox(g), moves);

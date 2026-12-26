@@ -32,8 +32,8 @@ const T: [template: string, params: Params, moves: Moves, says: [start: string, 
   [BAR, CLIENT_C, [["face.stile.2", [-60, 0, 0]]], [["Door", " over an opening as drawn, "]]],
   [BAR, PAIR, [["face.centre.4", [60, 0, 0]]], [["Door 4", " over an opening as drawn, "], ["Door 5", " over an opening as drawn, "]]],
   // Off the rail, the wall, the door, the bay or the side it is told on, whichever way it went.
-  [CASE, TWO, [["top.gusset.front.2", [60, 0, 0]]], [["Top", "; gussets as drawn on the front rail and at 10, 24, 38 on the back rail."]]],
-  [CASE, TWO, [["top.gusset.front.2", [0, 60, 0]]], [["Top", "; gussets as drawn on the front rail and at 10, 24, 38 on the back rail."]]],
+  [CASE, TWO, [["top.gusset.front.2", [60, 0, 0]]], [["Top", "; gussets as drawn on the front rail and at 10, 24, 38 on the back rail, from the top's left end."]]],
+  [CASE, TWO, [["top.gusset.front.2", [0, 60, 0]]], [["Top", "; gussets as drawn on the front rail and at 10, 24, 38 on the back rail, from the top's left end."]]],
   [CASE, TWO, [["top.slab", [-60, 0, 0]]], [["Top", ", overhang as drawn, "], ["Top", "; gussets as drawn on the front and back rails."]]],
   [CASE, TWO, [["top.slab", [0, 0, 60]]], [["Top", ", overhang as drawn, "], ["1-1/2", ", overhang as drawn."]]],
   [CASE, HANGING, [["hang.plate.1", [0, -60, 0]]], [["Hangs on 2", " keyhole plates as drawn on "], ["Hangs on 2", "; it stands as drawn ("]]],
@@ -65,12 +65,12 @@ const T: [template: string, params: Params, moves: Moves, says: [start: string, 
   [CASE, TWO, [["top.slab", [1, 0, 0]]], [["Top", `, overhang flush left, 2" right, 1" front, 1" back, `], ["1-1/2", `, overhang flush left, 2" right, 1" front, 1" back.`]]],
   [CASE, { W: 28, D: 20, H: 36, ...open, bays: [{ w: 18, door: { hinge: "L" } }] }, [], [["Door", " over an 18 x 29-1/2 opening, "]]],
   // Step 2.44i. A bar's gussets, each rail's own: the front rail stands over the middle bay alone.
-  [BAR, CLIENT_C, [], [["Top", "; 3 gussets on the front rail at 32-11/16 [32.6667], 41, 49-5/16 [49.3333] and 4 on the back rail at 11-3/4, 31-1/4, 50-3/4, 70-1/4."]]],
+  [BAR, CLIENT_C, [], [["Top", "; 3 gussets on the front rail at 32-11/16 [32.6667], 41, 49-5/16 [49.3333] and 4 on the back rail at 11-3/4, 31-1/4, 50-3/4, 70-1/4, from the top's left end."]]],
   [BAR, CLIENT_C, [["top.gusset.front.2", [2, 0, 0]]], [["Top", "; 3 gussets on the front rail at 32-11/16 [32.6667], 43, 49-5/16 [49.3333] and 4 on the back rail at 11-3/4, "]]],
-  [BAR, CLIENT_C, [["top.gusset.back.1", [0, 0, -60]]], [["Top", "; 3 gussets on the front rail at 32-11/16 [32.6667], 41, 49-5/16 [49.3333] and 4 on the back rail as drawn."]]],
+  [BAR, CLIENT_C, [["top.gusset.back.1", [0, 0, -60]]], [["Top", "; 3 gussets on the front rail at 32-11/16 [32.6667], 41, 49-5/16 [49.3333] and those on the back rail as drawn, from the top's left end."]]],
   // The platform bed.
   [PLATFORM, { ...BLACK, size: "king" }, [["headboard.cap", [0, 0, 6]]], [["Headboard", ": 50 tall, "]]],
-  [PLATFORM, { ...BLACK, size: "king" }, [["headboard.frame.L.top", [0, 0, 0.5]]], [["Headboard", ", angle OD 36 x 21 to 21-1/2, wood 35-3/8 x 20-3/8, "]]],
+  [PLATFORM, { ...BLACK, size: "king" }, [["headboard.frame.L.top", [0, 0, 0.5]]], [["Headboard", ", angle OD as drawn, wood 35-3/8 x 20-3/8, "]]],
   [PLATFORM, { ...BLACK, size: "king" }, [["footboard.frame.R.left", [0, 60, 0]]], [["Footboard", ", angle OD as drawn, wood 35-3/8 x 8-3/8, "]]],
   [PLATFORM, { ...BLACK, size: "king" }, [["headboard.leg.L", [0, 0, -4]]], [["Headboard", ": 48 tall, "], ["Side rails", ' at 10-12" (10" clear under the bed)']]],
   [PLATFORM, { ...BLACK, size: "king" }, [["spine", [0, 0, -2]]], [["Side rails", ' at 6-8" (4" clear under the bed)']]],
@@ -78,11 +78,11 @@ const T: [template: string, params: Params, moves: Moves, says: [start: string, 
   // The conference table.
   [CONFERENCE, BLACK, [["top.slab", [0, 0, 4]]], [["10 ft", ", 35 high. "]]],
   [CONFERENCE, BLACK, [["pedestal.1.foot.left", [0, 0, -4]]], [["10 ft", ", 34-1/2 high. "]]],
-  [CONFERENCE, BLACK, [["archway.front", [0.5, 0, 0]]], [["Twin", ", 1-1/4 [1.2393] to 1-3/4 [1.7393] from each pedestal's inside face; "]]],
+  [CONFERENCE, BLACK, [["archway.front", [0.5, 0, 0]]], [["Twin", " long, as drawn from each pedestal's inside face; "]]],
   [CONFERENCE, BLACK, [["archway.front", [0, 0, 60]]], [["Twin", " long, as drawn from each pedestal's inside face; "]]],
-  [CONFERENCE, BLACK, [["pedestal.2.face.outer", [0.5, 0, 0]]], [["Twin", "; pedestals 36 x 27 x 4 to 4-1/2 plate shells "]]],
+  [CONFERENCE, BLACK, [["pedestal.2.face.outer", [0.5, 0, 0]]], [["Twin", "; pedestals 36 x 27 plate shells, their depth as drawn, "]]],
   [CONFERENCE, BLACK, [["pedestal.2.face.outer", [0, 60, 0]]], [["Twin", "; pedestals 36 x 27 plate shells, their depth as drawn, "]]],
-  [CONFERENCE, BLACK, [["subframe.channel.left", [-0.5, 0, 0]]], [["Subframe", " 96-1/2 x 26 x 2: "], ["Mounting", " across the subframe, placed as drawn, 2 slots "]]],
+  [CONFERENCE, BLACK, [["subframe.channel.left", [-0.5, 0, 0]]], [["Subframe", " as drawn: "], ["Mounting", " across the subframe, placed as drawn, 2 slots "]]],
   [CONFERENCE, BLACK, [["subframe.channel.front", [60, 0, 0]]], [["Subframe", " as drawn: "]]],
   [CONFERENCE, { ...BLACK, size: "8ft", top_l: 108, top_w: 38 }, [["top.slab", [3, 0, 0]]], [["Subframe", " 80 x 26 x 2: "]]],
   // The leg tables.
@@ -96,9 +96,39 @@ const T: [template: string, params: Params, moves: Moves, says: [start: string, 
   [LEGS, SOFA, [["frame.cross.1", [1, 0, 0]]], [["1 cross rail", " open spans of 56-1/2 to 58-1/2 (none over 60)."]]],
   [LEGS, SOFA, [["frame.cross.1", [5, 0, 0]]], [["1 cross rail", " open spans of 52-1/2 to 62-1/2."]]],
   [LEGS, SOFA, [["frame.cross.1", [0, 60, 0]]], [["1 cross rail", " open spans as drawn."]]],
-  [LEGS, SOFA, [["stretcher.spine", [0, 0, 1]]], [["Spine", " stretcher 6 to 7 off the floor: "]]],
+  [LEGS, SOFA, [["stretcher.spine", [0, 0, 1]]], [["Spine", " stretcher as drawn: "]]],
   [LEGS, SOFA, [["stretcher.end.L", [-60, 0, 0]]], [["Spine", " stretcher as drawn: "]]],
 ];
+// After the review of step 2.44i. One part of a group moved alone, by however little, loose from what it sits on or over another: no count and no spread that is half true.
+const HOUSE_FRONT = { W: 60, D: 24, H: 42, ...walls, bays: [{ w: 25, appliance: { kind: "fridge" } }, { w: 23, door: { hinge: "R" } }] };
+const TWO_FRONTS = { W: 96, D: 28, H: 38, back: "open", dividers: true, gusset_x: [14.25, 36.875, 59.125, 81.75], bays: [{ w: 28, door: { hinge: "L" } }, { w: 26, appliance: { kind: "fridge", w: 24, h: 34, on_floor: true } }, { w: 28, door: { hinge: "R" } }] };
+const SINK = { W: 86, D: 26, H: 38, back: "open", dividers: true, bays: [{ w: 23, door: { hinge: "L" }, sink: { w: 21, d: 14, h: 7, cutout: [18, 12], y: 10.5 } }, { w: 25, door: { hinge: "L" } }, { w: 26, appliance: { kind: "fridge", w: 24, h: 34, on_floor: true } }] };
+const KING4 = { ...BLACK, size: "king", slats: 4 }, ROUND = { ...BLACK, size: "8ft", plate_holes: "round" };
+T.push(
+  [CONFERENCE, BLACK, [["archway.front", [1 / 16, 0, 0]]], [["Twin", " long, as drawn from each pedestal's inside face; "]]],
+  [BAR, HOUSE_FRONT, [["face.rail.top", [0, 60, 0]]], [["Top", "; gussets as drawn on the front rail and at 12, 30, 48 on the back rail, from the top's left end."]]],
+  [BAR, HOUSE_FRONT, [["back.rail.top", [0, 0, 60]]], [["Top", "; gussets at 12, 30, 48 on the front rail and as drawn on the back rail, from the top's left end."]]],
+  [BAR, TWO_FRONTS, [["face.rail.top.1", [0, 60, 0]]], [["Top", "; gussets on the front rail as drawn and 4 on the back rail at 14-1/4, "]]],
+  [LEGS, COFFEE, [["frame.leg.FL", [0, 0, -0.5]]], [["Coffee table 48 x 24 x 18-1/2", "; 2x2 legs as drawn under a 46 x 22 2x1 frame"]]],
+  [LEGS, COFFEE, [["frame.leg.FL", [0, 0, 4]]], [["Coffee", "; 2x2 legs as drawn under a 46 x 22 2x1 frame"]]],
+  [LEGS, COFFEE, [["frame.rail.left", [-0.5, 0, 0]]], [["Coffee", " under a 2x1 frame on edge, as drawn, "]]],
+  [LEGS, COFFEE, [["frame.rail.front", [0, 0, -3]]], [["Coffee", " under a 2x1 frame on edge, as drawn, "], ["Coffee", ", over the frame as drawn, "]]],
+  [LEGS, COFFEE, [["top.gusset.front.1", [0, 2, 0]]], [["10 gussets", ": placed as drawn; "]]],
+  [LEGS, SOFA, [["top.gusset.front.1", [15, 0, 0]]], [["16 gussets", ": placed as drawn; "]]],
+  [LEGS, COFFEE, [["shelf.low", [0, 0, 1]]], [["Lower shelf", ", placed as drawn, on four "]]],
+  [LEGS, COFFEE, [["shelf.low", [0, 1, 0]]], [["Lower shelf", ", placed as drawn, on four "]]],
+  [LEGS, COFFEE, [["frame.leg.FL", [-0.5, 0, 0]]], [["Lower shelf", " (its ends as drawn, its depth between the legs as drawn, R42)"]]],
+  [BAR, CLIENT_C, [["top.gusset.front.1", [60, 0, 0]]], [["Top", "; gussets on the front rail as drawn and 4 on the back rail at 11-3/4, "]]],
+  [BAR, SINK, [], [["Top", "; 2 gussets on the front rail at 29, 46-5/16 [46.3333] and 4 on the back rail at 13, 33, 53, 73, from the top's left end."], ["1 front gusset", ": at 12-11/16 [12.6667] on the left rail, from the top's front edge."]]],
+  [BAR, SINK, [["top.gusset.side.L.1", [1, 0, 0]]], [["1 front gusset", ": as drawn on the left rail."]]],
+  [PLATFORM, KING4, [["slat.1", [0, 24, 0]]], [["4 pine", ", placed as drawn."]]],
+  [PLATFORM, KING4, [["ledger.L", [0, 3, 0]]], [["4 pine", ", placed as drawn."]]],
+  [PLATFORM, KING4, [["headboard.frame.L.top", [0, 0, -6]]], [["Headboard", ", angle OD as drawn, wood "]]],
+);
+test("holes made as a job was drawn are not a size to look for on the drawing", () => {
+  const plates = buildDesign(design(CONFERENCE, ROUND)).notes.find((n) => n.startsWith("Mounting"))!;
+  assert.ok(plates.includes("(as this job was drawn)") && !plates.includes("see the elevations"), plates);
+});
 for (const [template, params, moves, says] of T) {
   test(`${says[0]![0]}: ${moves.map(([part, move]) => `${part} moved ${move}`).join(" and ") || "nothing moved"}`, () => {
     const { notes, customer } = buildDesign(design(template, params, moves)), all = [...notes, ...(customer ? [...customer.spec, ...customer.confirm] : [])];
@@ -110,14 +140,18 @@ for (const [template, params, moves, says] of T) {
 const WALL: [part: string, move: [number, number, number], says: string][] = [
   ["frame.tube.right", [1, 0, 0], "Wall panel 51 W x 36 H x "],
   ["hang.pad.1", [0, 1, 0], ' H x 3-1/8 [3.1196] off the wall; '],
-  ["panel.frame.top", [0, 0.5, 0], '; angle frame 46 x 32 with its flange 1 to 1-1/2" back from the face.'],
+  ["panel.frame.top", [0, 0.5, 0], "; angle frame as drawn with its flange as drawn."],
   ["panel.frame.top", [0, 0, 60], "; angle frame as drawn with its flange as drawn."],
-  ["panel.plank.1", [-0.25, 0, 0], "Panel: 45-5/8 x 31-3/8 walnut "],
+  ["panel.plank.1", [-0.25, 0, 0], "Panel: as drawn walnut plank 3/4, 3/16 + 5 "],
   ["panel.plank.4", [0, 0, 60], "Panel: as drawn walnut "],
   ["panel.strap.top", [0, 0, -3], "; two straps 45-5/8, placed as drawn (R36)."],
   ["hang.plate.1", [1, 0, 0], '2 keyhole plates 15" apart (at x 18 and 33), '],
   ["hang.plate.1", [0, 0, -60], "2 keyhole plates as drawn, "],
   ["hang.pad.1", [60, 0, 0], "; 2 pads as drawn."],
+  ["hang.plate.1", [-18, 0, 0], "2 keyhole plates as drawn, "],
+  ["hang.plate.1", [0, 1.1, 0], "2 keyhole plates as drawn, "],
+  ["hang.pad.1", [0, 1.1, 0], "; 2 pads as drawn."],
+  ["panel.frame.top", [0, 0, 0.5], "; angle frame as drawn with its flange as drawn."],
 ];
 for (const [part, move, says] of WALL) test(`Wall panel: ${part} moved ${move}`, () => {
   const b = wallPanel.build({ W: 50, H: 36 }), p = b.parts.find((q) => q.role === part)!;

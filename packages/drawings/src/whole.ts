@@ -1,7 +1,7 @@
 // Step 2.8f: the solids a design was modelled with, and its bought parts with a shape, in the views of the whole piece. This is
 // the one place that hands them to every kind of set: they go in the list of built shapes with the parts, so a view of the
 // piece draws them where they stand, hides them behind a part and hides a part behind them, and the sizes of the whole count them.
-import { dimensionSize, type ItemPart } from "@gerarden-cad/core";
+import { dimensionSize, spanOf, type ItemPart } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import type { ShopSolid } from "@gerarden-cad/shop";
 import { boxInView, project, type Box2, type ViewDir, type ViewLines } from "./views.ts";
@@ -14,6 +14,9 @@ const added = (b: Built) => isSolidRole(b.part.role);
 export const builtSolids = (solids: readonly ShopSolid[] = []): Built[] => solids.flatMap(({ line, shapes }) => shapes.map((shape): Built => ({
   part: { id: line.id, role: ROLE + line.name, name: line.name, assembly: line.assembly, stock: line.material, shape: "item", qty: 1 } as unknown as ItemPart as unknown as Built["part"], shape,
 })));
+
+/** The box round the parts with these roles, seen this way: measured as their note measures them (step 2.44i). */
+export const span = (built: readonly Built[], dir: ViewDir, role: RegExp): Box2 => boxInView(dir, spanOf(built.map((b) => b.part), role));
 
 /** The floor these stand on: 0, or under it the foot of a part let down there, as the notes count it (step 2.44i). */
 export const floorOf = (built: readonly Built[]) => Math.min(0, ...built.map((b) => boxOf(b.shape)[4])); // CAD: a box is x0 x1 y0 y1 z0 z1

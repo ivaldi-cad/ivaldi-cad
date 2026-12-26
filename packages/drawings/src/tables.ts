@@ -4,14 +4,16 @@
 //   sheet 3: the table from the end, beside the base seen from above with the top off; the top's width,
 //            the pedestal's width and height, the subframe's length and width, and where the stringers sit.
 // The threaded hex feet are bought: they are in the parts list, not drawn; the floor is Z = 0, or the foot of a part let down under it.
-import { EPS, fractionWithDecimal } from "@gerarden-cad/core";
+import { EPS, fractionWithDecimal, tableConference } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { clearNumbers } from "./clear.ts";
 import { DIM, type Dim } from "./dims.ts";
 import { layout, pickScale, VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { at, boxInView, project, type Box2, type ViewDir } from "./views.ts";
-import { floorOf, isSolidRole, standing, whole } from "./whole.ts";
+import { floorOf, isSolidRole, span, standing, whole } from "./whole.ts";
 
+/** Two parts that touch, or that a move by hand has put past each other, have no size between them. */
+const sizes = (dims: Dim[]) => dims.filter((d) => d.value > EPS);
 interface Seen { role: string; box: Box2 }
 const seen = (built: Built[], dir: ViewDir): Seen[] => built.map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) }));
 const one = (ps: Seen[], role: string): Box2 => {
@@ -28,7 +30,7 @@ export function tableFrontSheet(built: Built[], past = 0): ViewSheet {
   const [P] = layout([lines.box], n);
   const pt = (u: number, v: number) => at(P!, u, v);
   const ps = seen(built, dir), { floor, high } = standing(built);
-  const top = one(ps, "top.slab"), sub = one(ps, "subframe.channel.front"), arch = one(ps, "archway.front");
+  const top = one(ps, "top.slab"), sub = span(built, dir, tableConference.CHANNELS), arch = one(ps, "archway.front");
   const in1 = one(ps, "pedestal.1.face.inner"), in2 = one(ps, "pedestal.2.face.inner");
   const dims: Dim[] = [
     { a: pt(top.u0, top.v1), b: pt(top.u1, top.v1), axis: "h", at: pt(0, top.v1)[1] + 2 * DIM.off, value: top.u1 - top.u0 },
@@ -39,7 +41,7 @@ export function tableFrontSheet(built: Built[], past = 0): ViewSheet {
     { a: pt(arch.u1, floor), b: pt(arch.u1, arch.v0), axis: "v", at: pt(top.u1, 0)[0] + DIM.off, value: arch.v0 - floor },
     { a: pt(in1.u1, floor), b: pt(in2.u0, floor), axis: "h", at: pt(0, floor)[1] - DIM.off, value: in2.u0 - in1.u1 },
   ];
-  return clearNumbers({ views: [{ lines, place: P! }], dims, scale: `1:${n}` }, VIEW_AREA) ?? tableFrontSheet(built, n);
+  return clearNumbers({ views: [{ lines, place: P! }], dims: sizes(dims), scale: `1:${n}` }, VIEW_AREA) ?? tableFrontSheet(built, n);
 }
 
 /** Sheet 3: the table from the end, and the base from above with the top off. */
@@ -59,17 +61,17 @@ export function tableEndSheet(built: Built[], past = 0): ViewSheet {
   // The plan has the front at the top (toView), so work with the gap between two parts whichever is above.
   const gap = (a: Box2, b: Box2): [number, number] => (a.v1 <= b.v0 ? [a.v1, b.v0] : [b.v1, a.v0]);
   const g1 = gap(front, sf), g2 = gap(sb, back);
-  const vlo = Math.min(front.v0, back.v0), vhi = Math.max(front.v1, back.v1);
+  const sub = span(base, "top", tableConference.CHANNELS);
   const dims: Dim[] = [
     { a: pe(top.u0, top.v1), b: pe(top.u1, top.v1), axis: "h", at: pe(0, top.v1)[1] + DIM.off, value: top.u1 - top.u0 },
     { a: pe(face.u0, floor), b: pe(face.u1, floor), axis: "h", at: pe(0, floor)[1] - DIM.off, value: face.u1 - face.u0 },
     { a: pe(face.u0, floor), b: pe(face.u0, face.v1), axis: "v", at: pe(face.u0, 0)[0] - DIM.off, value: face.v1 - floor },
-    { a: pp(front.u0, vlo), b: pp(front.u1, vlo), axis: "h", at: pp(0, Math.min(...ts.map((q) => q.box.v0)))[1] - DIM.off, value: front.u1 - front.u0 },
-    { a: pp(front.u0, vlo), b: pp(front.u0, vhi), axis: "v", at: pp(front.u0, 0)[0] - DIM.off, value: vhi - vlo },
+    { a: pp(sub.u0, sub.v0), b: pp(sub.u1, sub.v0), axis: "h", at: pp(0, Math.min(...ts.map((q) => q.box.v0)))[1] - DIM.off, value: sub.u1 - sub.u0 },
+    { a: pp(sub.u0, sub.v0), b: pp(sub.u0, sub.v1), axis: "v", at: pp(sub.u0, 0)[0] - DIM.off, value: sub.v1 - sub.v0 },
     { a: pp(u, g1[0]), b: pp(u, g1[1]), axis: "v", at: pp(u, 0)[0], value: g1[1] - g1[0] },
     { a: pp(u, g2[0]), b: pp(u, g2[1]), axis: "v", at: pp(u, 0)[0], value: g2[1] - g2[0] },
   ];
-  return clearNumbers({ views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims, scale: `1:${n}` }, VIEW_AREA) ?? tableEndSheet(built, n);
+  return clearNumbers({ views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims: sizes(dims), scale: `1:${n}` }, VIEW_AREA) ?? tableEndSheet(built, n);
 }
 
 /** The notes: the table, its overall size and how many to build, then the template's notes. */

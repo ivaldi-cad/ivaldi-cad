@@ -26,7 +26,7 @@ import { Refusal, type Build } from "../design.ts";
 import { type Box, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { cutSize, stock, THICK_TOPS, TOP_WOODS as ALL_TOPS, isButcherBlock } from "../stock.ts";
 import { OUTLINES } from "../outlines.ts";
-import { alike, AX, boxesOf, boxFrame, boxOf, by, DRAWN, extent, floorOf, inPlace, neg, outside, roomBetween, rooms, told, withNotes, type Note } from "./geom.ts";
+import { alike, AX, boxesOf, boxFrame, boxOf, by, DRAWN, floorOf, neg, outside, roomBetween, rooms, spanOf, together, told, withNotes, type Note } from "./geom.ts";
 import { FINISHES as HOUSE_FINISHES } from "./bed-picket.ts";
 
 export const ID = "table.leg@1";
@@ -228,8 +228,8 @@ export function build(params: Record<string, unknown>): Build {
   const notes: Note[] = [];
   /** Where the undersides of these stand, one thing made of them, between the legs (step 2.44i). */
   const offFloor = (role: RegExp) => {
-    const bs = boxesOf(parts, role), up = bs.map((b) => b[4] - floorOf(parts)); // CAD: a box's ends, by index
-    return !inPlace(bs) || !inPlace(bs, 2, boxesOf(parts, UPRIGHTS)) ? DRAWN : up.every((z) => dimensionSize(z) === "0") ? "on the floor" : told(up, (s) => `${s} off the floor`);
+    const up = spanOf(parts, role)[4] - floorOf(parts); // CAD: a box's ends, by index
+    return !together(parts, role) || !together(parts, new RegExp(`${role.source}|${UPRIGHTS.source}`), 2) ? DRAWN : dimensionSize(up) === "0" ? "on the floor" : told([up], (s) => `${s} off the floor`);
   };
   const steel = { finish: P.finish, ...(P.color ? { color: P.color } : {}), orderedBy: "Kyle or Tone" as const };
   let n = 0;
@@ -351,10 +351,10 @@ export function build(params: Record<string, unknown>): Build {
         `Shelf ledger, under the front and back edges, welded to the low rail, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space between the legs (R42)`);
     }
     notes.push(() => {
-      const at = (role: RegExp) => boxesOf(parts, role), shelfAt = at(/^shelf\.low$/), deep = roomBetween(at(/^frame\.leg\.F[LR]$/), at(/^frame\.leg\.B[LR]$/), 1);
-      const ends = rooms([at(/^frame\.leg\.[FB]L$/), shelfAt, at(/^frame\.leg\.[FB]R$/)], 0, at(/^(frame\.leg\.[FB][LR]|shelf\.low)$/)).map((r) => r.size);
+      const at = (role: RegExp) => boxesOf(parts, role), shelfAt = at(/^shelf\.low$/), legs = together(parts, UPRIGHTS, 2), deep = legs ? roomBetween(at(/^frame\.leg\.F[LR]$/), at(/^frame\.leg\.B[LR]$/), 1) : 0;
+      const ends = rooms([at(/^frame\.leg\.[FB]L$/), shelfAt, at(/^frame\.leg\.[FB]R$/)], 0).map((r) => (legs ? r.size : 0));
       return `Lower shelf: ${steelShelf ? "16 ga steel, welded" : `${stock(P.top_wood).label} ${dimensionSize(shelfT)}`} ${dimensionSize(sw)} x ${dimensionSize(sd)} (${told(ends, (s) => `${s} off the legs at each end`, `its ends ${DRAWN}`)}, ${told([deep - sd], (s) => `${s} under the ${told([deep])} between the legs`, `its depth between the legs ${DRAWN}`)}, R42), `
-        + `${inPlace([...shelfAt, ...at(/^ledger\.low\./)]) ? "" : `placed ${DRAWN}, `}on four 1x1x1/8 angle ledgers (${dimensionSize(longLen)} front and back, ${dimensionSize(endLen)} at the ends) in a low ${lz} frame ${offFloor(/^low\.rail\./)}.`;
+        + `${together(parts, /^(ledger\.low|low\.rail)\./) && together(parts, /^(shelf\.low$|ledger\.low\.)/, 0) ? "" : `placed ${DRAWN}, `}on four 1x1x1/8 angle ledgers (${dimensionSize(longLen)} front and back, ${dimensionSize(endLen)} at the ends) in a low ${lz} frame ${offFloor(/^low\.rail\./)}.`;
     });
   }
   if (P.lower === "stretcher") {
@@ -387,25 +387,23 @@ export function build(params: Record<string, unknown>): Build {
   const overFrame = () => {
     const [x0, x1, y0, y1] = boxOf(parts, "top.slab")!, rails = at(RAILS), end = (k: number) => rails.map((b) => b[k]!);
     const past = [Math.min(...end(0)) - x0, x1 - Math.max(...end(1)), Math.min(...end(2)) - y0, y1 - Math.max(...end(3))]; // CAD: a box's ends, by index
-    if (!inPlace(at(/^(top\.slab|frame\.rail\..*)$/)) || past.some((x) => x < -EPS)) return `over the frame ${DRAWN}`;
+    if (!together(parts, RAILS) || !together(parts, /^(top\.slab$|frame\.rail\.)/, 0, 1) || past.some((x) => x < -EPS)) return `over the frame ${DRAWN}`;
     const all = alike(past);
     return all === DRAWN ? `over the frame ${["left", "right", "front", "back"].map((side, k) => (past[k]! < EPS ? `flush ${side}` : told([past[k]!], (s) => `${s}" ${side}`))).join(", ")}` : `${all}" over the frame all round`;
   };
-  /** Each leg with its cap, from its foot to the frame. */
-  const legLengths = () => ["FL", "FR", "BL", "BR"].map((k) => extent(parts, new RegExp(`^frame\\.leg\\.${k}(\\.cap)?$`), 2));
   notes.unshift(
     () => {
-      const frame = by(([0, 1] as const).map((way) => told([extent(parts, RAILS, way)])));
+      const [fx0, fx1, fy0, fy1] = spanOf(parts, RAILS), frame = together(parts, RAILS) ? by([told([fx1 - fx0]), told([fy1 - fy0])]) : DRAWN;
       return `${name} ${outside(parts, /./).map((x) => told([x])).join(" x ")}: ${top.label} top ${dimensionSize(tt)}, ${overFrame()}, edges eased ${ease}, grain along the length; `
-        + `${sz} legs ${told(legLengths())} under a ${frame === DRAWN ? "" : `${frame} `}${fz} frame on edge${frame === DRAWN ? `, ${DRAWN}` : ""}, mitred 45/45. Steel: ${P.color ? `${P.color} powder coat` : P.finish}.`;
+        + `${sz} legs ${together(parts, /^frame\.(leg|rail)\./) ? told(legsOf(parts).map(([, , , , foot, top]) => top - foot)) : DRAWN} under a ${frame === DRAWN ? "" : `${frame} `}${fz} frame on edge${frame === DRAWN ? `, ${DRAWN}` : ""}, mitred 45/45. Steel: ${P.color ? `${P.color} powder coat` : P.finish}.`;
     },
     () => {
-      const on = ["front", "back", "left", "right"].every((side) => inPlace([...at(new RegExp(`^top\\.gusset\\.${side}\\.`)), boxOf(parts, `frame.rail.${side}`)!]));
+      const on = together(parts, /^(top\.gusset|frame\.rail)\./);
       return `${nGussets} gussets: ${on ? `${longAt.length} on each long rail${pitch}, ${shortAt.length} on each short rail` : `placed ${DRAWN}`}; ${screws} GRK 1-1/4 screws.`;
     },
   );
   if (nCross) notes.push(() => {
-    const spans = rooms([at(/^frame\.rail\.left$/), ...crossX.map((_, i) => at(new RegExp(`^frame\\.cross\\.${i + 1}$`))), at(/^frame\.rail\.right$/)], 0, at(/^frame\.(rail|cross)\./)).map((r) => r.size);
+    const spans = rooms([at(/^frame\.rail\.left$/), ...crossX.map((_, i) => at(new RegExp(`^frame\\.cross\\.${i + 1}$`))), at(/^frame\.rail\.right$/)], 0, at(/^frame\.(rail|cross)\./)).map((r) => (together(parts, /^frame\.(rail|cross)\./, 0) ? r.size : 0));
     return `${nCross} cross rail${nCross === 1 ? "" : "s"} inside the frame: ${nCross + 1} open spans ${told(spans, (s) => `of ${s}`)}${spans.every((s) => s > 0 && s <= most + EPS) ? ` (none over ${most})` : ""}.`;
   });
   if (P.lower === "stretcher") notes.push(() => `Spine stretcher ${offFloor(/^stretcher\./)}: end rails ${dimensionSize(yb - yf)}, spine ${dimensionSize(wr - wl)}.`);
@@ -413,4 +411,10 @@ export function build(params: Record<string, unknown>): Build {
 }
 
 const UPRIGHTS = /^frame\.leg\.[FB][LR]$/;
-const RAILS = /^frame\.rail\./;
+/** The top frame's four rails. */
+export const RAILS = /^frame\.rail\./;
+/** Each leg from its foot to its top, FL, FR, BL, BR: with its end cap while that is on it, never with the air between them. */
+export const legsOf = (parts: readonly Part[]): Box[] => ["FL", "FR", "BL", "BR"].map((k) => {
+  const leg = boxOf(parts, `frame.leg.${k}`)!, cap = boxOf(parts, `frame.leg.${k}.cap`)!;
+  return leg.every((x, i) => (i < 4 ? Math.abs(x - cap[i]!) < EPS : true)) && Math.abs(leg[5] - cap[4]) < EPS ? [leg[0], leg[1], leg[2], leg[3], leg[4], cap[5]] : leg; // CAD: a box's ends, by index
+});

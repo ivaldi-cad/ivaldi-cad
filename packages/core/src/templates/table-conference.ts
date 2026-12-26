@@ -31,7 +31,7 @@ import { checkOutline, type Outline, type Seg } from "../outlines.ts";
 import {
   ARCHWAY_10, ARCHWAY_8, BRACKET_ARM, BRACKET_ARM_V0, BRACKET_BASE, BRACKET_BASE_AT, FOOT_HEX, OUTER_PLATE, OUTER_PLATE_AT, PEDESTAL,
 } from "../outlines-conference.ts";
-import { AX, boxesOf, boxFrame, by, DRAWN, extent, neg, outside, roomBetween, rooms, told, withNotes, type Note } from "./geom.ts";
+import { AX, boxFrame, by, DRAWN, neg, outside, spanOf, together, told, withNotes, type Note } from "./geom.ts";
 import { FINISHES as HOUSE_FINISHES } from "./bed-picket.ts";
 
 export const ID = "table.conference@1";
@@ -361,22 +361,20 @@ export function build(params: Record<string, unknown>): Build {
   const steelNote = P.color ? `${P.color} powder coat` : P.finish;
   const base = P.size.replace("ft", " ft");
   // Every size between parts is that of the finished table (step 2.44i). A part's own is as cut, and the top's with its border as set: the border is not built yet.
-  const as = new Map(parts.flatMap((p) => (p.shape === "item" ? [] : [[p, p.place.o] as const])));
-  /** Whether the parts with these roles still stand where they were built. */
-  const stand = (role: RegExp) => [...as].every(([p, o]) => !role.test(p.role) || p.place.o.every((x, i) => x === o[i]));
-  const at = (role: RegExp) => boxesOf(parts, role), high = () => told([outside(parts, /./)[2]], (s) => `${s} high`, `height ${DRAWN}`);
+  const high = () => told([outside(parts, /./)[2]], (s) => `${s} high`, `height ${DRAWN}`);
   notes.push(() => custom
     ? `Custom conference table on the standard ${base} base: top ${dimensionSize(L)} x ${dimensionSize(W)} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, ${high()}. Steel: ${steelNote}.`
     : `${base} standard conference table: top ${dimensionSize(L)} x ${W} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, ${high()}. Steel: ${steelNote}.`);
   notes.push(() => {
-    const gaps = rooms([at(/^pedestal\.1\.face\.inner$/), at(/^archway\./), at(/^pedestal\.2\.face\.inner$/)], 0, at(/^(pedestal|archway)\./)).map((r) => r.size);
-    // Between a pedestal's two faces, and the faces themselves.
-    const deep = [["outer", "inner"], ["inner", "outer"]].map(([low, up], k) => roomBetween(at(new RegExp(`^pedestal\\.${k + 1}\\.face\\.${low}$`)), at(new RegExp(`^pedestal\\.${k + 1}\\.face\\.${up}$`)), 0, at(new RegExp(`^pedestal\\.${k + 1}\\.`))));
-    return `Twin 1/4 archways ${archLen} long, ${told(gaps)} from each pedestal's inside face; pedestals 36 x 27 ${told(deep.map((x) => (x > 0 ? x + 2 * P14 : 0)), (s) => `x ${s} plate shells`, `plate shells, their depth ${DRAWN},`)} on threaded hex feet.`;
+    const inner = [1, 2].map((k) => spanOf(parts, new RegExp(`^pedestal\\.${k}\\.face\\.inner$`))), arch = spanOf(parts, /^archway\./);
+    const gaps = together(parts, /^(archway\.|pedestal\.\d\.(face\.inner$|bracket\.))/) ? [arch[0] - inner[0]![1], inner[1]![0] - arch[1]] : [0];
+    const deep = [1, 2].map((k) => { const [x0, x1] = spanOf(parts, new RegExp(`^pedestal\\.${k}\\.face\\.`)); return together(parts, new RegExp(`^pedestal\\.${k}\\.(face|wrap|top|foot)\\.`)) ? x1 - x0 : 0; });
+    return `Twin 1/4 archways ${archLen} long, ${told(gaps)} from each pedestal's inside face; pedestals 36 x 27 ${told(deep, (s) => `x ${s} plate shells`, `plate shells, their depth ${DRAWN},`)} on threaded hex feet.`;
   });
-  notes.push(() => `Subframe ${by(([0, 1, 2] as const).map((way) => told([extent(parts, /^subframe\.channel\./, way)])))}${custom && stand(/^(subframe\.channel\.|top\.slab$)/) ? ", centred under the top" : ""}: 2x1x1/8 channel, tall, legs out, 45/45; 2x1 tube stringers and cross pieces (Codey's print).`);
+  const subframe = () => { const [x0, x1, y0, y1, z0, z1] = spanOf(parts, CHANNELS); return together(parts, CHANNELS) ? by([x1 - x0, y1 - y0, z1 - z0].map((x) => told([x]))) : DRAWN; };
+  notes.push(() => `Subframe ${subframe()}${custom && together(parts, /^(subframe\.channel\.|top\.slab$)/) ? ", centred under the top" : ""}: 2x1x1/8 channel, tall, legs out, 45/45; 2x1 tube stringers and cross pieces (Codey's print).`);
   notes.push(() => {
-    const there = stand(/^(subframe\.|pedestal\.\d\.top\.)/);
+    const there = together(parts, /^(subframe\.|pedestal\.\d\.top\.)/);
     return `Mounting plates: 2x 1/4 x 4 x ${dimensionSize(plateLen)} across the subframe${there ? " over each pedestal, between the channel webs and flush with its bottom" : `, placed ${DRAWN}`}, ${P.plate_holes === "round" ? "2 round 1/2 holes each (as this job was drawn)" : "2 slots 3/4 x 1-1/4 each, along the plate"}; the stringers notch 4 x 1/4 over them${there ? "; the cross pieces stand tight beside them on the table's centre side. Locate them from the pedestal spacing, not a jig (tables.md)" : ""}.`;
   });
   notes.push("Not built yet, waiting on Kyle: the 1.5 steel border round the top (its section), the archway spacers, bolt sizes, and the tapped hole size for the feet.");
@@ -400,3 +398,6 @@ export function build(params: Record<string, unknown>): Build {
   };
   return withNotes({ parts, customer }, notes);
 }
+
+/** The channels round the subframe. */
+export const CHANNELS = /^subframe\.channel\./;

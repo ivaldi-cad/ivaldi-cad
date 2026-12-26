@@ -18,8 +18,8 @@ import {
   type LinearPart, type PanelPart, type Part, type Placement, type SheetPart, type BoardPart, type Vec3,
 } from "../part.ts";
 import { stock, TOPS_FOR_PANEL } from "../stock.ts";
-import { AX, boxesOf, boxFrame, by, extent, neg, outside, rooms, told, toLocal, withNotes, type Note } from "./geom.ts";
-import { FINISHES, minRailZ, railNotes, refuseRailZ, SIZES, type Size } from "./bed-picket.ts";
+import { AX, boxesOf, boxFrame, boxOf, by, inRow, neg, outside, rooms, spanOf, together, told, toLocal, withNotes, type Note } from "./geom.ts";
+import { FINISHES, minRailZ, railNotes, refuseRailZ, SIZES, slatsIn, type Size } from "./bed-picket.ts";
 
 export const ID = "bed.platform@1";
 export { SIZES };
@@ -278,7 +278,7 @@ export function build(params: Record<string, unknown>): Build {
     panelSet(assembly, "R", W / 2 + 1, W - INSET - FRAME, panelZ0, z1, yFront);
     const odW = (railLen - FRAME) / 2;
     // The board and its angle frames as they stand (step 2.44i); the wood and the straps are one part each, which no move makes larger.
-    const od = (way: 0 | 2) => told(["L", "R"].map((side) => extent(parts, new RegExp(`^${r}\\.frame\\.${side}\\.`), way)));
+    const od = (way: 0 | 2) => told(["L", "R"].map((side) => { const role = new RegExp(`^${r}\\.frame\\.${side}\\.`), b = spanOf(parts, role); return together(parts, role) ? b[2 * way + 1]! - b[2 * way]! : 0; }));
     notes.push(() => `${assembly}: ${told([outside(parts, new RegExp(`^${r}\\.`))[2]])} tall, 2 panels, angle OD ${by([od(0), od(2)])}, `
       + `wood ${dimensionSize(odW - 2 * UNDER)} x ${dimensionSize(open - 2 * UNDER)}, straps ${dimensionSize(odW - 2 * SUNDER)}`);
   }
@@ -347,10 +347,19 @@ export function build(params: Record<string, unknown>): Build {
   item("bolts", "bolt 1/4-20x3/4 + lock washer", 4 * 4 + 2 * 2, "16 rail plates to legs + 4 spine plates to bottom rails");
   item("leg-plugs", "leg plug 2x2", 4, "legs");
 
-  notes.push(...railNotes(parts, sideLen, P.slats, slatLen));
+  notes.push(...railNotes(parts, sideLen, P.slats, slatLen, slatsLie));
   notes.push(`Mattress: ${SIZES[P.size].mattress}. Steel: ${P.finish}. Panels: ${stock(P.panel_wood).label}, ${P.grain}, mirrored left and right (R20); stain per job. Slats raw pine. Bolts raw.`);
   return withNotes({ parts }, notes);
 }
 
-/** The room between each slat and the next, from the head, as the shop's drawing lists it: 0 where they touch, or where one has left the row. */
-export const slatRooms = (parts: readonly Part[]): number[] => rooms(boxesOf(parts, /^slat\./).sort((a, b) => a[2] - b[2]).map((b) => [b]), 1, boxesOf(parts, /^(slat|side-rail)\./)).map((r) => r.size); // CAD: a box's ends, by index
+/** Whether every slat lies on both ledgers, between the rails, and none over another. */
+const slatsLie = (parts: readonly Part[]): boolean => {
+  const { between, resting } = slatsIn(parts);
+  return between && resting && ["L", "R"].every((s) => inRow(boxesOf(parts, /^slat\./), [boxOf(parts, `ledger.${s}`)!], 1));
+};
+
+/** The room between each slat and the next, from the head, as the shop's drawing lists it: 0 where they touch, or while one does not lie as `slatsLie` has it. */
+export const slatRooms = (parts: readonly Part[]): number[] => {
+  const lie = slatsLie(parts);
+  return rooms(boxesOf(parts, /^slat\./).sort((a, b) => a[2] - b[2]).map((b) => [b]), 1, boxesOf(parts, /^(slat|side-rail)\./)).map((r) => (lie ? r.size : 0)); // CAD: a box's ends, by index
+};

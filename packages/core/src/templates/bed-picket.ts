@@ -291,15 +291,15 @@ export function build(params: Record<string, unknown>): Build {
 /** The uprights a bed stands on: a picket bed's posts, a platform bed's legs. */
 const POSTS = /^(head|foot)board\.(post|leg)\.[LR]$/;
 
-/** The shop's notes of the side rails and the slats, the same on every bed. */
-export const railNotes = (parts: readonly Part[], railLen: number, slats: number, slatLen: number): Note[] => [
+/** The shop's notes of the side rails and the slats, the same on every bed. `lie`: what else a bed asks of its slats. */
+export const railNotes = (parts: readonly Part[], railLen: number, slats: number, slatLen: number, lie: (parts: readonly Part[]) => boolean = () => true): Note[] => [
   () => {
     const floor = floorOf(parts), rails = boxesOf(parts, /^side-rail\./), [from, to] = [4, 5].map((k) => alike(rails.map((b) => b[k]! - floor))); // CAD: a box's ends, by index
     return `Side rails 2x2 x ${dimensionSize(railLen)} at ${[from, to].includes(DRAWN) || !inPlace(rails, 2, boxesOf(parts, POSTS)) ? `the heights ${DRAWN}` : `${from}-${to}"`} (${told([clearUnder(parts)], (s) => `${s}" clear under the bed`, `clear height ${DRAWN}`)})`;
   },
   () => {
     const { between, resting, level } = slatsIn(parts);
-    return `${slats} pine slats 3x1 x ${dimensionSize(slatLen)}, ${between && resting ? `loose on 1x1x1/8 angle ledgers inside the rails${level ? ", flush with the rail tops" : ""}` : `placed ${DRAWN}`}`;
+    return `${slats} pine slats 3x1 x ${dimensionSize(slatLen)}, ${between && resting && lie(parts) ? `loose on 1x1x1/8 angle ledgers inside the rails${level ? ", flush with the rail tops" : ""}` : `placed ${DRAWN}`}`;
   },
 ];
 
@@ -310,13 +310,13 @@ function gapsOf(parts: readonly Part[], board: string): number[] {
 }
 
 /** The lowest thing under the bed, above the floor. The posts and the side rail plates at them stand beside it, as does a leg drawn to the floor, and what has left the bed. */
-function clearUnder(parts: readonly Part[]): number {
+export function clearUnder(parts: readonly Part[]): number {
   const floor = floorOf(parts), posts = boxesOf(parts, POSTS), low = (role: RegExp) => boxesOf(parts, role).filter((b) => inPlace([b], 2, posts)).map((b) => b[4] - floor); // CAD: a box's ends, by index
   return Math.min(...low(/^(?!(head|foot)board\.(post|leg)\.|side-plate\.|drawn\.)/), ...low(/^drawn\./).filter((z) => z > EPS));
 }
 
 /** Whether every slat is between the side rails, over the ledgers at them; rests on those; and is level with the rails' tops. */
-function slatsIn(parts: readonly Part[]): { between: boolean; resting: boolean; level: boolean } {
+export function slatsIn(parts: readonly Part[]): { between: boolean; resting: boolean; level: boolean } {
   const slats = boxesOf(parts, /^slat\./), sides = ["L", "R"].map((s) => [boxOf(parts, `side-rail.${s}`)!, boxOf(parts, `ledger.${s}`)!] as const), [l, r] = [sides[0]![0], sides[1]![0]];
   const every = (test: (s: Box, rail: Box, ledger: Box) => boolean) => slats.every((s) => sides.every(([rail, ledger]) => test(s, rail, ledger)));
   return {

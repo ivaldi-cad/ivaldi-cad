@@ -234,7 +234,7 @@
  "packages/drawings/test/errors.e61-lines.test.ts": 34,
  "packages/drawings/test/errors.e61.test.ts": 1,
  "packages/drawings/test/layouts.test.ts": 1,
- "packages/drawings/test/let-down.test.ts": 20,
+ "packages/drawings/test/let-down.test.ts": 55,
  "packages/drawings/test/long-notes.test.ts": 84,
  "packages/drawings/test/notes.test.ts": 1,
  "packages/drawings/test/pdf-svg.test.ts": 1,

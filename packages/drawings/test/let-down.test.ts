@@ -9,12 +9,13 @@ import { viewSheets } from "../src/shopset.ts";
 await initKernel();
 type Move = [number, number, number];
 /** The heights on each sheet, and the first sheet's notes, with one part moved by hand. */
-function drawn(template: string, params: object, part: string, move: Move) {
-  const { design, parts, notes } = buildDesign({ schema: SCHEMA, customer: "House", job: "Moved", item: "Piece", version: "v1", qty: 1, template, params, overrides: [{ part, move, why: "test" }] });
+function drawn(template: string, params: object, part: string, move: Move, more: object = {}) {
+  const { design, parts, notes } = buildDesign({ schema: SCHEMA, customer: "House", job: "Moved", item: "Piece", version: "v1", qty: 1, template, params, overrides: [{ part, move, why: "test" }], ...more });
   const built = solids(parts);
   try {
     const set = viewSheets(design, parts, notes, built, "Shop drawing sets");
-    return { up: set.sheets.map((s) => s.dims.filter((d) => d.axis === "v").map((d) => Math.round(d.value * 1e4) / 1e4)), notes: set.notes };
+    const sizes = (axis: "h" | "v") => set.sheets.map((s) => s.dims.filter((d) => d.axis === axis).map((d) => Math.round(d.value * 1e4) / 1e4));
+    return { up: sizes("v"), along: sizes("h"), notes: set.notes };
   } finally {
     for (const b of built) b.shape.delete();
   }
@@ -25,7 +26,7 @@ const heights = (up: number[], ...want: number[]) => { for (const h of want) ass
 test("a coffee table's leg let down 4: the drawing and the notes count from its foot", () => {
   const { up, notes } = drawn("table.leg@1", { kind: "coffee" }, "frame.leg.FL", [0, 0, -4]);
   heights(up[0]!, 22, 20.5, 8); // the table, the top's underside, the shelf's top
-  heights(up[1]!, 18.5); // the legs, with their caps
+  heights(up[1]!, 14.5); // a leg with its cap, not from the let down foot
   has(notes[0]!, "48 L x 24 W x 22 H overall");
   has(notes[0]!, "Coffee table 48 x 24 x 22: ");
   has(notes[0]!, " frame 5-1/2 off the floor.");
@@ -62,4 +63,46 @@ test("the room between the slats: even, as they stand, and none to give where on
   has(room(0), "Slats evenly spaced: 22-7/8 [22.8805] between two, 25-7/8 [25.8805] from one's edge to the next one's.");
   has(room(2), "Room between the slats, from the head: 22-7/8 [22.8805], 24-7/8 [24.8805], 20-7/8 [20.8805].");
   has(room(24), "Room between the slats as drawn.");
+});
+
+// After the review: a note and the drawing beside it never give two numbers for one thing.
+const NONE: Move = [0, 0, 0], KING = { size: "king", finish: "black-matte" };
+test("a platform bed's boards are as tall on their own sheet as on the whole bed's and in their note", () => {
+  const cap = drawn("bed.platform@1", KING, "headboard.cap", [0, 0, 6]), foot = drawn("bed.platform@1", KING, "footboard.cap", [0, 0, 6]);
+  has(cap.notes[1]!, "Headboard: 50 tall");
+  heights(cap.up[1]!, 50);
+  has(foot.notes[2]!, "Footboard: 28 tall");
+  heights(foot.up[2]!, 28);
+});
+
+test("the room under a platform bed is that under its lowest part, on the drawing as in the note", () => {
+  const { up, notes } = drawn("bed.platform@1", KING, "spine", [0, 0, -2]);
+  has(notes[0]!, '(4" clear under the bed)');
+  heights(up[0]!, 4);
+});
+
+test("a panel frame a part has made taller is sized by itself; slats over each other have no room between them; one off its ledgers gives none in the notes", () => {
+  heights(drawn("bed.platform@1", KING, "headboard.frame.L.top", [0, 0, 0.5]).up[1]!, 21, 21.5);
+  const over = drawn("bed.platform@1", { ...KING, slats: 4 }, "slat.1", [0, 24, 0]);
+  assert.ok(!over.up[0]!.includes(1.1195), `a room of ${over.up[0]}`);
+  has(drawn("bed.platform@1", { ...KING, slats: 4 }, "slat.1", [0, 0, 0.5]).notes[0]!, "Room between the slats as drawn.");
+});
+
+test("a frame is drawn outside to outside of all its rails", () => {
+  const sub = drawn("table.conference@1", { finish: "black-matte" }, "subframe.channel.left", [-0.5, 0, 0]), top = drawn("table.leg@1", { kind: "coffee" }, "frame.rail.left", [-0.5, 0, 0]);
+  for (const sheet of sub.along.slice(0, 2)) assert.ok(sheet.includes(96.5) && !sheet.includes(96), `${sheet}`);
+  for (const sheet of top.along.slice(0, 2)) assert.ok(sheet.includes(46.5) && !sheet.includes(46), `${sheet}`);
+});
+
+test("a leg table's leg is drawn as long as it is: not to the foot of a part drawn under the floor, nor with the air over a leg let down", () => {
+  const extra = { drawn: [{ kind: "member", name: "Extra Leg", stock: "tube 2x2 16ga", from: [12, 12, -4], to: [12, 12, 10] }] };
+  const { up, notes } = drawn("table.leg@1", { kind: "end" }, "frame.leg.FL", NONE, extra);
+  has(notes[0]!, "2x2 legs 18 under");
+  heights(up[0]!, 25.5);
+  assert.deepEqual(up[1], [18, 22]); // the leg, and the frame seen from above
+  heights(drawn("table.leg@1", { kind: "coffee" }, "frame.leg.FR", [0, 0, -0.5]).up[1]!, 14.375);
+});
+
+test("a table's top put down to the floor has no height of 0 on the drawing", () => {
+  assert.ok(drawn("table.leg@1", { kind: "end" }, "top.slab", [0, 0, -60]).up[0]!.every((h) => h > 0));
 });

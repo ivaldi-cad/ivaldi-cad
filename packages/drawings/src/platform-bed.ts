@@ -9,7 +9,7 @@
 // The cut list follows. Every size is read off the parts' exact solids; nothing here decides construction. The tapped
 // holes are not cut in the solids, so no view shows them: the notes place them, worked out from the parts.
 // Seen from the right end (+X): side R is nearer, and side rail L shows the side its ledger is on.
-import { bedPlatform, cutList, dimensionSize, fractionWithDecimal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
+import { bedPicket, bedPlatform, cutList, dimensionSize, EPS, fractionWithDecimal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import type { Built } from "@gerarden-cad/brep";
 import { clearNumbers } from "./clear.ts";
 import { DIM, numberSpan, sides } from "./dims.ts";
@@ -48,7 +48,9 @@ const LETTER = 0.62; // CAD: letter shape
  * Views in rows and columns, each row on one middle level, at the largest scales at which they and their sizes fit: first
  * the smaller of the two scales as large as it goes, then the other.
  */
-function arrange(what: string, rows: View[][]): ViewSheet {
+function arrange(what: string, asked: View[][]): ViewSheet {
+  // Every size runs from its low end to its high one: two parts that touch, or that a move by hand has put past each other, have none between them.
+  const rows = asked.map((row) => row.map((v) => ({ ...v, sizes: v.sizes.filter(({ axis, a, b }) => (axis === "h" ? b[0] - a[0] : b[1] - a[1]) > EPS) })));
   const W = VIEW_AREA.x1 - VIEW_AREA.x0, H = VIEW_AREA.y1 - VIEW_AREA.y0;
   const sum = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
   const two = rows.flat().some((v) => v.second);
@@ -96,7 +98,7 @@ function slatsOf(built: Built[]): Box2[] {
 /** Sheet 2: the whole bed from the side, headboard on the left, and from above, headboard at the top. */
 function wholeSheet(built: Built[], floor: number): ViewSheet {
   const side = whole(built, "right"), ps = seen(built, "right"), plan = whole(built, "top"), pt = seen(built, "top");
-  const head = pick(ps, starts("headboard."), "headboard"), foot = pick(ps, starts("footboard."), "footboard"), rail = pick(ps, starts("side-rail."), "side rail");
+  const head = pick(ps, starts("headboard."), "headboard"), foot = pick(ps, starts("footboard."), "footboard"), clear = bedPicket.clearUnder(built.map((q) => q.part));
   const [cl, cr] = both(pt, "headboard.end-cap."), spine = one(pt, "spine").box;
   const [l, r] = both(pt, "side-rail."), hb = pick(pt, starts("headboard."), "headboard"), fb = pick(pt, starts("footboard."), "footboard");
   const slats = slatsOf(built), k = Math.min(2, slats.length - 2);
@@ -111,7 +113,7 @@ function wholeSheet(built: Built[], floor: number): ViewSheet {
       across([side.own.u0, floor], [side.own.u1, floor], below(side.box, 2)),
       upright([head.u0, floor], [head.u0, head.v1], left(side.box, 1)),
       upright([foot.u1, floor], [foot.u1, foot.v1], right(side.box, 1)),
-      upright([foot.u0, floor], [foot.u0, rail.v0], left(foot, 1), -1),
+      ...(clear > EPS && clear < Infinity ? [upright([foot.u0, floor], [foot.u0, floor + clear], left(foot, 1), -1)] : []),
     ] },
     { lines: plan, name: "From above", second: true, sizes: [
       across([cl.box.u0, cl.box.v1], [cr.box.u1, cr.box.v1], above(plan.box, 1)),
@@ -130,7 +132,7 @@ function boardSheet(built: Built[], b: "headboard" | "footboard", floor: number)
   const all = only(built, starts(`${b}.`)), open = only(all, (r) => r !== `${b}.leg.R` && r !== `${b}.end-cap.R`);
   const { lines: face, ps } = view(all, "back"), { lines: end, ps: pe } = view(open, "right");
   const [cl, cr] = both(ps, `${b}.end-cap.`), [l, r] = both(ps, `${b}.leg.`);
-  const frames = ["L", "R"].map((s) => pick(ps, starts(`${b}.frame.${s}.`), `${b} panel frame ${s}`)).sort((p, q) => p.u0 - q.u0), f = frames[0]!;
+  const board = pick(ps, starts(`${b}.`), b), frames = ["L", "R"].map((s) => pick(ps, starts(`${b}.frame.${s}.`), `${b} panel frame ${s}`)).sort((p, q) => p.u0 - q.u0), f = frames[0]!;
   const rails = (b === "headboard" ? ["bottom", "mid", "top"] : ["bottom", "top"]).map((r) => one(pe, `${b}.rail.${r}`).box), top = rails.at(-1)!;
   const frame = pick(pe, starts(`${b}.frame.`), `${b} panel frame`), mid = (frame.v0 + frame.v1) / 2;
   const Board = b === "headboard" ? "Headboard" : "Footboard";
@@ -140,7 +142,9 @@ function boardSheet(built: Built[], b: "headboard" | "footboard", floor: number)
       ...frames.map((o) => across([o.u0, o.v1], [o.u1, o.v1], above(face.box, 1))),
       across([l.box.u0, floor], [r.box.u1, floor], below(face.box, 1)),
       upright([f.u0, f.v0], [f.u0, f.v1], left(face.box, 1), -1),
-      upright([cl.box.u0, floor], [cl.box.u0, cl.box.v1], left(face.box, 2)),
+      // The other panel frame, where a part moved by hand has made it another height.
+      ...frames.slice(1).filter((o) => dimensionSize(o.v1 - o.v0) !== dimensionSize(f.v1 - f.v0)).map((o) => upright([o.u1, o.v0], [o.u1, o.v1], right(face.box, 1), -1)),
+      upright([cl.box.u0, floor], [cl.box.u0, board.v1], left(face.box, 2)),
     ] },
     { lines: end, name: "End, near leg off", sizes: [
       ...rails.map((q, i) => upright([q.u1, floor], [q.u1, q.v0], right(end.box, i + 1), -1)),
@@ -218,14 +222,17 @@ export function platformBedSheets(design: Design, parts: Part[], notes: string[]
   const of = (re: RegExp) => notes.filter((n) => re.test(n));
   const first = bedNotes(design.item, design.qty, built, [])[0]!;
   const plates = platesOfBed(parts), laser = cutList(parts).laser, rails = parts.filter((p) => p.role.startsWith("side-rail.")).length;
-  const slats = slatsOf(built), gaps = bedPlatform.slatRooms(parts), floor = floorOf(built.filter((b) => !isSolidRole(b.part.role)));
+  const slats = slatsOf(built), floor = floorOf(built.filter((b) => !isSolidRole(b.part.role)));
+  // The sheets first: they name a part that is gone.
+  const sheets = [wholeSheet(built, floor), boardSheet(built, "headboard", floor), boardSheet(built, "footboard", floor), railSheet(built), flatSheet(built, plates.map((q) => q.p))];
+  const gaps = bedPlatform.slatRooms(parts);
   const even = gaps.every((g) => Math.abs(g - gaps[0]!) < 1e-4); // CAD: the last place a size is printed to
   const bolts = parts.find((p): p is ItemPart => p.role === "bolts");
   const boards = (["headboard", "footboard"] as const).map((b) => [
     `${b === "headboard" ? "Headboard" : "Footboard"} weldment: ${say(1)}.`, ...of(new RegExp(`^${b}:`, "i")), tappedNote(parts, b, floor),
   ]);
   return {
-    sheets: [wholeSheet(built, floor), boardSheet(built, "headboard", floor), boardSheet(built, "footboard", floor), railSheet(built), flatSheet(built, plates.map((q) => q.p))],
+    sheets,
     notes: [
       [first, ...notes.filter((n) => !/^(Headboard|Footboard):/.test(n)),
         gaps.some((g) => g <= 0) ? "Room between the slats as drawn." : even ? `Slats evenly spaced: ${dimensionSize(gaps[0]!)} between two, ${fractionWithDecimal(slats[0]!.v1 - slats[1]!.v1)} from one's edge to the next one's.` : `Room between the slats, from the head: ${gaps.map(dimensionSize).join(", ")}.`,
