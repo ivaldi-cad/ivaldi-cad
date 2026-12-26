@@ -598,6 +598,9 @@ test("the quick job is red when either part is, for a skip in either, and for a 
     ["a red file that goes alone", { ...good, c: red + timed }, /✖ red/],
     ["a skip beside others", { ...good, c: skip }, /A skip that is not the design agent folder/],
     ["a skip that goes alone", { ...good, c: skip + timed }, /A skip that is not the design agent folder/],
+    ["a skip inside another test", { ...good, c: skip.replace('test("red"', 'test("outer", (t) => t.test("red"').replace("; });", "; }));") }, /A skip that is not the design agent folder/],
+    ["a skip after a character that does not print", { ...good, c: 'console.log("\\0");\n' + skip }, /A skip that is not the design agent folder/],
+    ["a skip that only has the folder in its name", { ...good, c: skip.replaceAll('"red"', '"design agent folder check"') }, /A skip that is not the design agent folder/],
     ["one that stops half way", { ...good, c: half + timed }, /no job finished tests\/c\.test\.mjs/],
     ["one in neither part", good, /no job finished tests\/b\.test\.mjs/, (put) => put("tools/changed.mjs", read("tools/changed.mjs").replace("alone: light.filter(timed)", 'alone: ["tests/a.test.mjs"]').replace("beside: light.filter((f) => !timed(f))", 'beside: []'))],
     ["one in both", good, /more than one job ran tests\/b\.test\.mjs/, (put) => put("tools/changed.mjs", read("tools/changed.mjs").replace("beside: light.filter((f) => !timed(f))", "beside: light"))],
@@ -624,6 +627,8 @@ test("a test job is green only when its run ended well and at least one test pas
     assert.equal(ends("RESULT passed 12, failed 0, skipped 0", 0), 0);
     assert.equal(ends(`${skip}\nRESULT passed 12, failed 0, skipped 1`, 2), 0, "the one skip a runner may have");
     assert.equal(ends("﹣ other (0.4ms) # no reason\nRESULT passed 12, failed 0, skipped 1", 2), 1, "any other skip");
+    assert.equal(ends("  ﹣ other (0.4ms) # no reason\n✔ outer\nRESULT passed 12, failed 0, skipped 1", 2), 1, "one inside another test");
+    assert.equal(ends("﹣ the design agent folder check (0.4ms) # no reason\nRESULT passed 12, failed 0, skipped 1", 2), 1, "one that only has the folder in its name");
     assert.equal(ends("RESULT passed 0, failed 0, skipped 0", 1), 1, "no test ran");
     assert.equal(ends("RESULT passed 0, failed 0, skipped 0", 0), 1, "no test ran, whatever the run said");
     assert.equal(ends("RESULT passed 12, failed 1, skipped 0", 1), 1);
