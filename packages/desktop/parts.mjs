@@ -17,13 +17,17 @@ export async function needed(folder) {
     if (OPENED.some((names) => names.test(file))) found.add(file);
   }
   // From the files that are started: what they import, and what those name beside themselves.
-  let next = ["packages/desktop/start.mjs", "tools/shop-files.ts", "packages/core/src/rules/told.ts"];
+  let next = ["packages/desktop/start.mjs", "tools/shop-files.ts"];
+  const asked = new Set();
   while (next.length) {
     const { metafile } = await build({ absWorkingDir: folder, entryPoints: next, bundle: true, write: false, metafile: true, platform: "node", conditions: [], format: "esm", outdir: "out", logLevel: "silent" });
     next = [];
     for (const file of Object.keys(metafile.inputs)) {
       found.add(file);
-      for (const [, a, b, c] of fs.readFileSync(path.join(folder, file), "utf8").matchAll(BESIDE)) {
+      const text = fs.readFileSync(path.join(folder, file), "utf8");
+      // One that is loaded first in a program it starts, by its name in a package of ours: the rules a shop has on.
+      for (const [, name] of text.matchAll(/import\.meta\.resolve\("(@gerarden-cad\/[^"]+)"\)/g)) if (!asked.has(name)) { asked.add(name); next.push(name); }
+      for (const [, a, b, c] of text.matchAll(BESIDE)) {
         const named = path.posix.join(path.posix.dirname(file), a ?? b ?? c);
         if (found.has(named) || !is(named)) continue;
         found.add(named);
