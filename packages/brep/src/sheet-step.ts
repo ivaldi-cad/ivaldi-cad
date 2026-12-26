@@ -1,14 +1,12 @@
 // D9: the STEP files a forming shop gets with the flat DXF: the flat pattern as a plate, and the folded part, in inches.
 // The folded part is the plate (pulled back by each bend's setback) plus each flange cut as its true cross-section: the bend arc
 // at the row's inside radius, then the straight leg, extruded along the edge.
-// For a pierced or notched sheet use the same relieved plate and stopped runs as the solid checks.
-// Keep the existing STEP refusal for a plain partial flange until its export is supported.
 // shortcut: beside a corner relief the bend keeps the leg's run all the way round, where the flat's circle stops it short, so
 // inside that notch the shape is over the part, never under it: the safe side, at worst a clash that is not there. On 3/16
 // plate it is up to 0.05 in over with bends to 90 degrees, and up to 0.6 in with one past that (135 beside a shallow one). Cut
 // the relief into the bend when a part has to sit in that notch.
-import { CompoundSketch, getOC, makeCompound, Plane, draw, type Compound, type Sketch, type Drawing, type Shape3D } from "replicad";
-import { EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type Corner, type CutSheet, type FlangeGeom, type FlatPattern, type SheetGeom } from "@gerarden-cad/core";
+import { cast, CompoundSketch, getOC, makeCompound, Plane, Transformation, draw, type Compound, type Sketch, type Drawing, type Shape3D } from "replicad";
+import { cross, EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type Corner, type CutSheet, type FlangeGeom, type FlatPattern, type SheetGeom, type SheetPart } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 import { stepOfBodies } from "./solid.ts";
 import { measureVolume } from "./volume.ts";
@@ -47,8 +45,8 @@ function crossSection(g: SheetGeom, i: number, bend?: number): Drawing {
   return (bend === undefined ? arc.lineTo(out(q1)).lineTo(out(p1)).lineTo(p1) : arc.lineTo(p1)).threePointsArcTo(p0, at(R, A / 2)).close();
 }
 
-/** The folded part as one solid: base at Z 0 and plate thickness t, flanges rising (up) or dropping (down) at their angle. partWay: for the checks, take a flange that does not run its whole edge. */
-export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
+/** The folded part as one solid: base at Z 0 and plate thickness t, flanges rising (up) or dropping (down) at their angle. _partWay: read no more, a flange that stops short is folded for everyone (step 3.1i); the checks still pass it. */
+export function foldedSolid(g: CutSheet, _partWay = false): Shape3D {
   const { w, h } = g.plate, t = g.row.t;
   const cut = { bottom: 0, right: 0, top: 0, left: 0 };
   let whole = true;
@@ -56,7 +54,6 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
     if (f.a !== 0 || Math.abs(f.b - edgeLength(g.plate, f.flange.edge)) > 1e-9) whole = false; // CAD: 1e-9 in, float noise on the edge length
     cut[f.flange.edge] = f.setback;
   }
-  if (!whole && !partWay && !g.cuts && !g.notches) throw new Refusal("A folded STEP of a flange that does not run the whole edge is not built yet.");
   const flat = () => {
     // Where a lip stops beside one that runs to their corner, its slot's wall can be a hair from where that one's bend starts.
     // The wall is moved onto it: the strip of plate between them is too thin for the modeller, which drops it and with it the
@@ -116,7 +113,6 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
     }
     if (tools.length) leg = leg.cut(tools.length === 1 ? tools[0]! : makeCompound(tools) as Shape3D);
     body = body.fuse(leg);
-    if (!partWay && whole) return;
     // Beside a corner relief the flat's circle comes back toward the corner as the bend starts, so the steel reaches further
     // there than the leg does: fuse that much of the bend over its widest run, which is where it starts.
     const far = backAt(f);
@@ -156,19 +152,28 @@ function steelOf(g: SheetGeom, flat: FlatPattern): [number, number] {
   return [(area - shared) * g.row.t - stray, area * g.row.t + stray];
 }
 
-/** The folded part, if the modeller made one valid solid of it with the right amount of steel. That does not say each hole is in its place. */
-function provenFold(g: SheetGeom, flat: FlatPattern): Shape3D | undefined {
+/** The folded part, if the modeller made one valid solid of it with the right amount of steel; else refused by name. That does not say each hole is in its place. */
+function provenFold(g: SheetGeom, flat: FlatPattern, name: string, files: string): Shape3D {
+  const no = () => new Refusal(`"${name}" folded into a shape that could not be proven right, so ${files} was written. You could try a small change to where one of its flanges stops, or to its angle or height.`);
   const s = foldedSolid(g), [least, most] = steelOf(g, flat);
-  if (((s as Partial<Compound>).solids?.length ?? 1) !== 1) return undefined; // a lone solid has no list of its own
+  if (((s as Partial<Compound>).solids?.length ?? 1) !== 1) throw no(); // a lone solid has no list of its own
   const check = new (getOC().BRepCheck_Analyzer)(s.wrapped);
-  try { if (!check.IsValid()) return undefined; } finally { check.delete(); }
+  try { if (!check.IsValid()) throw no(); } finally { check.delete(); }
   const v = measureVolume(s);
-  return v > least && v < most ? s : undefined;
+  if (!(v > least && v < most)) throw no();
+  return s;
 }
 
-/** The STEP the forming shop gets: the folded part and, beside it, the flat pattern, one named product each. Refused if the fold is not one valid solid with the right amount of steel. */
+/** A bent plate's proven fold where the design puts it: the kernel's own frame change, from the plate's flat frame to its place. */
+export function foldInPlace(p: SheetPart): Shape3D {
+  const { o, x, y } = p.place, { geom, flat } = p.sheetMetal!;
+  const fold = provenFold(geom, flat, p.name, "no STEP, GLB or STL file");
+  return cast(new Transformation().coordSystemChange({ origin: [...o], xDir: [...x], zDir: [...cross(x, y)] }, "reference").transform(fold.wrapped)) as Shape3D;
+}
+
+/** The STEP the forming shop gets: the folded part and, clear beside it, the flat pattern, one named product each. Refused if the fold is not one valid solid with the right amount of steel. */
 export function sheetStep(g: SheetGeom, f: FlatPattern, name: string): Blob {
-  const folded = provenFold(g, f);
-  if (!folded) throw new Refusal(`"${name}" folded into a shape that could not be proven right, so no STEP file was written. You could try a small change to where one of its flanges stops, or to its angle or height.`);
-  return stepOfBodies([{ name: `${name} / folded`, shape: folded }, { name: `${name} / flat`, shape: flatSolid(f, g.row.t) }]);
+  const folded = provenFold(g, f, name, "no STEP file");
+  const beside = folded.boundingBox.bounds[1][0] + 1; // CAD: 1 in to the right of the fold, a flat starts at X 0
+  return stepOfBodies([{ name: `${name} / folded`, shape: folded }, { name: `${name} / flat`, shape: flatSolid(f, g.row.t).translate(beside, 0, 0) }]);
 }

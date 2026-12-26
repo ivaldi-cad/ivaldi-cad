@@ -13,6 +13,7 @@ import { isSolid, type Solid } from "@gerarden-cad/geom";
 import { runFeatures } from "./features.ts";
 import { measureVolume } from "./volume.ts";
 import { openUp } from "./open-up.ts";
+import { foldInPlace } from "./sheet-step.ts";
 
 let ready: Promise<void> | null = null;
 /** Loads the OCCT kernel once (about 1 s). */
@@ -47,9 +48,11 @@ const kept = new Map<string, Built[]>();
  * The exact solids of these parts, in order. What was made for the same parts (the same content, whichever list holds
  * them) is handed back, never made again: one shop run makes a design's solids once, not once for each file that draws
  * them (architecture review 13 Dec 2026, weak spot 4). The shapes are shared, so a caller that draws from one clones it
- * first, as project() does, and never deletes it.
+ * first, as project() does, and never deletes it. folds: a bent plate is its folded shape, for whoever can take one; without
+ * it such a plate is refused, as the drawings cannot show it yet (step 3.1i).
  */
-export function solids(parts: Part[]): Built[] {
+export function solids(parts: Part[], folds = false): Built[] {
+  if (!folds) requireFoldedGeometry(parts);
   const solid_ = parts.filter(isSolid);
   const key = `${activeRules().key} ${JSON.stringify(solid_)}`; // a part names its stock, and the rules say how thick that is
   const had = kept.get(key);
@@ -57,7 +60,7 @@ export function solids(parts: Part[]): Built[] {
     kept.delete(key); kept.set(key, had); // most recent last
     return had.map((b, i) => ({ part: solid_[i]!, shape: b.shape }));
   }
-  const out = solid_.map((part) => { made++; return { part, shape: solid(part) }; });
+  const out = solid_.map((part) => { made++; return { part, shape: part.shape === "sheet" && part.sheetMetal ? foldInPlace(part) : solid(part) }; });
   kept.set(key, out);
   if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
   return out.map((b) => ({ ...b }));
