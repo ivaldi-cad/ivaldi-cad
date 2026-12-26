@@ -504,6 +504,9 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
   return { touch, dof: adrift ? Math.max(dof, 2) : dof, loose: [...points.filter((id) => adrift || moves.has(at.get(id)!) || moves.has(at.get(id)! + 1)), ...circles] };
 }
 
+/** Is every lock kept where the sketch stands, but for a rounding? */
+export const allHold = (s: DrawnSketch): boolean => { const { x0, kept } = equations(s); return kept.every((k) => Math.abs(k.f(x0) - k.goal) <= STILL * k.big); };
+
 /** The sketch with every lock kept to the last digit, close by where the engine stopped; undefined when there is no such place. */
 export function settled(s: DrawnSketch): DrawnSketch | undefined {
   const { x0, kept, at } = equations(s);
