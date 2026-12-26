@@ -40,5 +40,5 @@ The wait is CI, not typing. A lane that waits 10 minutes on a red run costs more
 10. **Stall rule.** Stuck for 15 minutes, or two red CI runs on one PR: stop, say what failed, re-plan. Do not push a third guess.
 11. **Run what you changed, locally, first.** `node --test <your files>` plus `node --test tests/rules-hardcoded.test.mjs` before every push. CI is the second check, not the first.
 12. **PR packet.** Every PR body lists summary, files touched, tests run with counts, risks, and the tests added, changed and removed (a quietly edited assertion shows there).
-13. **CI shards are dealt by file time** (`tools/test-weights.json`). A file that gets slow, or a new heavy file, goes into that json with its seconds. Render files swing 2x between runners, so re-average a few runs.
+13. **CI shards are dealt by file time** (`tools/test-weights.json`). Refresh it with `node tools/test-weights.mjs`, which reads the last three green merge runs; nobody types a weight for a file main already has.
 14. **Retro after each batch.** One line per lesson into this file or CLAUDE.md, plus two numbers: cycle time (first push to merge) and rework (pushes after the first CI run). Feeling fast is not measuring: a 2025 trial found developers 19 percent slower while they felt 20 percent faster.
