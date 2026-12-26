@@ -365,9 +365,9 @@ test("a run whose answer got lost: the page asks what became of it and says whic
   await panel(p).getByRole("region", { name: "Shop results" }).getByText(`shop/Synthetic ${job} - Run 1`).waitFor({ timeout: 60_000 });
   assert.equal(await panel(p).getByRole("alert").count(), 0);
   assert.equal(runs(job).length, 1);
-  // The server was started again since, or it does not come back.
+  // The server was started again just now (up 0: these answers can take under 10 ms together), or it does not come back.
   await p.unroute("**/api/shop"); await p.route("**/api/shop", (r) => r.abort());
-  const LOST: ((r: Route) => Promise<void>)[] = [(r) => r.fulfill({ json: { ok: true, up: 0.01, state: "none" } }), (r) => r.abort()];
+  const LOST: ((r: Route) => Promise<void>)[] = [(r) => r.fulfill({ json: { ok: true, up: 0, state: "none" } }), (r) => r.abort()];
   for (const lost of LOST) {
     await p.unroute("**/api/shop-run?*"); await p.route("**/api/shop-run?*", lost);
     await panel(p).getByRole("button", { name: "Make the shop files" }).click();

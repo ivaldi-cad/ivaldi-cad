@@ -41,6 +41,7 @@ export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["curr
     el.style.top = `${p.y}px`;
     if (moved) continue;
     if (id === "tree" || id === "plate") { cover.left = Math.max(cover.left, home.x + el.offsetWidth); continue; }
+    if (el.querySelector("[data-folded]")) { cover.top = top + el.offsetHeight + gap; continue; } // only a switch over the view, in a narrow window (flat.tsx)
     cover.right = Math.max(cover.right, m + el.offsetWidth);
     if (id !== "glance") beside = m + el.offsetWidth;
   }

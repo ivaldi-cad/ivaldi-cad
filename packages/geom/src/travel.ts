@@ -34,7 +34,9 @@ export interface Mover {
   at: (t: number) => string;
 }
 
-export interface TravelClash { mover: string; at: string; other: string; what: string; volume: number; depth: number }
+export interface TravelClash { mover: string; at: string; other: string; what: string; volume: number; depth: number;
+  /** The ids of the parts it is about: all that moves, and the one in the way. */
+  about: string[] }
 
 const moved = (p: Solid, f: (q: Vec3) => Vec3, r: (v: Vec3) => Vec3): Solid => {
   const place: Placement = { o: f(p.place.o), x: r(p.place.x), y: r(p.place.y) };
@@ -73,9 +75,9 @@ export function travel(parts: Part[], movers: Mover[]): TravelClash[] {
   for (const m of movers) {
     const mine = new Set(m.solids.map((p) => p.id));
     const goes = new Set(m.bodies.map((b) => key(b.item, b.name))), pivots = new Set(m.pivots ?? []);
-    const fixed: { name: string; item?: string; box: Box; readonly pieces: Piece[] }[] = [
-      ...solids.filter((p) => !mine.has(p.id)).map((p) => placed.get(p.id)!),
-      ...allBodies.filter((b) => !goes.has(key(b.item, b.name)) && !pivots.has(b.item)).map((b) => ({ name: b.name, item: b.item, box: b.box, pieces: [b.piece] })),
+    const fixed: { name: string; id: string; item?: string; box: Box; readonly pieces: Piece[] }[] = [
+      ...solids.filter((p) => !mine.has(p.id)).map((p) => Object.assign(placed.get(p.id)!, { id: p.id })),
+      ...allBodies.filter((b) => !goes.has(key(b.item, b.name)) && !pivots.has(b.item)).map((b) => ({ name: b.name, id: b.item, item: b.item, box: b.box, pieces: [b.piece] })),
     ];
     let found: TravelClash | undefined;
     for (const t of m.samples) {
@@ -93,7 +95,7 @@ export function travel(parts: Part[], movers: Mover[]): TravelClash[] {
           if (!near(fx.box, h.box, TOUCH_IN)) continue;
           let volume = 0, depth = 0;
           for (const a of h.pieces) for (const b of fx.pieces) { const o = overlap(a, b); volume += o.volume; depth = Math.max(depth, o.depth); }
-          if ((volume > OVERLAP_IN3 || depth > PENETRATION_IN) && (!worst || volume > worst.volume)) worst = { mover: m.name, at: m.at(t), other: fx.name, what: h.what, volume, depth };
+          if ((volume > OVERLAP_IN3 || depth > PENETRATION_IN) && (!worst || volume > worst.volume)) worst = { mover: m.name, at: m.at(t), other: fx.name, what: h.what, volume, depth, about: [...mine, fx.id] };
         }
       }
       if (worst) { found = worst; break; }

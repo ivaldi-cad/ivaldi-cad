@@ -5,6 +5,7 @@ import { HELD } from "../editing.ts";
 import { drawWith, edit, finish, fixSizes, repeatPicked, startChamfer, startCombine, startExtrude, startFillet, startFrame, startHole, startMember, startPlate, startRevolve, startShell, toggleLocks } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
 import type { Shape } from "./shapes.ts";
+import { page } from "./tools-read.tsx";
 import { button, pickedStep, type Action } from "./tools-shared.tsx";
 
 /** A tool that draws one kind of shape, in the sketch that is open or in a new one. */
@@ -51,7 +52,7 @@ export const actions: Action[] = [
   { id: "plate", icon: "plate", group: "Sheet metal", run: startPlate, on: (c) => !!c.plateEd, held: (c) => (c.drawHeld ? HELD : undefined) },
   { id: "flange", icon: "bend", group: "Sheet metal" },
   { id: "relief", icon: "chamfer", group: "Sheet metal" },
-  { id: "unfold", icon: "flat", group: "Sheet metal", ...button(".flat-tools button"), held: folded },
+  { id: "unfold", icon: "flat", group: "Sheet metal", ...page("flat"), held: folded },
 
   { id: "patch", icon: "surface", group: "Surface" },
   { id: "thicken", icon: "extrude", group: "Surface" },
