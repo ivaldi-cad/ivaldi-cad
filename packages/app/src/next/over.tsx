@@ -30,14 +30,14 @@ function ring(e: KeyboardEvent, take: () => void) {
   else return;
   e.preventDefault(); e.stopPropagation();
 }
-/** The part whose faces the keys step through: the picked one, else the last one made. */
-const faced = (c: Ctx, parts: { id: string }[]) => (parts.find((p) => p.id === c.selected) ?? parts.at(-1))?.id;
+/** The part whose faces the keys step through: the picked one, else the last one made, of those that can be seen. */
+const faced = (c: Ctx, all: { id: string }[]) => { const parts = all.filter((p) => c.viewer.current!.sees(p.id)); return (parts.find((p) => p.id === c.selected) ?? parts.at(-1))?.id; };
 /** That part's flat faces, for a hand on the keys: only the one in hand shows, outlined on the model and named. */
 function Faces({ c, s, lens, id, take }: { c: Ctx; s: Screen; lens: Lens; id: string | undefined; take: (f: FaceHit) => void }) {
   const faces = id ? c.viewer.current!.facesOf(id) : [], sides = faces.map((f) => sideOf(f.normal));
   return <>{faces.map((f, i) => {
     const many = sides.filter((x) => x === sides[i]).length, name = `${sides[i]} of ${nameOf(c, id!)}${many > 1 ? `, ${sides.slice(0, i + 1).filter((x) => x === sides[i]).length} of ${many}` : ""}`;
-    const ring_ = band(corners(f.box).map((q) => pixel(lens, q))), [x, y] = pixel(lens, [...f.point]), wide = name.length * LABEL.letter + LABEL.more;
+    const ring_ = band(corners(f.seen ?? f.box).map((q) => pixel(lens, q))), [x, y] = pixel(lens, [...f.point]), wide = name.length * LABEL.letter + LABEL.more;
     return <g class="face" role="button" tabindex={0} aria-label={name} onFocus={() => s.say(`${name}. Enter takes it.`)} onKeyDown={(e) => ring(e, () => take(f))}>
       <path class="lit" d={path(ring_, true)} /><Line class="rim" d={path(ring_, true)} />
       <g class="lab"><rect x={x - wide / 2} y={y - LABEL.high / 2} width={wide} height={LABEL.high} /><text x={x} y={y + LABEL.drop}>{name}</text></g></g>;

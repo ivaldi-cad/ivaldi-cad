@@ -9,6 +9,7 @@ import type { Screen } from "./screen.ts";
 import { rollTo } from "./draw.tsx";
 import { BAR, mark, pressTool, tool } from "./tools.tsx";
 import { showPart } from "./tools-read.tsx";
+import { showOnly } from "./views.tsx";
 
 /** checked: shown with a tick (a choice of one is a radio); null is a line between items. */
 export interface Item { label: string; more?: string; checked?: boolean; radio?: boolean; run: () => void }
@@ -52,6 +53,10 @@ export function BarMenu({ c, s }: { c: Ctx; s: Screen }) {
   const { kept, set } = s, close = () => s.setPop(null);
   if (s.pop === "look") return <Menu key="look" title="Light or dark" under="look" onClose={close} items={(Object.keys(LOOKS) as Look[]).map((k) => ({ label: LOOKS[k], more: k === "auto" ? `It is ${s.dark ? "dark" : "light"} now` : undefined, checked: kept.look === k, radio: true, run: () => set({ look: k }) }))} />;
   if (s.pop === "more") return <Menu key="more" title="Tools for" under="more" onClose={close} items={MORE.map((r) => ({ label: r, more: BAR[r].flat().every((id) => id === "plane" || id === "extrude" || mark(tool(id)) === "later") ? "Comes later" : undefined, checked: kept.row === r, radio: true, run: () => set({ row: r }) }))} />;
+  if (s.pop === "only") {
+    const nx = document.querySelector<HTMLElement>(".nx")!, gap = px(nx, "--gap");
+    return <Menu key="only" title="Show one group" under="xray" at={{ x: px(nx, "--left") + gap, y: px(nx, "--top") }} onClose={close} items={c.assemblies.map((a) => ({ label: a, checked: false, radio: true, run: () => showOnly(c, s, a) }))} />;
+  }
   if (s.pop === "panes") return <Menu key="panes" title="Panels" under="panes" onClose={close} items={[
     { label: "Parts list", checked: kept.tree, run: () => set({ tree: !kept.tree }) },
     ...(s.roomy ? [{ label: "Shop rules, short", checked: kept.glance, run: () => set({ glance: !kept.glance }) }] : []),
@@ -83,6 +88,7 @@ export function BarMenu({ c, s }: { c: Ctx; s: Screen }) {
     { label: "What is it", run: () => { c.setSelected(p.id); s.setJob(false); showPart(c, s); } },
     { label: "Show in the cut list", run: () => { c.setSelected(p.id); if (s.page !== "cut") s.toggle("cut"); } },
     { label: "Hide it", run: () => c.setHidden(c.toggle(c.hidden, [p.id], true)) },
+    ...(c.assemblies.length > 1 ? [{ label: "Show only its group", more: p.assembly, run: () => showOnly(c, s, p.assembly) }] : []),
     { label: "Show everything", run: () => { c.setOnly(""); c.setHidden(new Set()); } },
   ]} />;
 }

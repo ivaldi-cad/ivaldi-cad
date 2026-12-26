@@ -52,7 +52,8 @@ const collect = (p: Page) => p.evaluate(() => {
   }
   for (const e of root.querySelectorAll<HTMLInputElement>(".nx input")) {
     const r = e.getBoundingClientRect();
-    if (!r.width || ["checkbox", "file"].includes(e.type)) continue;
+    // A slider draws no words: its value is said beside it.
+    if (!r.width || ["checkbox", "file", "range"].includes(e.type)) continue;
     // The number in the box that has the keyboard is picked, and a picked one has a colour of its own.
     const hint = !e.value && e.placeholder, picked = document.activeElement === e && e.selectionStart !== e.selectionEnd, w = picked ? Math.min(r.width - 12, e.value.length * 6) : r.width - 12;
     add("word", hint || e.value || "an empty box", getComputedStyle(e, hint ? "::placeholder" : picked ? "::selection" : null).color, e, grid({ left: r.left + (r.width - w) / 2, top: r.top + (picked ? r.height / 2 - 4 : 6), width: w, height: picked ? 8 : r.height - 12 }, e));

@@ -32,6 +32,14 @@ test("the small toolbar stands off the piece when there is room, and never over 
   assert.ok(moved.y + size.h < word.y || moved.y > word.y + word.h || moved.x > word.x + word.w || moved.x + size.w < word.x, "clear of the line of words");
   const big: P2[] = [[200, 100], [1360, 100], [1360, 720], [200, 720]], tight = beside(size, face, big, clear, []);
   assert.ok(off(tight, face), "with no room off the piece it still leaves the picked face alone");
+  // A solid at the far right of 1366 x 768, the parts list and a panel open: the gap between them is hardly wider than the toolbar.
+  const wide = { w: 706, h: 46 }, lists = [{ x: 8, y: 122, w: 212, h: 340 }, { x: 1038, y: 122, w: 320, h: 586 }], solid: P2[] = [[877, 417], [903, 417], [903, 440], [877, 440]], room = { x: 8, y: 122, w: 1350, h: 586 };
+  const free = beside(wide, solid, [[358, 377], [903, 377], [903, 557], [358, 557]], room, lists);
+  assert.ok(lists.every((b) => free.x >= b.x + b.w || free.x + wide.w <= b.x || free.y >= b.y + b.h || free.y + wide.h <= b.y) && (free.y > 440 || free.y + wide.h < 417 || free.x > 903 || free.x + wide.w < 877), `clear of both panels and of the solid: ${JSON.stringify(free)}`);
+  for (let x = 0; x < 660; x += 60) for (let y = 0; y < 560; y += 40) {
+    const hole = { x: 300 + x, y: 130 + y }, walls = [{ x: 0, y: 0, w: hole.x, h: 768 }, { x: hole.x + 212, y: 0, w: 1366, h: 768 }, { x: 0, y: 0, w: 1366, h: hole.y }, { x: 0, y: hole.y + 52, w: 1366, h: 768 }], in_ = beside({ w: 200, h: 40 }, [[10, 700], [20, 700], [20, 710]], [[10, 700], [20, 700], [20, 710]], { x: 0, y: 0, w: 1366, h: 768 }, walls);
+    assert.deepEqual([in_.x, in_.y], [hole.x + 6, hole.y + 6], "the one clear place is found, wherever it is");
+  }
 });
 
 test("a typed size is read in inches, fractions, sums and gauges, and shows as it is typed", () => {

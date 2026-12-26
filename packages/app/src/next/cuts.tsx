@@ -181,7 +181,7 @@ function Card({ name, plate, children }: { name: string; plate: P2[]; children: 
   useLayoutEffect(() => {
     const el = ref.current!, root = el.closest<HTMLElement>(".nx")!, r = root.getBoundingClientRect(), of = (q: string): Box[] => [...root.querySelectorAll<HTMLElement>(q)].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - r.left, y: b.top - r.top, w: b.width, h: b.height }; });
     const [bar] = of(".bar"), [rule] = of(".rule"), m = bar!.x, top = bar!.y + bar!.h + m;
-    const { x, y } = beside({ w: el.offsetWidth, h: el.offsetHeight }, plate, plate, { x: m, y: top, w: r.width - 2 * m, h: rule!.y - m - top }, of(".pane, .cube, .word, .treeback, .floats.free:not(.cuts-card) .spot, .over .dimline, .cuttag"));
+    const { x, y } = beside({ w: el.offsetWidth, h: el.offsetHeight }, plate, plate, { x: m, y: top, w: r.width - 2 * m, h: rule!.y - m - top }, of(".pane, .cube, .word, .treeback, .views, .floats.free:not(.cuts-card) .spot, .over .dimline, .cuttag"));
     if (x !== at?.x || y !== at?.y) setAt({ x, y });
   }); // its own size changes with what is typed in it
   return <div class="floats free cuts-card"><div class="spot cutcard" role="group" aria-label={name} ref={ref} style={at ? { left: `${at.x}px`, top: `${at.y}px` } : {}}><b>{name}</b>{children}</div></div>;

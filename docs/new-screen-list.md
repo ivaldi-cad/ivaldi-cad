@@ -16,15 +16,15 @@ Step S4 moves every tool to the new screen, and step S5 then deletes the old one
 | 4. Checks, cut list, shop files, approval and renders | 34 | 0 | 0 | 3 | 37 | 1 |
 | 5. Sheet metal and the flat view | 3 | 7 | 0 | 3 | 13 | 1 |
 | 6. Looks, window sizes and the switch | 9 | 0 | 0 | 0 | 9 | 1 |
-| 7. Fits none of the S4 jobs | 90 | 13 | 0 | 17 | 120 | 8 |
-| **All** | 245 | 21 | 0 | 23 | 289 | 12 |
+| 7. Fits none of the S4 jobs | 101 | 7 | 0 | 12 | 120 | 7 |
+| **All** | 256 | 15 | 0 | 18 | 289 | 11 |
 
 - **works**: you can do it in the new screen.
 - **goes to the old screen**: the new screen has the button, and it opens the old screen at that tool.
 - **later**: the new screen has the button, and it only says that it comes later, though the old screen can do it today.
 - **missing**: nothing in the new screen leads to it, or it does not tell you.
 
-Of the 236 lines that work, 57 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
+Of the 247 lines that work, 57 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
 
 ## The ten most likely to be forgotten
 
@@ -37,9 +37,9 @@ Of the 236 lines that work, 57 have a browser test for the old screen only. S5 d
 7. **Parts moved by hand.** The old timeline shows each moved part and why it was moved. The new one does not, there is no test for it, and no template shows it unless someone moved a part.
 8. **Damaged work, and a save nobody confirmed.** Saving damaged work to a file and looking in the catalogue are seen only on a bad day, so no one misses them while trying out the new screen. **Put right by piece B1.**
 9. **An old arc that moves.** The old screen warns before it opens a sketch whose arc is not as it was typed. The new one moves it without a word. Dragging a point and sizing between two points are gone too.
-10. **Small habits.** The name and size at the mouse, the spacebar for finding a tool, the versions in a row on the timeline, and twelve letters that no longer do what they did (table 7g). None is a tool, so none is on a list of tools.
+10. **Small habits.** The name and size at the mouse, the spacebar for finding a tool, the versions in a row on the timeline, and twelve letters that no longer do what they did (table 7g). None is a tool, so none is on a list of tools. **The name at the mouse and the spacebar are put right by piece B5.**
 
-Close behind: Extrude half each way and a new profile for an extrude that is there; Try again when the list of templates fails (**put right by piece B2**); what a passing check expects (**put right by piece B4**); and the slider that pulls a piece apart just as far as you want.
+Close behind: Extrude half each way and a new profile for an extrude that is there; Try again when the list of templates fails (**put right by piece B2**); what a passing check expects (**put right by piece B4**); and the slider that pulls a piece apart just as far as you want (**put right by piece B5**).
 
 ## Suggested order for S4
 
@@ -385,34 +385,34 @@ S4 has no job for these. 31 of them do not work in the new screen yet, so S4 nee
 | The whole piece stays in sight when the window gets smaller | By itself | `viewer.ts`: Viewer | `app.access`: the piece still fits after the window narrows, without touching the camera; `next.panels`: a window mostly covered by panels still shows the whole piece, and a panel ... | **works**: only while you have not turned the view yourself |  |
 | Click a part to pick it; it lights up | Left click | `viewer.ts`: Viewer; `state.tsx`: useApp | `errors.e36`: Part of E36: the part that lights up under the pointer is the one a click and ...; `next.errors`: Part of E36: the part that lights up under the pointer is the one a click and ... | **works** |  |
 | Point at a part and it lights up | Move the mouse over it | `viewer.ts`: Viewer | `app`: pointing at a part in the view names it and gives its size, and lights it ...; `errors.e36`: Part of E36: the part that lights up under the pointer is the one a click and ... | **works** |  |
-| Point at a part and read its name, group and size at the mouse | Move the mouse over it | `panels/view.tsx`: View | `app`: pointing at a part in the view names it and gives its size, and lights it ... | **missing**: only a picked part shows its name | K2 |
+| Point at a part and read its name, group and size at the mouse | Move the mouse over it | `panels/view.tsx`: View | `app`: pointing at a part in the view names it and gives its size, and lights it ...; `next.views`: the name at the mouse says the part, its group and its size, ... | **works** | K2 |
 | Open a part's menu by right click, menu key or Shift+F10 | In the 3D view or the tree | `menu.tsx`: PartMenu; `state.tsx`: menuAt | `app`: right-click on a part opens its menu, in the view and in the tree, by mouse ...; `app`: a part's menu takes the keyboard as it opens: Esc at once closes it; `next.errors`: Part of E62: a hidden part stays hidden and an opened group stays open ... | **works** |  |
 | From that menu: show it in the cut list, hide it, show everything | The menu | `state.tsx`: useApp | `app`: right-click on a part opens its menu, in the view and in the tree, by mouse ... | **works** |  |
 | From that menu: What is it | The menu | `state.tsx`: useApp | `app`: right-click on a part opens its menu, in the view and in the tree, by mouse ...; `next.part`: all about one part: What is it on the right click menu opens one card, ... | **works** |  |
-| From that menu: Show only its assembly | The menu | `state.tsx`: useApp | `app`: right-click on a part opens its menu, in the view and in the tree, by mouse ... | **missing** | 5.10 |
+| From that menu: Show only its assembly | The menu | `state.tsx`: useApp | `app`: right-click on a part opens its menu, in the view and in the tree, by mouse ...; `next.views`: one group alone, from the tool, the parts list and the right click menu: ... | **works**: Show only its group | 5.10 |
 | See the parts by group in a tree; open and close a group | Browser, on the left | `panels/browser.tsx`: Browser | `app`: the browser tree: an assembly's eye hides it in 3D and brings it back; a part ... | **works**: Parts |  |
 | Hide and show a part or a whole group; it stays hidden while you change things | The eye in the tree | `panels/browser.tsx`: Browser | `app`: the browser tree: an assembly's eye hides it in 3D and brings it back; a part ...; `errors.e62`: Part of E62: a hidden part stays hidden and two opened groups stay open ...; `app.keep`: CODE-03: a hidden member stays hidden, and the new plate shows, when a plate ...; `next.errors-job`: Part of E62: a part hidden before the design is rolled back past it is still ... | **works** | 2.41 |
-| Show only one group | Toolbar, the Show list | `panels/tools.tsx`: TOOLS | `app`: section, explode and show-only each change the view, and undoing them puts it ... | **goes to the old screen**: the X-ray tool opens the old screen at this list | 5.10 |
-| Keep the rest as glass while one group shows | X-ray on the toolbar, or key X | `panels/tools.tsx`: TOOLS | `app`: X-ray: show-only keeps the rest of the piece as glass instead of hiding it | **goes to the old screen** | 5.10 |
-| Slice through the piece across X, Y or Z | Toolbar, Section | `panels/tools.tsx`: TOOLS; `viewer.ts`: section | `app`: section, explode and show-only each change the view, and undoing them puts it ... | **goes to the old screen** |  |
-| Move the slice | Toolbar, the slider beside Section | `panels/tools.tsx`: TOOLS | `app`: section, explode and show-only each change the view, and undoing them puts it ...; `errors.e64`: Part of E64: with a cut through between two plates, the one cut away cannot ... | **goes to the old screen** |  |
-| What is sliced away cannot be picked | By itself | `viewer.ts`: Viewer | `errors.e64`: Part of E64: with a cut through between two plates, the one cut away cannot ... | **goes to the old screen** |  |
+| Show only one group | Toolbar, the Show list | `panels/tools.tsx`: TOOLS | `app`: section, explode and show-only each change the view, and undoing them puts it ...; `next.views`: one group alone, from the tool, the parts list and the right click menu: ... | **works**: the X-ray tool, and a button on each group of the Parts list; a line in the view says which one shows, with Show all beside it | 5.10 |
+| Keep the rest as glass while one group shows | X-ray on the toolbar, or key X | `panels/tools.tsx`: TOOLS | `app`: X-ray: show-only keeps the rest of the piece as glass instead of hiding it; `next.views`: one group alone, from the tool, the parts list and the right click menu: ... | **works**: X-ray, on the line that says which group shows | 5.10 |
+| Slice through the piece across X, Y or Z | Toolbar, Section | `panels/tools.tsx`: TOOLS; `viewer.ts`: section | `app`: section, explode and show-only each change the view, and undoing them puts it ...; `next.views`: Section slices along the face that is clicked or across the axis ... | **works**: along the face you click, or across X, Y or Z |  |
+| Move the slice | Toolbar, the slider beside Section | `panels/tools.tsx`: TOOLS | `app`: section, explode and show-only each change the view, and undoing them puts it ...; `errors.e64`: Part of E64: with a cut through between two plates, the one cut away cannot ...; `next.views`: Section slices along the face that is clicked or across the axis ... | **works**: a handle in the view, or its place typed in inches |  |
+| What is sliced away cannot be picked | By itself | `viewer.ts`: Viewer | `errors.e64`: Part of E64: with a cut through between two plates, the one cut away cannot ...; `next.views`: Section slices along the face that is clicked or across the axis ...; `next.sight`: a face that a slice takes out of sight is let go of, and no tool drills it, ... | **works** |  |
 | Take the piece apart, put it back, stop half way | Explode on the toolbar, or key E | `panels/tools.tsx`: TOOLS; `explode.ts`: planExplode | `app`: Explode plays the piece apart, Assemble plays it back to exactly where it ...; `explode.test`: ...: one straight way out for each part, an assembly stays together or parts ... | **works** | 10.2c |
-| Pull it apart just as far as you want, with the percent | Toolbar, the slider beside Explode | `panels/tools.tsx`: TOOLS | `app`: Explode plays the piece apart, Assemble plays it back to exactly where it ... | **missing** | 10.2d |
+| Pull it apart just as far as you want, with the percent | Toolbar, the slider beside Explode | `panels/tools.tsx`: TOOLS | `app`: Explode plays the piece apart, Assemble plays it back to exactly where it ...; `next.views`: pulled apart just as far as you want with the percent beside it, ... | **works**: a slider in the view while the Explode tool is on | 10.2d |
 | Read which parts stay together, because something is in the way | Over the 3D view | `panels/tools.tsx`: readout | `app`: while a piece is apart, a line over the view names what stays together ... | **works** |  |
 | A piece that cannot come apart says so, and Explode is off | Hover the grey button | `panels/tools.tsx`: NOT_APART | `app`: a piece that does not come apart: Explode and its slider are off and say why ...; `app`: Explode goes off when a solid gets in the way of everything that comes off ... | **works**: said when you press it; the button is not grey | 10.2b |
 | Measure between two points, in fractions and decimals, with X, Y and Z | Measure on the toolbar, or key M | `panels/tools.tsx`: readout; `viewer.ts`: Viewer | `app`: measure gives the distance between two clicked points, in fractions and ...; `app.access`: Measure says whether it is on | **works**: key I | 4.16 |
 | See how wide, deep and tall the piece is, on the model | Sizes on the toolbar, or key S | `panels/tools.tsx`: TOOLS | `app`: Sizes draws the piece's overall width, depth and height on the model, in ... | **works**: Overall sizes |  |
-| See the piece in its real finish and light | Quick view on the toolbar, or key Q | `panels/tools.tsx`: TOOLS; `viewer.ts`: quick | `app`: Quick view shows the piece in its finish, by keyboard too, and Working view ...; `app`: Quick view keeps working: a new design, section and explode, then back | **goes to the old screen**: the Finished look tool; it is on no bar, only under Find |  |
+| See the piece in its real finish and light | Quick view on the toolbar, or key Q | `panels/tools.tsx`: TOOLS; `viewer.ts`: quick | `app`: Quick view shows the piece in its finish, by keyboard too, and Working view ...; `app`: Quick view keeps working: a new design, section and explode, then back; `next.views`: pulled apart just as far as you want with the percent beside it, ... | **works**: the Finished look tool; it is on no bar, only under Find |  |
 | See that a design is opening or being built | A card in the middle, then a line | `panels/chrome.tsx`: Splash; `panels/view.tsx`: View | `app`: while the first design loads and builds, a splash card shows the mark and ...; `app`: Part of E35: the screen says it is building and never stops for a second ... | **works**: a line of words | 9.11 |
-| Read how long the build took | Header | `panels/topbar.tsx`: TopBar | no test | **missing** | 9.11 |
+| Read how long the build took | Header | `panels/topbar.tsx`: TopBar | `next.views`: the spacebar in the view finds a tool, and the parts list says how ... | **works**: at the top of the Parts panel | 9.11 |
 
 ### 7e. Keys and finding a tool
 
 | What | In the old screen | Code | Test | New screen | Later step |
 |---|---|---|---|---|---|
 | Find a tool by name and start it with Enter | Ctrl+K, or the button in the header | `search.tsx`: Search | `app.access`: Ctrl+K, the header button or the spacebar in the 3D view finds a tool by ...; `next.tools.test`: the search puts a name that starts with what was typed first, and finds a ... | **works**: key S as well; it also finds a tool by what it does |  |
-| Find a tool with the spacebar in the 3D view | Spacebar | `state.tsx`: useApp | `app.access`: Ctrl+K, the header button or the spacebar in the 3D view finds a tool by ... | **missing** |  |
+| Find a tool with the spacebar in the 3D view | Spacebar | `state.tsx`: useApp | `app.access`: Ctrl+K, the header button or the spacebar in the 3D view finds a tool by ...; `next.views`: the spacebar in the view finds a tool, and the parts list says how ... | **works** |  |
 | See the list of keys | Key ?, or Keys in the header | `panels/chrome.tsx`: Keys | `app`: the E key plays the explode; ? shows the keys and Esc closes them; typing in ... | **works**: Help, key F1 | 9.2 |
 | Turn single letter keys off; it is remembered | Tick box on the list of keys | `panels/chrome.tsx`: Keys | `app.access`: single-letter keys can be turned off in the Keys sheet, and the choice is ...; `errors.e60`: Part of E60: every key on the key sheet does its tool with the cursor in the ...; `next.errors`: Part of E60: every key in the list of tools does its tool with the cursor in ... | **works** |  |
 | Letters typed in a box never start a tool | By itself | `state.tsx`: useApp | `app`: the E key plays the explode; ? shows the keys and Esc closes them; typing in ...; `errors.e60`: Part of E60: every key on the key sheet does its tool with the cursor in the ...; `next.errors`: Part of E60: every key in the list of tools does its tool with the cursor in ... | **works** |  |
@@ -454,7 +454,7 @@ Not counted: the thing itself is in a table above. Whoever knows the old keys wi
 | T | View from the top | Trim (later) |
 | B | View from the back | nothing |
 | ? | The list of keys | nothing |
-| Spacebar in the 3D view | Find a tool | nothing |
+| Spacebar in the 3D view | Find a tool | Find a tool |
 
 ## Only by command
 

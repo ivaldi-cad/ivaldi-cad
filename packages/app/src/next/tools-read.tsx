@@ -4,7 +4,8 @@ import type { Ctx } from "../state.tsx";
 import { about, asked } from "./asked.ts";
 import { edit, finish, remove, removeShape } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
-import { button, pickedStep, type Action } from "./tools-shared.tsx";
+import { pickedStep, type Action } from "./tools-shared.tsx";
+import { asking, pull, showOnly, slice } from "./views.tsx";
 
 /** A page of the window on the right: open it, or close it when it is the one open. */
 const page = (id: NonNullable<Screen["page"]>) => ({ run: (_: Ctx, s: Screen) => s.toggle(id), on: (_: Ctx, s: Screen) => s.page === id });
@@ -31,14 +32,14 @@ function historyTool(way: "undo" | "redo") {
 
 export const actions: Action[] = [
   { id: "measure", icon: "measure", group: "Inspect", run: (c) => c.setMeasuring(!c.measuring), on: (c) => c.measuring },
-  { id: "section", icon: "section", group: "Inspect", ...button('[aria-label="Section"]') },
+  { id: "section", icon: "section", group: "Inspect", run: slice, on: (c, s) => !!c.axis || asking(c, s) },
   { id: "clash", icon: "combine", group: "Inspect", ...page("checks") },
   { id: "weigh", icon: "weigh", group: "Inspect" },
   { id: "overall", icon: "sizes", group: "Inspect", run: (c) => c.setSizes(!c.sizes), on: (c) => c.sizes },
-  { id: "explode", icon: "explode", group: "Inspect", run: (c) => c.play(), on: (c) => c.apart > 0 },
-  { id: "xray", icon: "xray", group: "Inspect", ...button('[aria-label="Show"]') },
+  { id: "explode", icon: "explode", group: "Inspect", run: pull, on: (c) => c.apart > 0 || !!c.playing },
+  { id: "xray", icon: "xray", group: "Inspect", run: (c, s) => (c.only ? showOnly(c, s, "") : s.setPop("only")), on: (c) => !!c.only, held: (c) => (c.only || c.assemblies.length > 1 ? undefined : "All the parts here are one group.") },
   { id: "appearance", icon: "appearance", group: "Look" },
-  { id: "quick", icon: "appearance", group: "Look", ...button('[aria-label="Look"] button:last-child') },
+  { id: "quick", icon: "appearance", group: "Look", run: (c) => c.look(!c.quick), on: (c) => c.quick },
 
   { id: "cutlist", icon: "cutlist", group: "Shop", ...page("cut") },
   { id: "rules", icon: "rules", group: "Shop", ...page("rules") },

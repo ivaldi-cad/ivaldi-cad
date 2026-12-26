@@ -31,13 +31,13 @@ export function PickBar({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const d = pickedStep(c, s), k = s.step ? sketchOf(c, s.step) : undefined, kind = s.face ? "face" : k ? "sketch" : s.step ? "step" : "part", size = mainSize(c, d);
   const name = s.face ? `${sideOf(s.face.normal)} of ${nameOf(c, s.face.id)}` : s.step ?? nameOf(c, c.selected!);
   const icon: IconName = s.face ? "pickface" : k ? "plane" : d?.kind === "hole" ? "pickhole" : "part";
-  const box = s.face ? s.face.box : c.selected ? v.bounds(c.selected) : v.bounds(), all = v.bounds();
+  const box = s.face ? s.face.seen ?? s.face.box : c.selected ? v.bounds(c.selected) : v.bounds(), all = v.bounds();
   const seen = (p: P3[]) => band(p.map((q) => pixel(lens, q))), picked = k ? seen(outlines(k).flatMap((o) => o.pts).map((q) => at3(flat(k), q))) : box ? seen(corners(box)) : [];
   const key = JSON.stringify([picked, name, size, lens.w, lens.h, s.kept, s.page, s.word?.text]);
   useLayoutEffect(() => {
     const el = ref.current!, root = el.closest<HTMLElement>(".nx")!, r = root.getBoundingClientRect(), of = (q: string): Box[] => [...root.querySelectorAll<HTMLElement>(q)].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - r.left, y: b.top - r.top, w: b.width, h: b.height }; });
     if (!picked.length) return setAt(null);
-    const [bar] = of(".bar"), [rule] = of(".rule"), m = bar!.x, top = bar!.y + bar!.h + m, blocks = of(".pane, .cube, .word, .treeback");
+    const [bar] = of(".bar"), [rule] = of(".rule"), m = bar!.x, top = bar!.y + bar!.h + m, blocks = of(".pane, .cube, .word, .treeback, .views");
     setAt(beside({ w: el.offsetWidth, h: el.offsetHeight }, picked, all ? seen(corners(all)) : picked, { x: m, y: top, w: r.width - 2 * m, h: rule!.y - m - top }, blocks));
   }, [key]);
   const more = (e: MouseEvent) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(), p = { x: b.left, y: b.bottom }; if (s.step) s.setMenu({ step: s.step, ...p }); else c.setMenu({ id: c.selected!, ...p }); };
