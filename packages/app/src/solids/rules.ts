@@ -1,11 +1,11 @@
 // What the Extrude, Revolve, Hole, edge, Shell and Combine boxes compute, take, refuse and say, for both screens (moved out of
 // solids.tsx in step S4, piece A4). A box only shows these and calls them, so the two screens cannot make two different steps.
-import { shellBoxLengths, type DrawnShell } from "@gerarden-cad/core/drawn";
+import { COUNTERSINK, shellBoxLengths, type DrawnShell } from "@gerarden-cad/core/drawn";
 import type { DrawnCombine, DrawnChamfer, DrawnExtrude, DrawnFillet, DrawnHoleStep, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
 import { FARTHEST } from "@gerarden-cad/core/drawn-common";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { fraction, PrecisionRefusal } from "@gerarden-cad/core/units";
-import { inches } from "../editing.ts";
+import { fraction, PrecisionRefusal, typedSize } from "@gerarden-cad/core/units";
+import { inches, type ResolveDrawing } from "../editing.ts";
 import type { Shown } from "../viewer.ts";
 
 export interface Modelled extends History { volume: number; box: number[]; material: string; weightLb: number | null; why?: string; made?: string; unbuilt?: string; notChecked?: string; mesh: Shown["mesh"]; consumed?: History[] }
@@ -69,6 +69,23 @@ export const MAX_ROW = 32; // CAD: checkDrillRow bounds the total number of hole
 export const BOX_INITIAL_SIZE = 0.125; // CAD: initial dialog value in inches, subject to replay for the chosen box
 export const BOX_HELP = "Choose an earlier new solid. The selected group includes all straight edges parallel to the given world axis on a rectangular box.";
 export const SHELL_HELP = "Choose an unmodified rectangular extrusion aligned with the world axes. Remove one face and thicken the remaining walls inward.";
+export const COMBINE_HELP = "Join, cut or intersect two solids";
+/** The box of each of these steps, as it is called there, and what is said of a number it does not take. */
+export const boxSize = { shell: "Wall thickness", fillet: "Radius", chamfer: "Distance" } as const;
+export const badBoxSize = (kind: keyof typeof boxSize, t: string) => tooFine(t) || `Enter a ${boxSize[kind].toLowerCase()} greater than 0 and at most ${FARTHEST} inches.`;
+export const NO_SHELL_TARGET = "Choose an eligible rectangular extrusion.";
+export const noResult = (kind: Feature["kind"]) => `The build result for this ${kind === "hole" ? "hole" : kind === "shell" ? "shell" : "edge finish"} is unavailable.`;
+/** The step a tool starts with. */
+export const newEdges = (kind: EdgeStep["kind"], name: string, into: string): EdgeStep => {
+  const step = { name, into, edges: { straightAxis: "X" as const } };
+  return kind === "fillet" ? { ...step, kind, r: BOX_INITIAL_SIZE } : { ...step, kind, d: BOX_INITIAL_SIZE };
+};
+export const newShell = (name: string, into: string): DrawnShell => ({ kind: "shell", name, into, open: { axis: "Z", side: "max" }, thickness: BOX_INITIAL_SIZE });
+export const newCombine = (name: string, into: string, tool: string): DrawnCombine => ({ kind: "combine", name, into, tool, op: "join" });
+/** What a Combine will do, in one line. */
+export const combineWords = ({ op, into, tool }: DrawnCombine) => `${op === "cut" ? `${partName(into)} is kept, with the shape of ${partName(tool)} taken out of it.`
+  : op === "intersect" ? `Only what the two share is kept, as ${partName(into)}.`
+  : `The two become one part, ${partName(into)}.`} ${partName(tool)} is used up.`;
 export function shellTargets(before: readonly DrawnStep[], replay: readonly DrawnStep[], parts: readonly Modelled[] | undefined) {
   return before.filter((s): s is DrawnExtrude => {
     if (!isNewPart(s) || s.kind !== "extrude" || before.some(d => !d.off && "into" in d && d.into === s.name)) return false;
@@ -121,8 +138,33 @@ export const readAmount = (t: string, turn = false): number | null => {
   if (turn && t.includes('"')) return null;
   try { const d = inches(t); return Number.isFinite(d) && d > 0 && (!turn || d <= EVERY_TURN) ? d : null; } catch { return null; }
 };
+/** What is typed in the size box of a step (step 2.8h): a number, or a formula with named sizes, which stands as typed where its number will, as in the design file. */
+export const readUnits = (t: string, turn = false): number | null => {
+  try { if (typeof typedSize(t) === "string") return t.trim() as unknown as number; } catch { return null; }
+  return readAmount(t, turn);
+};
+const workedOut = (size: number | string, resolve: ResolveDrawing): number => resolve([{ kind: "extrude", name: "", sketch: "", distance: size as unknown as number }])[0]!.distance;
+/** What a size of a step comes to, a formula worked out with the design's named sizes; null for one that cannot be. */
+export const comes = (size: number | string, resolve: ResolveDrawing): number | null => {
+  if (typeof size === "number") return size;
+  try { const n = workedOut(size, resolve); return Number.isFinite(n) ? n : null; } catch { return null; }
+};
+/** In the new screen: read, the number as its box reads one, else a formula whose names the design has and that comes to more than 0. Too many places are none, as by command. */
+export const orNamed = <N,>(read: N | null, t: string, resolve: ResolveDrawing, turn = false): N | number | null => {
+  if (tooFine(t)) return null;
+  const f = read ?? readUnits(t, turn);
+  return typeof f !== "string" || f === read || (comes(f, resolve) ?? 0) > 0 ? f : null;
+};
 /** Why a number with too many places was not taken; "" for anything else. */
 export const tooFine = (t: string) => { try { inches(t); } catch (e) { if (e instanceof PrecisionRefusal) return e.message; } return ""; };
+/** The same, or what is wrong with a formula: a name the design does not have, a division by zero. "" when it is only out of its range. */
+export const whyNot = (t: string, resolve: ResolveDrawing, turn = false): string => {
+  const f: unknown = readUnits(t, turn);
+  if (typeof f !== "string") return tooFine(t);
+  try { workedOut(f, resolve); return ""; } catch (e) { return (e as Error).message.replace(/^ *distance: /, ""); }
+};
+/** The name or formula that held a size of this step as it is saved, when the step in hand has a plain number there, pulled or typed. */
+export const heldBy = (saved: object | undefined, now: object): string | undefined => ["distance", "angle", "depth", "r", "d", "thickness"].map((k) => [saved, now].map((s) => (s as Record<string, unknown> | undefined)?.[k])).find(([a, b]) => typeof a === "string" && a !== "through" && typeof b === "number")?.[0] as string | undefined;
 export const badCount = (t: string) => !/^\d+$/.test(t.trim()) || Number(t) < 2 || Number(t) > MAX_ROW;
 export const badAngle = (t: string) => tooFine(t) || TURN;
 export const angleOf = (step: DrawnRevolve) => step.angle ?? EVERY_TURN;
@@ -157,7 +199,7 @@ export function withRow(preview: DrawnHoleStep, fields: ReturnType<typeof rowFie
   if (!axes.includes(draft.direction)) draft.direction = axes[0] ?? "";
   const { copies: _, ...base } = preview;
   if (!draft.enabled) return { draft, step: base, bad: "" };
-  if (draft.diagonal) return { draft, step: draft.diagonal, bad: "" };
+  if (draft.diagonal) return { draft, step: { ...base, copies: draft.diagonal.copies! }, bad: "" };
   // A saved spacing left alone is not typed again, however many places it has.
   const saved = rowFields(savedStep).spacing;
   const n = Number(draft.count), spacing = draft.spacing === saved ? Number(draft.spacing) : readAmount(draft.spacing);
@@ -172,7 +214,36 @@ export function withRow(preview: DrawnHoleStep, fields: ReturnType<typeof rowFie
   return { draft, step: { ...base, copies: { row: { n, step } } }, bad: "" };
 }
 
+/** The wider top of a hole (step 2.8g). Both screens call the first box Across, and the second by this name. */
+export const TOPS = [["plain", "Plain"], ["counterbore", "Counterbore"], ["countersink", "Countersink"]] as const;
+export const topBox = { counterbore: "Top depth", countersink: "Top angle" } as const;
+export type Top = keyof typeof topBox;
+export const topOf = (step: DrawnHoleStep): Top | undefined => (step.counterbore ? "counterbore" : step.countersink ? "countersink" : undefined);
+/** Its two sizes: how far across, and how deep a counterbore or what angle a countersink. */
+export const topSizes = ({ counterbore, countersink }: DrawnHoleStep): [number, number] => (counterbore ? [counterbore.d, counterbore.depth] : [countersink?.d ?? 0, countersink?.angle ?? COUNTERSINK.angle]);
+/** The hole with a top of this kind at the sizes it starts with: twice as far across as its widest circle, and half as deep. */
+export const newTop = ({ counterbore: _, countersink: __, ...plain }: DrawnHoleStep, kind: Top | "plain", sketch: DrawnSketch): DrawnHoleStep => {
+  const wide = Math.max(...Object.values(sketch.items).map((i) => ("circle" in i && !i.construction ? i.d : 0)));
+  return kind === "plain" ? plain : { ...plain, ...(kind === "counterbore" ? { counterbore: { d: 2 * wide, depth: wide / 2 } } : { countersink: { d: 2 * wide, angle: COUNTERSINK.angle } }) };
+};
+/** One of the two sizes as it is typed, 0 the first: as readUnits, and null for a number that is out of its range. */
+export const readTop = (kind: Top, which: number, t: string): number | null => {
+  const angle = kind === "countersink" && which === 1, n = readUnits(t, angle);
+  return typeof n === "number" && (angle ? n < COUNTERSINK.least || n > COUNTERSINK.most : n > FARTHEST) ? null : n;
+};
+export const badTop = (kind: Top, which: number, t: string): string => tooFine(t) || (which === 0 ? `Enter how far across the ${kind} is, greater than 0 and at most ${FARTHEST} inches.`
+  : kind === "counterbore" ? `Enter how deep the counterbore is, greater than 0 and at most ${FARTHEST} inches.`
+  : `Enter an angle for the countersink from ${COUNTERSINK.least} to ${COUNTERSINK.most} degrees. An inch flat head screw takes ${COUNTERSINK.angle}.`);
+export const withTop = (step: DrawnHoleStep, kind: Top, which: number, n: number): DrawnHoleStep => ({ ...step, [kind]: { ...step[kind], [which === 0 ? "d" : kind === "counterbore" ? "depth" : "angle"]: n } });
+/** What is said of it after the hole's own words, "" for a plain one. */
+export const topWords = (step: DrawnHoleStep, show: (n: number) => string): string => {
+  const kind = topOf(step), [d, more] = topSizes(step);
+  return kind ? `, with a ${kind} ${show(d)} across ${kind === "counterbore" ? `and ${show(more)} deep` : `at ${more} degrees`}` : "";
+};
+
 export const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
+/** A size on the timeline: a formula as typed. */
+const inWords = (size: number | string) => typeof size === "string" ? size : `${size} in`;
 /** One line for the timeline: what a solid step comes to. */
 export const solidTitle = (d: ReplayStep): string => {
   if (d.kind === "combine") {
@@ -184,11 +255,11 @@ export const solidTitle = (d: ReplayStep): string => {
     const axis = d.edges?.straightAxis, size = d.kind === "fillet" ? d.r : d.d;
     const edges = axis === "X" || axis === "Y" || axis === "Z" ? `straight edges parallel to ${axis}` : "edges";
     const target = typeof d.into === "string" && d.into ? ` on ${d.into}` : "";
-    const amount = Number.isFinite(size) && size > 0 ? `, ${size} in ${d.kind === "fillet" ? "radius" : "distance"}` : "";
+    const amount = typeof size === "string" || Number.isFinite(size) && size > 0 ? `, ${inWords(size)} ${d.kind === "fillet" ? "radius" : "distance"}` : "";
     return `${d.kind === "fillet" ? "Rounds" : "Chamfers"} ${edges}${target}${amount}`;
   }
-  if (d.kind === "shell") return `Hollows ${d.into} inward by ${d.thickness} in, opening the ${d.open?.side} ${d.open?.axis} face`;
-  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${d.depth} in deep`}`;
+  if (d.kind === "shell") return `Hollows ${d.into} inward by ${inWords(d.thickness)}, opening the ${d.open?.side} ${d.open?.axis} face`;
+  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${inWords(d.depth)} deep`}${topWords(d, inWords)}`;
   if (d.kind === "revolve") return `Turns ${d.sketch} ${d.angle ?? 360} degrees about its ${d.axis} axis${d.op === "join" ? ", joined" : d.op === "cut" ? ", cut" : ""}${d.into ? ` into ${d.into}` : ""}`;
   return `${d.op === "join" ? "Joins" : d.op === "cut" ? "Cuts" : "Pushes out"} ${d.sketch} ${typeof d.distance === "number" ? fraction(d.distance) : d.distance} ${d.way === "toward" ? "toward you" : d.way === "both" ? "both ways" : "away from you"}${d.into ? ` into ${d.into}` : ""}`;
 };

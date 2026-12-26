@@ -6,7 +6,8 @@
   "type": "module",
   "description": "Exact solids (OCCT through replicad, WASM) made from the part model, for STEP and drawings. Node only.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./faces": "./src/faces.ts"
   },
   "dependencies": {
     "@gerarden-cad/core": "0.1.0",

@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { sketchTools } from "@gerarden-cad/core";
 import { solveSketch } from "@gerarden-cad/solver";
 import { along, at3, band, beside, onFlat, pixel, type Flat, type Lens, type P2 } from "../src/next/page.ts";
-import { dims, groups, hangsWith, heldAt, looseLocks, outlines, sketchWords, withPlace, without, withShape, withSize } from "../src/next/shapes.ts";
+import { dims, groups, hangsWith, heldAt, looseLocks, outlines, sketchWords, withPlace, withPoint, without, withShape, withSize } from "../src/next/shapes.ts";
 import { readSize, showSize, showThick } from "../src/next/size.ts";
 
 const near = (saw: number[], want: number[], what: string) => saw.forEach((n, i) => assert.ok(Math.abs(n - want[i]!) < 1e-6, `${what}: ${saw}, and ${want} was meant`));
@@ -32,6 +32,14 @@ test("the small toolbar stands off the piece when there is room, and never over 
   assert.ok(moved.y + size.h < word.y || moved.y > word.y + word.h || moved.x > word.x + word.w || moved.x + size.w < word.x, "clear of the line of words");
   const big: P2[] = [[200, 100], [1360, 100], [1360, 720], [200, 720]], tight = beside(size, face, big, clear, []);
   assert.ok(off(tight, face), "with no room off the piece it still leaves the picked face alone");
+  // A solid at the far right of 1366 x 768, the parts list and a panel open: the gap between them is hardly wider than the toolbar.
+  const wide = { w: 706, h: 46 }, lists = [{ x: 8, y: 122, w: 212, h: 340 }, { x: 1038, y: 122, w: 320, h: 586 }], solid: P2[] = [[877, 417], [903, 417], [903, 440], [877, 440]], room = { x: 8, y: 122, w: 1350, h: 586 };
+  const free = beside(wide, solid, [[358, 377], [903, 377], [903, 557], [358, 557]], room, lists);
+  assert.ok(lists.every((b) => free.x >= b.x + b.w || free.x + wide.w <= b.x || free.y >= b.y + b.h || free.y + wide.h <= b.y) && (free.y > 440 || free.y + wide.h < 417 || free.x > 903 || free.x + wide.w < 877), `clear of both panels and of the solid: ${JSON.stringify(free)}`);
+  for (let x = 0; x < 660; x += 60) for (let y = 0; y < 560; y += 40) {
+    const hole = { x: 300 + x, y: 130 + y }, walls = [{ x: 0, y: 0, w: hole.x, h: 768 }, { x: hole.x + 212, y: 0, w: 1366, h: 768 }, { x: 0, y: 0, w: 1366, h: hole.y }, { x: 0, y: hole.y + 52, w: 1366, h: 768 }], in_ = beside({ w: 200, h: 40 }, [[10, 700], [20, 700], [20, 710]], [[10, 700], [20, 700], [20, 710]], { x: 0, y: 0, w: 1366, h: 768 }, walls);
+    assert.deepEqual([in_.x, in_.y], [hole.x + 6, hole.y + 6], "the one clear place is found, wherever it is");
+  }
 });
 
 test("a typed size is read in inches, fractions, sums and gauges, and shows as it is typed", () => {
@@ -83,4 +91,18 @@ test("a shape taken out takes its points and its locks along, and leaves the oth
   assert.deepEqual(without(both, hangsWith(both, hole)), one);
   const left = without(both, hangsWith(both, Object.keys(both.items)[0]!));
   assert.deepEqual([Object.keys(left.items), Object.keys(left.points).length, Object.values(left.locks!).map((k) => Object.keys(k)[0])], [[hole], 1, ["fixed", "size"]]);
+});
+
+test("the size of a closed shape with an arc in words is that of the arc itself, not of the straight pieces it is drawn in", () => {
+  const arc = withShape(empty(), "arc", [0, 0], [20, -20], {}, { at: [20, 20], p: [20, 20] }), [, a, b] = (arc.items.a1 as { arc: string[] }).arc;
+  assert.equal(sketchWords(withShape(arc, "line", b!, a!, {})), "40 x 40");
+  const half = withShape(empty(), "arc", [0, 0], [4, 0], {}, { at: [1, Math.sqrt(3)], p: [1, Math.sqrt(3)] }), [, c, d] = (half.items.a1 as { arc: string[] }).arc;
+  assert.equal(sketchWords(withShape(half, "line", d!, c!, {})), "4 x 2");
+  assert.equal(sketchWords(withShape(empty(), "slot", [0, 0], [3, 4.5], {}, { at: [3, 4], p: [3, 4] })), "3.6 x 4.6");
+});
+
+test("a pulled corner takes what is level and plumb with it along before the solver has answered, but no fixed point", () => {
+  const s = withShape(empty(), "rect", [0, 0], [6, 4], {});
+  assert.deepEqual(withPoint(s, "p3", [9, 5]).points, { p1: [0, 0], p2: [9, 0], p3: [9, 5], p4: [0, 5] });
+  assert.deepEqual(withPoint(s, "p2", [9, 1]).points, { p1: [0, 0], p2: [9, 1], p3: [9, 4], p4: [0, 4] });
 });

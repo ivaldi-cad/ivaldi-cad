@@ -87,3 +87,24 @@ test("a tool that is refused is an error in the command's words with nothing wri
   assert.match(bore.text, /bore/);
   assert.equal(fs.readdirSync(data, { recursive: true }).length, was);
 });
+
+test("Part of E40, by an AI: 0, -1, blank, 0.0000001, 100000, 1/0 and abc get into no size box of a solid step, each refused by the step's name with its range, and nothing is written", async () => {
+  let design = (await call("new", { template: "blank@1", params: {}, customer: "Shop Stock", job: "Solids", item: "Boxes", ...WHO })).json.file;
+  for (const [tool, name, args] of [
+    ["sketch", "Outline", { params: { plane: "top" }, rects: [{ x: 1, y: 0, wide: 6, high: 4 }] }], ["extrude", "Block", { params: { sketch: "Outline", distance: 1 } }],
+    ["sketch", "Bolt", { params: { plane: "top", at: [0, 0, 1] }, circles: [{ x: 3, y: 2, size: 0.5 }] }],
+  ] as const) { const r = await call(tool, { design, action: "add", name, ...args, ...WHO }); assert.equal(r.isError, false, r.text); design = r.json.file; }
+  const was = fs.readdirSync(data, { recursive: true }).length, drill = { sketch: "Bolt", into: "Block" };
+  for (const [tool, box, params] of [
+    ["revolve", /angle/, (v) => ({ sketch: "Outline", axis: "y", angle: v })], ["hole", /depth/, (v) => ({ ...drill, depth: v })],
+    ["fillet", /\br\b/, (v) => ({ into: "Block", edges: "Z", r: v })], ["chamfer", /\bd\b/, (v) => ({ into: "Block", edges: "Z", d: v })], ["shell", /thickness/, (v) => ({ into: "Block", open: "top", thickness: v })],
+    ["hole", /counterbore/, (v) => ({ ...drill, counterbore: [v, 0.25] })], ["hole", /counterbore/, (v) => ({ ...drill, counterbore: [1, v] })],
+    ["hole", /countersink/, (v) => ({ ...drill, countersink: v })], ["hole", /countersink/, (v) => ({ ...drill, countersink: `1,${v}` })],
+  ] as [string, RegExp, (v: number | string) => object][]) for (const v of [0, -1, "", "0.0000001", 100000, "1/0", "abc"]) {
+    const r = await call(tool, { design, action: "add", name: "New", params: params(v), ...WHO }), what = `${tool} ${JSON.stringify(params(v))}: ${r.text}`;
+    assert.equal(r.isError, true, what);
+    assert.match(r.text, /New/, what); assert.match(r.text, box, what);
+    assert.match(r.text, v === "abc" ? /"abc" is not a named size/ : v === "0.0000001" ? /decimal places/ : /more than 0|at least 60/, what);
+  }
+  assert.equal(fs.readdirSync(data, { recursive: true }).length, was);
+});

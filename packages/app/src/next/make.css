@@ -22,6 +22,8 @@
   .opts.spot.card { transform: none; max-width: 390px; } .oks { display: flex; gap: 4px; }
   .axisline { fill: none; stroke: var(--deep); stroke-width: 2; stroke-dasharray: 14 4 3 4; } .axis:not(.on) .axisline { stroke-width: 1.4; } .axis .hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: pointer; } .axis:hover .axisline { stroke-width: 3.4; } .axis.on .axisline { stroke-width: 3; } .holes .axis .hit { cursor: grab; touch-action: none; }
   .turngrip { fill: var(--solid); stroke: var(--deep); stroke-width: 3; pointer-events: all; cursor: grab; touch-action: none; } .turngrip:hover { stroke-width: 5; }
+  .edgeline { fill: none; stroke: var(--deep); stroke-width: 3.2; } .group:not(.on, :hover) :is(.edgeline, .edgeline-case) { opacity: 0; } .group .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+  .combine label { white-space: nowrap; } .opts.spot.card .hint { white-space: normal; line-height: 1.3; }
   .take { pointer-events: all; cursor: pointer; } .take:hover .shape { stroke: var(--deep); fill: #15B0DE55; }
   .holes .copy { fill: transparent; pointer-events: all; cursor: grab; touch-action: none; } .holes .still .copy { cursor: default; }
   .copy { fill: none; stroke: var(--deep); stroke-width: 2; stroke-dasharray: 5 3; } .copy.bad { stroke: var(--fail); }
@@ -32,6 +34,10 @@
   .endcard { width: 236px; } .endcard .place { display: flex; gap: 6px; } .endcard .place label { flex: 1; gap: 4px; min-width: 0; } .endcard .place .sz { width: 100% !important; min-width: 0; font-size: 14px; } .endcard select { width: 100%; }
   .cutline > [data-end] { flex-wrap: wrap; justify-content: flex-start; text-align: left; } .cutline > [data-end] span { white-space: normal; overflow: visible; }
   .cutline > [data-place] { font-size: 14px; color: var(--deep); } .cutline > [data-place][aria-pressed=true] { background: var(--deep); color: var(--solid); border-radius: 7px; }
+  .taken { fill: none; stroke: var(--deep); stroke-width: 3.4; opacity: .55; } .taken.on { opacity: 1; stroke-width: 4; } .taken.hot { stroke-width: 6; } .taken.bad { opacity: 1; stroke: var(--fail); stroke-width: 4; } .node.hot { stroke-width: 5; } .node.on { fill: var(--deep); stroke-width: 4; } .node.bad { stroke: var(--fail); stroke-width: 4; }
+  .spot.mark { pointer-events: none; z-index: 1; } .spot.mark:not(:has(:focus-visible)) { opacity: 0; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 4px; } .kinds .tog:disabled { color: var(--soon); }
+  .locklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; } .locklist li { display: flex; align-items: center; gap: 6px; border-radius: 7px; padding: 0 2px 0 6px; } .locklist li:hover { background: var(--tint); color: var(--ontint); } .locklist span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .locklist button { flex: none; min-height: 28px; padding: 0 6px; font-size: 14px; } .locklist .fights span { color: var(--fail); }
   .cornermark { font: 600 15px var(--mono); fill: var(--ink); stroke: var(--solid); stroke-width: 4px; paint-order: stroke; }
 }
 @media (max-width: 760px) { .app.next .floats.free .spot { left: auto; } }

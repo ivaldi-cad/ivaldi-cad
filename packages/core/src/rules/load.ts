@@ -8,10 +8,11 @@
 // (2) an em dash in any key or string, the engine file then the sources, and a character that does not print; (3) money in any key or
 // string of the engine file (the sources stay on the server and may quote invoices); (4) the
 // structure: format, sections, id, version, date, name, every entry of numbers and machines, then
-// the missing numbers, then the rules; (5) the sources. Every entry of numbers and machines is
+// the missing numbers, then the bend rows (bends.ts), then the rules; (5) the sources. Every entry of numbers and machines is
 // visited before a missing one is named, so a number under the wrong section is called misplaced,
 // not missing.
 import { Refusal } from "../refusal.ts";
+import { checkBends, placeOf, type ShopBends } from "./bends.ts";
 import { ALWAYS_RUN, CHECK_IDS, MONEY, NUMBER_SCHEMA, PLACE_FORMATS, RULE_FORMAT, RULE_STATUSES, RULE_UNITS, STOCK_NUMBERS, type KeySpec, type RuleStatus, type RuleUnit } from "./schema.ts";
 
 /** A number the shop has not given yet was asked for. What needs it stops in words; a check says it is not covered. */
@@ -34,6 +35,8 @@ export interface RuleSet {
   /** entry(key).value */
   num(key: string): number;
   machine(kind: "laser" | "saw"): Readonly<Record<string, NumberEntry>>;
+  /** The shop's own bend rows (tables.BENDS). The built-in set has none and bends by the published table (bends.json). */
+  readonly bends: ShopBends;
   /** Refuses an id the engine does not have; an always-run check the set leaves out comes with the engine's code and name, on. */
   rule(check: string): RuleEntry | undefined;
   /** rule(check)?.on ?? false */
@@ -45,8 +48,8 @@ type Path = readonly (string | number)[];
 type Section = KeySpec["section"];
 
 /** What the RS2 loader reads; the sections RS3 adds are refused until the step that adds them (section 9, step 0). */
-const SECTIONS = ["format", "id", "version", "date", "name", "numbers", "machines", "rules"];
-const NOT_YET = ["extends", "tables", "stock", "members", "words"];
+const SECTIONS = ["format", "id", "version", "date", "name", "numbers", "tables", "machines", "rules"];
+const NOT_YET = ["extends", "stock", "members", "words"];
 const MACHINES = ["laser", "saw"] as const;
 const MACHINES_NOT_YET = ["brake"];
 const SOURCE_SECTIONS = ["id", "numbers", "machines"];
@@ -117,7 +120,7 @@ function named(path: Path, root: Obj): string {
     const r: unknown = root.rules[i];
     return [isObj(r) && typeof r.check === "string" ? `rule "${r.check}"` : `rules entry ${i + 1}`, ...rest].join(" ");
   }
-  return path.join(".");
+  return placeOf(path.join("."));
 }
 
 const texts = new WeakMap<RuleSet, string>();
@@ -161,7 +164,7 @@ function read(json: unknown, sources: unknown): RuleSet {
     if (NOT_YET.includes(k)) refuse(`the section "${k}" is one this version of Ivaldi CAD does not read yet.`);
     if (!SECTIONS.includes(k)) refuse(`"${k}" is not a section of a rule set; a set has ${words(SECTIONS, "and")}.`);
   }
-  const { version, date, name, numbers, machines } = set;
+  const { version, date, name, numbers, machines, tables } = set;
   if (isObj(machines)) for (const k of Object.keys(machines)) {
     if (MACHINES_NOT_YET.includes(k)) refuse(`machines.${k} is a machine this version of Ivaldi CAD does not read yet.`);
     if (!oneOf(MACHINES, k)) refuse(`machines.${k} is not a machine the engine knows; it knows ${words(MACHINES, "and")}.`);
@@ -195,6 +198,11 @@ function read(json: unknown, sources: unknown): RuleSet {
   for (const [key, spec] of Object.entries(NUMBER_SCHEMA)) {
     if (spec.required && !Object.hasOwn(entries, key)) refuse(`${sectionPath(spec.section)}.${key} is missing; the engine reads it.`);
   }
+
+  // The tables: the bend rows, the only one read yet.
+  if (tables !== undefined && !isObj(tables)) refuse(`tables must be an object holding BENDS${not(tables)}.`);
+  for (const k of Object.keys(tables ?? {})) if (k !== "BENDS") refuse(`tables.${k} is a table this version of Ivaldi CAD does not read yet.`);
+  const bends = checkBends((tables as Obj | undefined)?.BENDS, { refuse, shown, not, isDay });
 
   // The rules: each a check the engine has, listed once, with its fields; an always-run check on; the places in its name.
   const list: unknown = set.rules;
@@ -236,7 +244,7 @@ function read(json: unknown, sources: unknown): RuleSet {
   };
   return Object.freeze({
     format: RULE_FORMAT, id, version, date, name,
-    key: `${id}@${version} ${fingerprint(JSON.stringify([name, date, entries, rules]))}`,
+    key: `${id}@${version} ${fingerprint(JSON.stringify([name, date, entries, rules, ...(bends.rule || bends.rows.length ? [bends] : [])]))}`, // no rows, no difference: the built-in set's key is as it was
     keys: () => frozenKeys,
     entry,
     num: (key: string) => entry(key).value,
@@ -244,6 +252,7 @@ function read(json: unknown, sources: unknown): RuleSet {
       if (!oneOf(MACHINES, kind)) throw new Refusal(`${there}there is no machine called "${noDash(String(kind))}"; this version reads ${words(MACHINES, "and")}.`);
       return byMachine[kind];
     },
+    bends,
     rule,
     on: (check: string) => rule(check)?.on ?? false,
   });

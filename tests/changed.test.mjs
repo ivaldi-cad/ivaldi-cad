@@ -146,7 +146,7 @@ test("the document readers that are light whatever they weigh read a document, a
 test("a test file that opens a browser through the program it tests is heavy at any weight: the light job has no browser", () => {
   // Found by running each file that only its weight kept heavy with no browser to be found (26 Dec 2026): a refresh of the weights had made solid-tools light.
   for (const f of ["packages/cli/test/cli.test.ts", "packages/cli/test/drawn-changes.test.ts", "packages/cli/test/hardening.test.ts", "packages/cli/test/rules-held.test.ts", "packages/cli/test/shop-async.test.ts", "packages/cli/test/solid-files.test.ts",
-    "packages/cli/test/stuck-doors.test.ts", "packages/drawings/test/long-notes.test.ts", "packages/mcp/test/solid-tools.test.ts", "packages/server/test/shop.test.ts", "tests/compare-renders.test.mjs"]) assert.equal(isHeavy(f, { [f]: 1 }, read(f)), true, f);
+    "packages/cli/test/stuck-doors.test.ts", "packages/drawings/test/long-notes.test.ts", "packages/mcp/test/solid-tools.test.ts", "packages/server/test/shop.test.ts", "tests/compare-renders.test.mjs", "tests/desktop-shop-set.test.mjs"]) assert.equal(isHeavy(f, { [f]: 1 }, read(f)), true, f);
 });
 
 test("a quiet file is heavy by what it takes of the clock, as the groups count it: three go at once, so 26 s is under 10", () => {
@@ -392,7 +392,7 @@ test("a style sheet touches the heavy tests that open the screen it is for, told
   const { heavy } = testFiles(), opened = (...files) => touched(files, heavy, {}, read, Infinity).run;
   const next = opened("packages/app/src/next/next.css"), make = opened("packages/app/src/next/make.css"), old = opened("packages/app/src/style.css");
   // Every test of the new screen by its name, and those that open it under another name; make.css is reached through the panels.
-  const named = heavy.filter((f) => /\/next\.[\w-]+\.browser\.test\.ts$/.test(f)), both = ["errors.e54-screen", "errors.e58-kept", "errors.e62-rollback", "next.frame", "next.late", "next.look", "next.trips"].map((f) => `packages/app/test/${f}.browser.test.ts`);
+  const named = heavy.filter((f) => /\/(next\.[\w-]+|hole-top|solid-sizes)\.browser\.test\.ts$/.test(f)), both = ["errors.e54-screen", "errors.e58-kept", "errors.e62-rollback", "next.frame", "next.late", "next.look", "next.trips"].map((f) => `packages/app/test/${f}.browser.test.ts`);
   assert.ok(named.length > 15);
   assert.deepEqual([...next].sort(), [...new Set([...named, ...both])].sort());
   assert.deepEqual([...make].sort(), [...next].sort());
@@ -651,7 +651,7 @@ test("a change Windows can feel starts its jobs on a pull request, and so does a
   const reached = [...code, ...code.filter((f) => /^(packages\/desktop|tests)\/.*\.mjs$/.test(f)).flatMap((f) => importsOf(f, read(f))).filter((f) => files.includes(f))];
   assert.ok(["packages/server/src/journal.ts", "packages/app/build.mjs", "packages/core/src/index.ts"].every((f) => reached.includes(f)));
   assert.deepEqual([...new Set(reached)].filter((f) => !isFeltOnWindows(f)), []);
-  // The Windows jobs build the app: what build.mjs opens by name. And edge.mjs changes which browser render.ts starts.
+  // The Windows jobs build the app: what build.mjs opens by name. And render.ts picks the browser: Edge, in the installed program.
   const opened = [...read("packages/app/build.mjs").matchAll(/"([\w./-]+\.\w+)"/g)].flatMap(([, f]) => [`packages/app/${f}`, `packages/app/src/${f}`, `tools/fonts/${f}`]).filter((f) => files.includes(f));
   assert.ok(["main.tsx", "worker.ts", "index.html", "style.css", "favicon.svg"].every((f) => opened.includes(`packages/app/src/${f}`)), opened.join(", "));
   assert.deepEqual([...opened, "packages/drawings/src/render.ts"].filter((f) => !isFeltOnWindows(f)), []);
