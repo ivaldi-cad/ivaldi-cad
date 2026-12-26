@@ -164,8 +164,9 @@ function meshOf(shapes: readonly Shape3D[]): { positions: number[]; indices: num
 function skinOf(facesOf: typeof import("@gerarden-cad/brep/faces").facesOf, name: string, part: BuiltSolid, mesh: ShapeMesh | undefined, drawn: readonly DrawnStep[]): SentSkin | { noFaces: string } {
   if (!mesh) return { noFaces: `${name} is not built, so it has no faces yet.` };
   try {
-    const { own, ids, faces, ...rest } = facesOf(part, drawn), runs = faces.map((): [number, number][] => []), at = new Map(ids.map((id, i) => [id, own[i]!]));
-    if (at.size !== ids.length) throw new Error("two of its faces have one number");
+    const { own, faces, ...rest } = facesOf(part, drawn), runs = faces.map((): [number, number][] => []);
+    const at = new Map(part.body!.faces.map((f, i) => [f.hashCode, own[i]!])); // read here: the numbers are new with every build, and the same part gives the same skin
+    if (at.size !== own.length) throw new Error("two of its faces have one number");
     let next = 0; // every triangle once, and whole
     for (const { start, count, faceId } of [...mesh.faceGroups].sort((a, b) => a.start - b.start)) {
       const face = at.get(faceId);

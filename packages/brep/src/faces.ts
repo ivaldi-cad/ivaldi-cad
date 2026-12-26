@@ -487,12 +487,12 @@ const ROUND = { CYLINDRE: "cylinder", CONE: "cone", SPHERE: "sphere", TORUS: "to
 /**
  * The faces, edges and corners of a finished solid. drawn: the design's list, so a face has the name its sketch gives the line
  * that made it; without it an outline's lines are numbered, which only a change of the outline itself can shift.
- * own: for each of the body's own faces in turn, which of these it is a piece of, by its place in faces. ids: the modeller's own number for each, which its triangles go by.
+ * own: for each of the body's own faces in turn, which of these it is a piece of, by its place in faces.
  * shortcut: a loft's and a sweep's own faces, and the small flat ones the fold makes a round corner relief of, are found but only
  * numbered, name them when one can be drawn on.
  */
-export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Skin & { own: number[]; ids: number[] } {
-  if (!part.body) return { faces: [], edges: [], curves: [], corners: [], own: [], ids: [] };
+export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Skin & { own: number[] } {
+  if (!part.body) return { faces: [], edges: [], curves: [], corners: [], own: [] };
   const place = part.bent?.place, room = (v: Vec3) => (place ? toWorld(place, v) : v), way = (v: Vec3) => add(room(v), room([0, 0, 0]), -1);
   const { made, dress, unknown } = part.bent ? { made: bentSurfaces(part.bent, drawn), dress: [], unknown: false } : surfacesOf(part, drawn), on = lookup(made), solid = part.body.faces;
   type Kept = Omit<RawEdge, "sides"> & { middle: Vec3; shape: { isSame(o: never): boolean }; sides: Set<number> };
@@ -537,7 +537,7 @@ export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Ski
   // Nor is a hair the fold of a bent plate leaves, whose ends and middle are one place.
   const hair = (e: Kept) => !!part.bent && gap(e.a, e.b) <= SAME && gap(e.a, e.middle) <= SAME;
   const [skin, own] = named(raw, edges.filter((e) => e.sides.size === 2 && !hair(e)).map(({ shape: _, middle: __, sides, ...e }) => ({ ...e, sides: [...sides] as [number, number] })), !!part.bent);
-  return { ...skin, own, ids: solid.map((f) => f.hashCode) };
+  return { ...skin, own };
 }
 
 // ---- plates and members, from the part itself
