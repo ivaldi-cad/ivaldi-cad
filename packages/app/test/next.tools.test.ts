@@ -19,7 +19,8 @@ test("every tool on the bar and every workspace is in the list, and each says wh
   for (const id of [...Object.values(BAR).flat(2), ...Object.values(PICKS).flat(), ...SPACES.flatMap((w) => w.tool ?? [])]) assert.ok(tool(id), id);
   assert.equal(mark(tool("measure")), "");
   assert.equal(mark(tool("extrude")), "");
-  assert.equal(mark(tool("fillet")), "old screen");
+  assert.equal(mark(tool("fillet")), "");
+  assert.equal(mark(tool("section")), "old screen");
   assert.equal(mark(tool("move")), "later");
 });
 

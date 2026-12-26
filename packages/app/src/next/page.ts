@@ -9,6 +9,9 @@ const row = (m: number[], r: number, p: P3, far: 0 | 1) => m[r]! * p[0] + m[r + 
 /** Across, up and how far off, each before the view divides by how far off it is. far is 1 for a place, 0 for a direction. */
 const seen = ({ m }: Lens, p: P3, far: 0 | 1 = 1): P3 => [row(m, 0, p, far), row(m, 1, p, far), row(m, 3, p, far)]; // CAD: the row of a 4 by 4 that holds how far off
 
+/** How far off a place is from the eye, to tell what stands before what. */
+export const farOff = (lens: Lens, p: P3): number => seen(lens, p)[2];
+
 /** A place in the model, in pixels of the view. */
 export function pixel(lens: Lens, p: P3): P2 {
   const [x, y, d] = seen(lens, p);
