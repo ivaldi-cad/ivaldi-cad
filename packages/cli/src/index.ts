@@ -294,8 +294,10 @@ function splitPiece(arg: string): { file: string; qty?: number; tag?: string } {
   return { file: m[1]!, ...(m[2] ? { qty: Number(m[2]) } : {}), ...(m[3] ? { tag: m[3] } : {}) };
 }
 
+/** Where every job's designs live: the one place the connector writes a design. */
+export const designsFolder = () => path.join(dataDir(), "designs");
 /** Where a job's designs live in the data folder: designs/<customer>/<job>. */
-export const designFolder = (d: Pick<Design, "customer" | "job">) => path.join(dataDir(), "designs", stored(d.customer), stored(d.job));
+export const designFolder = (d: Pick<Design, "customer" | "job">) => path.join(designsFolder(), stored(d.customer), stored(d.job));
 const stored = (s: string, ending = "") => storedName(s, ending, process.platform === "win32");
 const fileName = (d: Design) => stored(`${d.item} ${d.version}`, ".json");
 
@@ -306,18 +308,35 @@ function realOf(file: string): string {
   while (!fs.existsSync(at)) { const up = path.dirname(at); if (up === at) break; rest.unshift(path.basename(at)); at = up; }
   return path.join(fs.realpathSync.native(at), ...rest);
 }
-const inside = (file: string, root: string) => { const r = realOf(root); return file.toLowerCase().startsWith((r.endsWith(path.sep) ? r : r + path.sep).toLowerCase()); };
+/** Whether this disk takes a folder's name in other letters for the same folder. The disk is asked: a Mac, Windows or Linux may each be set either way. */
+function folds(folder: string): boolean {
+  let at = folder;
+  while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+  const other = at.replace(/[a-z]/gi, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
+  const [a, b] = [at, other].map((f) => fs.statSync(f, { throwIfNoEntry: false }));
+  return other !== at && !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+}
+/** Whether a file or folder is a folder or somewhere in it, each by its real place. */
+export function inside(file: string, root: string): boolean {
+  const r = realOf(root), as = folds(r) ? (s: string) => s.toLowerCase() : (s: string) => s;
+  const ended = (s: string) => as(s.endsWith(path.sep) ? s : s + path.sep);
+  return ended(realOf(file)).startsWith(ended(r));
+}
+/** The folder of the data folder a file is in that Ivaldi keeps for itself: one wrong file there stops the rules, the library or the job record. */
+export const keptFolder = (file: string): string | undefined => ["rules", "library", "journal", "files"].map((f) => path.join(dataDir(), f)).find((f) => inside(file, f));
 
 /**
  * A design is written only as a .json file inside the data folder or the
  * folder the command runs in (QA 2026-12-09, H1): never a script, never
- * outside, whatever --out or the connector's "out" says.
+ * outside, whatever --out says, and in no folder Ivaldi keeps for itself. The
+ * connector is held to less: the designs folder (packages/mcp).
  */
 function allowedOut(file: string): void {
   if (!/\.json$/i.test(file)) throw new Refusal(`"${file}": a design is written as a .json file. Give --out a name ending in .json.`);
-  const real = realOf(file);
+  const kept = keptFolder(file);
+  if (kept) throw new Refusal(`"${file}" is in "${kept}", a folder Ivaldi keeps for itself, so no design is written there. Give --out a file in another folder, or leave --out out.`);
   const roots = [dataDir(), process.cwd()];
-  if (!roots.some((r) => inside(real, r))) {
+  if (!roots.some((r) => inside(file, r))) {
     throw new Refusal(`"${file}" is outside the folders a design may be written in: the data folder (${dataDir()}) or the folder this runs in (${process.cwd()}). Give --out a file inside one of them, or leave --out out.`);
   }
 }
