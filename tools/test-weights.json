@@ -391,7 +391,7 @@
  "packages/server/test/solid-checks-no-kernel.test.ts": 1,
  "packages/server/test/solid-faces-asked.test.ts": 10,
  "packages/server/test/solid-faces-bought-fault.test.ts": 4,
- "packages/server/test/solid-faces-bought.test.ts": 30,
+ "packages/server/test/solid-faces-bought.test.ts": 45,
  "packages/server/test/solid-faces-dropped.test.ts": 3,
  "packages/server/test/solid-faces-fault.test.ts": 3,
  "packages/server/test/solid-faces-mesh.test.ts": 3,
