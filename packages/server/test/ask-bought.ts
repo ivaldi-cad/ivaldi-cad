@@ -2,6 +2,7 @@
 // the real route, and one face by the way it looks, as a name from a file says nothing of which face it is. A test sets
 // IVALDI_DATA before it loads this.
 import assert from "node:assert/strict";
+import { assembleWire, basicFaceExtrusion, makeCircle, makeFace, makePolygon, Vector } from "replicad";
 import { runFeatures } from "@gerarden-cad/brep";
 import type { DrawnBought, Vec3 } from "@gerarden-cad/core";
 import type { SolidOut } from "../src/solids.ts";
@@ -12,6 +13,11 @@ import { design, look, post, type Reply } from "./ask-faces.ts";
 
 /** w x 4 x 1, its corner at 0, 0, 0, with a 1/2 in hole down through it at 1, 1. */
 export const drilled = (w = 6) => runFeatures([{ op: "extrude", plane: UP, region: { outer: { rect: [0, 0, w, 4] }, holes: [{ circle: { x: 1, y: 1, r: 0.25 } }] }, depth: 1, mode: "new" }]);
+/** nx + 1 by ny + 1 by 1 with 1/4 in holes down through it, 1 in apart from 1, 1. Straight from its outlines: the features take half a minute for 200. */
+export function sieve(nx: number, ny: number) {
+  const plan = makePolygon([[0, 0, 0], [nx + 1, 0, 0], [nx + 1, ny + 1, 0], [0, ny + 1, 0]]), holes = Array.from({ length: nx * ny }, (_, i) => assembleWire([makeCircle(0.125, [1 + (i % nx), 1 + Math.floor(i / nx), 0], [0, 0, 1])]));
+  return basicFaceExtrusion(makeFace(plan.outerWire(), holes), new Vector([0, 0, 1]));
+}
 /** The step that names a file with these bodies in it, its copy kept. */
 export async function bought(name: string, bodies: Bodies, more: Partial<DrawnBought> = {}, unit?: "in" | "mm"): Promise<DrawnBought> {
   const bytes = await stepBytes(bodies, unit);

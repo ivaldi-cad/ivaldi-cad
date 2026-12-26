@@ -9,14 +9,16 @@ import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Vec3 } from "@gerarden-cad/core";
+import { makeCylinder } from "replicad";
 import { initKernel } from "@gerarden-cad/brep";
-import { block, open, stepText } from "../../brep/test/outside-files.ts";
+import * as drawn from "../../brep/test/skin.ts";
+import { block, open, roundParts, stepText } from "../../brep/test/outside-files.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-faces-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
-const { at, close, less, wall } = await import("./ask-faces.ts");
-const { bought, drilled, faced, facing, none, whole } = await import("./ask-bought.ts");
+const { at, close, design, disc, less, look, named, post, wall } = await import("./ask-faces.ts");
+const { bought, drilled, faced, facing, none, sieve, whole } = await import("./ask-bought.ts");
 const { fingerprint, keep, keptAt } = await import("../src/kept.ts");
 const { start } = await import("../src/server.ts");
 let server: http.Server, base = "";
@@ -104,4 +106,97 @@ test("E04: a file with one corner 1/2 in off its faces: no face is sent with tri
   const { solids: [s] } = await faced(base, [{ kind: "bought", name: "Caster", file: { name: "part.step", sha256: fingerprint(bytes) } }]);
   assert.equal(s!.mesh.indices.length / 3, 12);
   none(s!, "The file of Caster has a fault (its corners do not meet), so its faces cannot be trusted and none of them can be picked.");
+});
+
+test("the same body twice in one file, and the same file at two places in one design: each face is where its own body is", async () => {
+  // 2 x 3 x 1 at 0 and again 5 in along. The part once as the file has it, and once moved to 0, 40, -7.
+  const twin = block(0, 0, 0, 2, 3, 1), part = await bought("Pair", [{ shape: twin }, { shape: twin.clone().translate(5, 0, 0) }]);
+  const { solids } = await faced(base, [part, { ...part, name: "Pair 2", at: [0, 40, -7] }]);
+  assert.deepEqual(solids.map((s) => s.name), ["Pair", "Pair 2"]);
+  for (const [name, y, z] of [["Pair", 0, 0], ["Pair 2", 40, -7]] as const) {
+    const s = named(solids, name), area = whole(s);
+    assert.equal(s.faces!.length, 12);
+    for (const [n, x] of [[1, 0], [2, 5]] as const) {
+      const own = { ...s, faces: s.faces!.filter((f) => f.name.startsWith(`body ${n} `)) };
+      for (const [way, out, a] of six([x, y, z], [2, 3, 1])) close(area[facing(own, way, out).name]!, a, `${name}, body ${n}, the face along ${way}, sq in,`);
+    }
+  }
+  assert.deepEqual(solids[0]!.faces!.map((f) => f.name), solids[1]!.faces!.map((f) => f.name));
+});
+
+test("a bought part beside a solid and a bent plate: each has its own faces, and those two are as they are without it", async () => {
+  const fold = [{ kind: "plate", name: "Base", plane: "top", at: [0, 10, 0.1196], stock: "sheet 11ga", w: 12, h: 6 }, { kind: "flange", name: "Lip", plate: "Base", edge: "bottom", height: 2, angle: 90, way: "up" }];
+  const others = [...drawn.block(), ...drawn.drill, ...fold], alone = await faced(base, others), { solids } = await faced(base, [...others, await bought("Foot", [{ shape: drilled() }], { at: [20, 0, 0] })]);
+  assert.deepEqual(solids.map((s) => [s.name, s.faces?.length]), [["Block", 7], ["Foot", 7], ["Base", 10]]);
+  for (const name of ["Block", "Base"]) assert.deepEqual(named(solids, name).faces, named(alone.solids, name).faces);
+  whole(named(solids, "Foot"));
+});
+
+test("turned 33.3333 degrees and moved to a minus with five decimals, under a name of 299 letters: every place is exact", async () => {
+  // About Z a place x, y goes to x cos - y sin, x sin + y cos. The most to the left is then the corner 0, 4, at -4 sin, and the
+  // nearest is 0, 0: so the part goes 4 sin - 1.23457 along and 0.00001 forward.
+  const t = 33.3333 * Math.PI / 180, [c, s] = [Math.cos(t), Math.sin(t)], put = (x: number, y: number, z: number): Vec3 => [x * c - y * s + 4 * s - 1.23457, x * s + y * c - 0.00001, z + 2.71828];
+  const long = "Very long name ".repeat(20).trim(), { solids: [one] } = await faced(base, [await bought(long, [{ shape: drilled() }], { turn: [0, 0, 33.3333], at: [-1.23457, -0.00001, 2.71828] })]);
+  assert.equal(one!.name, long);
+  whole(one!);
+  const hole = one!.faces!.find((f) => f.kind === "cylinder")!;
+  assert.ok(hole.kind === "cylinder");
+  at(hole.centre, put(1, 1, 0.5), "the middle of the hole");
+  const [x, y] = put(6, 0, 0);
+  at(facing(one!, [c, s, 0], x * c + y * s).normal, [c, s, 0], "the right side");
+  const near = (p: Vec3) => one!.corners!.filter((k) => Math.hypot(...k.at.map((v, i) => v - p[i]!)) < 1e-6).length;
+  for (const x of [0, 6]) for (const y of [0, 4]) for (const z of [0, 1]) assert.equal(near(put(x, y, z)), 1, `the corner ${x}, ${y}, ${z}`);
+});
+
+test("E04: a half ball on a block, a ring, a cone and a rounded block, in inches and in millimetres: every face, with its area by formula", async () => {
+  // Round faces come as short lines, up to 0.2 radians each both ways: within 1.5 percent of the formula.
+  const want: Record<string, Record<string, number>> = {
+    "Block with a half ball": { flat: 2 * 4 + 4 * 2 - Math.PI, sphere: 2 * Math.PI },
+    Ring: { torus: 4 * Math.PI ** 2 * 1.5 * 0.25 },
+    Cone: { flat: Math.PI, cone: Math.PI * Math.sqrt(5) },
+    "Rounded block": { flat: 2 * 1.5 * 1.5 + 4 * 1.5 * 0.5, cylinder: Math.PI / 2 * 0.25 * (8 * 1.5 + 4 * 0.5), sphere: 4 * Math.PI * 0.25 ** 2 } };
+  for (const p of roundParts()) for (const unit of ["in", "mm"] as const) {
+    const { solids: [s] } = await faced(base, [await bought(p.name, [{ shape: p.shape }], {}, unit)]), area = whole(s!), sum: Record<string, number> = {};
+    for (const f of s!.faces!) sum[f.kind] = (sum[f.kind] ?? 0) + area[f.name]!;
+    assert.deepEqual(Object.keys(sum).sort(), Object.keys(want[p.name]!).sort(), p.name);
+    for (const [kind, a] of Object.entries(want[p.name]!)) close(sum[kind]!, a, `${p.name}, ${unit}, ${kind}, sq in,`, 0.015 * a);
+  }
+});
+
+test("a round hole across a round bar: where they cross is sent as a curve, with its ends in the room and no centre", async () => {
+  // The bar is 2 in across and 4 long about Z, the hole 1 in across along Y at Z 2, and the part's corner -1, -1, 0 goes to 9, 9, 0.
+  // So the curves are on x^2 + y^2 = 1 and x^2 + (z - 2)^2 = 1/4 about 10, 10, one in front and one behind.
+  const { solids: [s] } = await faced(base, [await bought("Bar", [{ shape: makeCylinder(1, 4).cut(makeCylinder(0.5, 4, [0, -2, 2], [0, 1, 0])) }], { at: [9, 9, 0] })]);
+  whole(s!);
+  assert.ok(s!.curves!.some((c) => c.a[1] < 10) && s!.curves!.some((c) => c.a[1] > 10), "one in front and one behind");
+  for (const c of s!.curves!) {
+    assert.equal(Object.hasOwn(c, "round"), false);
+    for (const [x, y, z] of [c.a, c.b]) { close(Math.hypot(x - 10, y - 10), 1, "on the bar"); close(Math.hypot(x - 10, z - 2), 0.5, "on the hole"); }
+  }
+});
+
+test("200 holes in one part: 206 faces, each hole where the file has it", async () => {
+  // 21 x 11 x 1, 20 across by 10 deep, 1 in apart, 1/4 in each.
+  const { solids: [s] } = await faced(base, [await bought("Sieve", [{ shape: sieve(20, 10) }])]), area = whole(s!), spots = Array.from({ length: 200 }, (_, i) => `${1 + (i % 20)},${1 + Math.floor(i / 20)}`);
+  assert.equal(s!.faces!.length, 206);
+  const [top, by] = [231 - 200 * disc(0.25), 0.007 * 200 * disc(0.25)];
+  close(area[facing(s!, [0, 0, 1], 1).name]!, top, "the top, sq in,", by);
+  assert.deepEqual(s!.faces!.flatMap((f) => (f.kind === "cylinder" ? [f.centre.slice(0, 2).map((x) => Math.round(x * 1e6) / 1e6).join()] : [])).sort(), spots.sort());
+});
+
+test("60 copies of one part: each has all its faces at its own place", async () => {
+  const part = await bought("Foot", [{ shape: block(0, 0, 0, 1, 1, 1) }]), { solids } = await faced(base, Array.from({ length: 60 }, (_, i) => ({ ...part, name: `Foot ${i + 1}`, at: [2 * i, 0, 0] })));
+  assert.equal(solids.length, 60);
+  solids.forEach((s, i) => { close(look(s)[facing(s, [-1, 0, 0], -2 * i).name]!, 1, `${s.name}, its left side, sq in,`); });
+});
+
+test("without the field a design with bought parts gives nothing new, and with it nothing old is changed", async () => {
+  const gone = await bought("Gone", [{ shape: block(0, 0, 0, 1, 2, 7) }], { at: [0, 30, 0] });
+  fs.rmSync(keptAt(gone.file.sha256, "step"));
+  const d = design([await bought("Pair", [{ shape: drilled() }, { shape: block(9, 0, 0, 1, 1, 1) }], { material: "steel" }), await bought("Open", [{ shape: open(block(0, 0, 0, 4, 4, 2), "solid") }], { at: [0, 20, 0] }), gone]);
+  const plain = await post(base, { design: d }), asked = await post(base, { design: d, faces: true });
+  assert.deepEqual(asked.json.solids.map((s) => [!!s.faces, !!s.noFaces]), [[true, false], [false, true], [false, true]]);
+  const bare = asked.json.solids.map(({ faces: _f, edges: _e, curves: _c, corners: _k, noFaces: _n, ...s }) => s);
+  assert.equal(JSON.stringify({ ...asked.json, solids: bare }), plain.text);
+  assert.equal((await post(base, { design: d, faces: false })).text, plain.text);
 });
