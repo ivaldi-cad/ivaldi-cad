@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
-
 // The two copies a computer can hold, side by side: the real Ivaldi CAD and the test copy, which gets a new version first.
 // They share no name, program folder, data folder, port, shortcut or entry in the list of installed programs. The screen
 // keeps its settings per address, so its own port gives the test copy its own settings too.
@@ -18,13 +15,6 @@ export const marker = (copy) => copy === TEST ? JSON.stringify({ name: TEST.name
  * Without "call" cmd.exe never returns here, so it may be replaced while the app runs.
  */
 export const door = (id) => `@echo off\r\nrem before: none\r\n"%~dp0..\\..\\v\\${id}\\packages\\desktop\\Ivaldi CAD.cmd" %*\r\n`;
-
-/**
- * What .ivaldi-offline holds: every file in this folder the program reads, one on a line. start.mjs looks that each is
- * there. Not the notices, the types and the maps, which nothing reads.
- */
-export const needed = (folder) => fs.readdirSync(folder, { recursive: true }).map((file) => file.replaceAll(path.sep, "/"))
-  .filter((file) => /\.([cm]?[jt]s|json|wasm|exe|ttf|css|html|svg|icc|trie|cmd|ps1)$/.test(file) && !/\.d\.[cm]?ts$/.test(file)).sort().join("\n");
 
 /**
  * What goes in v\<id>\.ivaldi-files: the mark that this copy's Setup made that folder, then everything Setup and

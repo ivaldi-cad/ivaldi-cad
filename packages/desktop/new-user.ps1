@@ -44,6 +44,32 @@ function Invoke-AsUser($User, [string]$Folder, [string]$Arguments, [int]$Minutes
     [pscustomobject]@{ Ok = $finished -and $child.ExitCode -eq 0; Output = $output.GetAwaiter().GetResult() + $errors.GetAwaiter().GetResult() }
 }
 
+# What the parts printed: a part that printed PASSED may still have ended badly after it, and then its line FAILED counts.
+function Assert-AllPassed([string]$Said, [int]$Parts) {
+    $failed = [regex]::Matches($Said, "(?m)^FAILED, part .*$")
+    Assert-True ($failed.Count -eq 0) ($failed.Value -join "; ")
+    $passed = [regex]::Matches($Said, "(?m)^PASSED\r?$").Count
+    Assert-True ($passed -eq $Parts) "$passed of the $Parts parts passed"
+}
+
+# All that Windows lets a person set without a download or a restart: the words of Windows itself in another language are a
+# download, and the code page of programs that know no Unicode is the whole computer's and needs a restart. The code page of
+# the black window is given to smoke-app.mjs, which opens it. New programs have the rest from their start, so a new one is asked:
+# the language, one and a half, December 3, the input and the country must all be the ones in $Must.
+function Set-Language([string]$Language, [int]$Country, [int]$CodePage, [string]$Must) {
+    # Otherwise dates and numbers follow the words of Windows, which stay English: that undid them once (run 51898232932).
+    Set-WinCultureFromLanguageListOptOut $true
+    Set-WinUserLanguageList $Language -Force
+    Set-WinUILanguageOverride $Language
+    Set-WinHomeLocation $Country
+    Set-Culture $Language
+    $env:SMOKE_CODE_PAGE = $CodePage
+    $is, $rest = & powershell.exe -NoProfile -NonInteractive -Command "`$ErrorActionPreference = 'Stop'; ((Get-Culture).Name, (1.5).ToString(), ([datetime]'2026-12-03').ToString('d'), ((Get-WinUserLanguageList).InputMethodTips -join ' '), (Get-WinHomeLocation).HomeLocation) -join '; '; 'The words of Windows are in ' + (Get-UICulture) + ', and old programs have code page ' + [Text.Encoding]::Default.CodePage"
+    Assert-True ($LASTEXITCODE -eq 0) "Windows could not be asked for its language ($LASTEXITCODE)"
+    Write-Host "Windows for this user is now: $is. $rest."
+    Assert-True ($is -ceq $Must) "Windows did not take ${Language}: it is '$is', and must be '$Must'"
+}
+
 # Run as the new user: this is a clean standard account with no Node and no network. Answers with its local folder.
 function Assert-NewUser([string]$ExpectedSid, [string]$Blocked) {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()

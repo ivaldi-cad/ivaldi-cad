@@ -47,7 +47,7 @@ if (-not $ExpectedSid) {
         try { Test-NewUser "Zo$([char]0xEB) M$([char]0xFC)ller $([guid]::NewGuid().ToString("N").Substring(0, 5))" $using:PSCommandPath $using:files $using:address 8 "-Part $part" }
         catch { "FAILED, part ${part}: $($_.Exception.Message) $($_.ScriptStackTrace)" }
     } | Tee-Object -Variable said
-    Assert-True (@([regex]::Matches(($said -join "`n"), "(?m)^PASSED\r?$")).Count -eq 2) "The two parts did not both pass"
+    Assert-AllPassed ($said -join "`n") 2
     Copy-Item -LiteralPath $sets -Destination "out/shop-sets" -Recurse
     return
 }
@@ -99,24 +99,6 @@ function Invoke-Screen([string]$Phase, [string[]]$More = @()) {
     try { & $node (Join-Path $PSScriptRoot "smoke-update.mjs") $Phase $Blocked (Get-Target $real.Shortcut) $port $real.Data @More } finally { $held.Dispose() }
     Say "Screen check '$Phase' done."
     Assert-True ($LASTEXITCODE -eq 0) "The installed app failed its '$Phase' check"
-}
-# All that Windows lets a person set without a download or a restart: the words of Windows itself in another language are a
-# download, and the code page of programs that know no Unicode is the whole computer's and needs a restart. The code page of
-# the black window is given to smoke-app.mjs, which opens it. New programs have the rest from their start; the last line says what one sees.
-function Set-Language([string]$Language, [int]$Country, [int]$CodePage) {
-    # Otherwise dates and numbers follow the words of Windows, which stay English: that undid them once (run 51898232932).
-    Set-WinCultureFromLanguageListOptOut $true
-    Set-WinUserLanguageList $Language -Force
-    Set-WinUILanguageOverride $Language
-    Set-WinHomeLocation $Country
-    Set-Culture $Language
-    $env:SMOKE_CODE_PAGE = $CodePage
-    $said = Join-Path $PSScriptRoot "language.txt"
-    $ask = "'{0}; one and a half is {1}; today is {2}; words in {3}; input {4}; country {5}; ' -f (Get-Culture), 1.5, (Get-Date).ToString('d'), (Get-UICulture), (((Get-WinUserLanguageList) | ForEach-Object { `$_.LanguageTag + ' ' + `$_.InputMethodTips }) -join ' '), (Get-WinHomeLocation).HomeLocation; 'old programs have code page ' + [Text.Encoding]::Default.CodePage + '; Windows has words in ' + (Get-CimInstance Win32_OperatingSystem).MUILanguages"
-    & powershell.exe -NoProfile -NonInteractive -Command "& { $ask } | Out-File -LiteralPath '$said' -Encoding utf8"
-    $now = (Get-Content -LiteralPath $said -Encoding utf8) -join ""
-    Say "Windows for this user is now ${now}."
-    Assert-True ($now -like "$Language;*") "Windows did not take $Language"
 }
 function Save-Sets {
     $to = New-Item -ItemType Directory -Path (Join-Path $sets $Part)
@@ -268,7 +250,7 @@ if ($Part -eq "beside") {
     Assert-Kept "Taking out the test copy"
     Invoke-Screen "check"
     # Last, because the version from before cannot open these.
-    Set-Language "ja-JP" 122 932
+    Set-Language "ja-JP" 122 932 "ja-JP; 1.5; 2026/12/03; 0411:{03B5835F-F03C-411B-9CE2-AA23E1171E36}{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}; Japan"
     Invoke-Screen "shop"
     Invoke-Screen "draw" "ja-JP"
     Save-Sets
@@ -369,7 +351,7 @@ Invoke-Screen "check"
 Install "newer" "update again"
 Assert-Kept "The update, once more,"
 Invoke-Screen "check"
-Set-Language "de-DE" 94 850
+Set-Language "de-DE" 94 850 "de-DE; 1,5; 03.12.2026; 0407:00000407; Germany"
 Invoke-Screen "draw" "de-DE"
 Save-Sets
 $saved = Get-Saved $mine

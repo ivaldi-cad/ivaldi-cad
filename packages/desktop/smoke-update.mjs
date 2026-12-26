@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { DRAWN, FILES, LANGUAGES, OWN, SUPPLIED } from "./shop-designs.mjs";
 import { EDGE, nodeIsBlocked, start } from "./smoke-app.mjs";
@@ -192,8 +193,12 @@ try {
   }
   if (phase === "draw") {
     const design = DRAWN[LANGUAGES.indexOf(more)], [plate] = design.drawn;
+    // Asked of the programs that run Ivaldi, not of this one: Node loads this file in each before anything else.
+    const ask = path.join(import.meta.dirname, "language.mjs"), answers = path.join(import.meta.dirname, "languages.txt");
+    fs.writeFileSync(ask, `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(answers)}, JSON.stringify([process.argv[1], Intl.DateTimeFormat().resolvedOptions().locale, (1.5).toLocaleString()]) + "\\n");`);
+    process.env.NODE_OPTIONS = `--import ${pathToFileURL(ask)}`;
     await open(launcher, async (page) => {
-      assert.deepEqual([Intl.DateTimeFormat().resolvedOptions().locale, await page.evaluate(() => navigator.language)], [more, more], "the program, or its page, does not run in this language");
+      assert.equal(await page.evaluate(() => navigator.language), more, "the page is not in this language");
       await page.locator("[data-new-scratch]").click();
       for (const key of ["customer", "job", "item"]) await page.locator(`#new-${key}`).fill(design[key]);
       await page.getByRole("button", { name: "Start drawing" }).click();
@@ -221,6 +226,13 @@ try {
       console.log(JSON.stringify(saved));
       assert.deepEqual(saved, design);
       await shopFiles(page, design);
+      const said = fs.readFileSync(answers, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      for (const [program, file] of [["Ivaldi's server", "start.mjs"], ["the program that makes the shop files", "shop-files.ts"]]) {
+        const its = said.filter(([started]) => path.basename(started ?? "") === file).map(([, ...language]) => language);
+        console.log(`${program} itself runs in ${its.map((language) => language.join(" and writes ")).join("; ")}.`);
+        assert.ok(its.length, `${program} did not say its language`);
+        for (const language of its) assert.deepEqual(language, [more, { "de-DE": "1,5", "ja-JP": "1.5" }[more]], program);
+      }
     });
   }
 } finally { await edge.close(); }

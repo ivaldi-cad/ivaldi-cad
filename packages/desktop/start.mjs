@@ -19,19 +19,21 @@ async function realPorts(outside) {
   return [REAL.port, Number(outside || own || REAL.port)];
 }
 
-/** Stops with the name of every kind of part that is not there. The list is the packager's (copies.mjs). */
+/** Stops with the name of every kind of part that is not there. The list is the packager's (parts.mjs). */
 function lookForParts() {
-  // Folder by folder: asking for 4,000 files one at a time takes five times as long.
+  // Windows takes a name in other capitals for the same file, and some programs copy it that way.
+  const named = process.platform === "win32" ? (name) => name.toLowerCase() : (name) => name;
+  // Folder by folder: asking for hundreds of files one at a time takes five times as long.
   const inside = new Map(), there = (file) => {
     const folder = path.dirname(file);
-    if (!inside.has(folder)) try { inside.set(folder, new Set(fs.readdirSync(path.join(ROOT, folder)))); } catch (e) { if (e.code !== "ENOENT") throw e; inside.set(folder, new Set()); }
-    return inside.get(folder).has(path.basename(file));
+    if (!inside.has(folder)) try { inside.set(folder, new Set(fs.readdirSync(path.join(ROOT, folder)).map(named))); } catch (e) { if (e.code !== "ENOENT") throw e; inside.set(folder, new Set()); }
+    return inside.get(folder).has(named(path.basename(file)));
   };
   const gone = (offline ? fs.readFileSync(path.join(ROOT, LIST), "utf8") : LIST).split("\n").filter((file) => file && !there(file)), kinds = {};
   if (!gone.length) return;
   for (const file of gone) kinds[/\.ttf$/.test(file) ? "a font" : file.startsWith("packages/app/dist/") ? "the page" : /\/planegcs\//.test(file) ? "the sketch solver" : /\/replicad/.test(file) ? "the 3D engine" : "a program file"] ??= file;
-  const named = Object.entries(kinds).map(([kind, file]) => `${kind} (${file})`), more = gone.length - named.length;
-  throw new Error(`a part of it is missing: ${named.join(", ")}${more ? `, and ${more} more ${more > 1 ? "files" : "file"}` : ""}. ${installed ? "Run Ivaldi CAD Setup again." : "Extract the whole ZIP again."}`);
+  const words = Object.entries(kinds).map(([kind, file]) => `${kind} (${file})`), more = gone.length - words.length;
+  throw new Error(`a part of it is missing: ${words.join(", ")}${more ? `, and ${more} more ${more > 1 ? "files" : "file"}` : ""}. ${installed ? "Run Ivaldi CAD Setup again." : "Extract the whole ZIP again."}`);
 }
 
 function linkPackages() {
