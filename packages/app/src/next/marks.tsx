@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { P2 } from "./page.ts";
 import { showSize } from "./size.ts";
 
-const OFF = 36, HEAD = 8, LEAD = 30; // CAD: pixels: how far a size stands off what it measures, its arrow, and a circle's leader
+const OFF = 36, HEAD = 8, LEAD = 30, ASIDE = 24; // CAD: pixels: how far a size stands off what it measures, its arrow, a circle's leader, and how much longer that is out of the side of an arc, as a box is wider than high
 const WIDE = { least: 5, more: 3, most: 22 }; // CAD: how wide a size box is, in letters: at most 100-15/16 [100.9375], longer text runs on inside it
 const FREE = 10; // CAD: pixels a box keeps from the middle of a mark that is clicked
 
@@ -41,9 +41,9 @@ export function ruled(px: See, a: P2, b: P2, out: P2) {
   const head = (p: P2, g: 1 | -1) => path([p, [p[0] + g * u[0] * HEAD - u[1] * HEAD / 2, p[1] + g * u[1] * HEAD + u[0] * HEAD / 2], [p[0] + g * u[0] * HEAD + u[1] * HEAD / 2, p[1] + g * u[1] * HEAD - u[0] * HEAD / 2]], true);
   return { box: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] as P2, art: <><Line class="ext" d={`${path([A, P])}${path([B, Q])}`} /><Line class="dimline" d={path([P, Q])} /><path class="arrow" d={`${head(P, 1)}${head(Q, -1)}`} /></> };
 }
-/** A circle's size, on a line out of it. */
-export function round(px: See, m: P2, r: number) {
-  const a = px(m), e = px([m[0] + r * Math.SQRT1_2, m[1] + r * Math.SQRT1_2]), l = Math.hypot(e[0] - a[0], e[1] - a[1]) || 1, b: P2 = [e[0] + (e[0] - a[0]) / l * LEAD, e[1] + (e[1] - a[1]) / l * LEAD];
+/** A circle's size, on a line out of it, or out of the middle of an arc (on). */
+export function round(px: See, m: P2, r: number, on?: P2) {
+  const a = px(m), e = px(on ?? [m[0] + r * Math.SQRT1_2, m[1] + r * Math.SQRT1_2]), l = Math.hypot(e[0] - a[0], e[1] - a[1]) || 1, lead = LEAD + (on ? Math.abs(e[0] - a[0]) / l * ASIDE : 0), b: P2 = [e[0] + (e[0] - a[0]) / l * lead, e[1] + (e[1] - a[1]) / l * lead];
   return { box: b, art: <Line class="dimline" d={path([e, b])} /> };
 }
 
