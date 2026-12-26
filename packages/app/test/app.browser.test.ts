@@ -999,7 +999,9 @@ test("Part of E35: the screen says it is building and never stops for a second w
     await p.waitForFunction((t) => document.querySelector(".meta")?.textContent?.startsWith(t), ((m) => `${m.parts.length} parts, ${m.cut.weightLb.toFixed(1)} lb`)(buildModel(designs()[i]!.design)), { timeout: 60000 });
     await p.waitForTimeout(300);
   });
-  assert.ok(spent.worker.reduce((t, x) => t + x, 0) > 100, "the trace saw the worker build it");
+  // At least what the same build takes here once Node is quick at it, which a worker new to it never is. It was 100 ms, and a fast computer builds it in 70.
+  const design = designs()[i]!.design, here = Math.min(...Array.from({ length: 10 }, () => { const t0 = performance.now(); buildModel(design); return performance.now() - t0; }));
+  assert.ok(spent.worker.reduce((t, x) => t + x, 0) > here, `the trace saw the worker build it, which takes ${here.toFixed(1)} ms here. It holds: ${spent.held}`);
   assert.ok(Math.max(...spent.screen) < 1000, `one task held the screen for ${Math.max(...spent.screen).toFixed(0)} ms`);
   assert.equal(await p.locator(".building, .splash").count(), 0, "the building status goes once it is built");
   await p.close();

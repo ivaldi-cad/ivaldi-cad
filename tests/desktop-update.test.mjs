@@ -308,14 +308,16 @@ test("the timed start is red for a launcher that is slow, also on a busy machine
     const stop = await watch(false), began = Date.now(), running = doubleClick(launcher, undefined, 60000);
     try { await running.said; return judge(began, Date.now(), await stop(), 4); } finally { await stop().catch(() => {}); await running.stop(); }
   };
-  const sleeps = "await new Promise((resolve) => setTimeout(resolve, 7000))", works = "while (process.cpuUsage().user < 1e6) for (let i = 0; i < 1e6; i++)";
-  // So many threads at work, until together they have done so many seconds of work.
-  const threads = (many, seconds) => `const { Worker } = await import("node:worker_threads"); await Promise.all(Array.from({ length: ${many} }, () => new Promise((resolve) => new Worker(
-    "while (process.cpuUsage().user < ${seconds}e6) for (let i = 0; i < 1e6; i++);", { eval: true }).on("exit", resolve))))`;
+  const sleeps = "await new Promise((resolve) => setTimeout(resolve, 7000))", works = "while (performance.now() < 7000) for (let i = 0; i < 1e6; i++)";
+  // So many threads at work, for as long as that is so: until together they have done so many seconds of work, or until so much time has gone by.
+  // With others at work it is the time: how soon a second of work is done there is up to the machine (once 3.2 s, run 51861515957), and then there was too little waiting to judge.
+  const done = (seconds) => `process.cpuUsage().user < ${seconds}e6`, gone = "performance.now() < 7000";
+  const threads = (many, on) => `const { Worker } = await import("node:worker_threads"); await Promise.all(Array.from({ length: ${many} }, () => new Promise((resolve) => new Worker(
+    "while (${on}) for (let i = 0; i < 1e6; i++);", { eval: true }).on("exit", resolve))))`;
   const slow = await timed(sleeps);
   assert.equal(slow.ok, false, slow.words);
   // More to do than its one processor can: nobody else had it, however many processors the computer has.
-  const full = await timed(threads(2, 5));
+  const full = await timed(threads(2, done(5)));
   assert.equal(full.ok, false, full.words);
   await other(6, one);
   const held = await timed(works);
@@ -324,11 +326,11 @@ test("the timed start is red for a launcher that is slow, also on a busy machine
   assert.equal(both.ok, false, both.words);
   // On two processors, the others on one of them: a launcher with one thing to do had the second one for itself.
   launchOn(two);
-  const free = await timed(threads(1, 4.5));
+  const free = await timed(threads(1, done(4.5)));
   assert.equal(free.ok, false, free.words);
   // And with others on both, it stands in line for both.
   await other(10, two);
-  const pressed = await timed(threads(2, 1.2));
+  const pressed = await timed(threads(2, gone));
   assert.ok(pressed.took > 4 && pressed.ok, `The machine was busy, not the launcher: ${pressed.words}`);
   t.diagnostic(Object.entries({ slow, full, held, both, free, pressed }).map(([name, { words }]) => `${name}: ${words}`).join(" | "));
 });
