@@ -83,7 +83,7 @@ export function laserPack(pieces: JobPiece[], folder?: string): LaserPack {
     if (names.has(g.name.toLowerCase())) throw new Refusal(`Two different laser parts would both be called "${g.name}": give one of them its own name.`);
     names.add(g.name.toLowerCase());
   }
-  files.sort((a, b) => a.name.localeCompare(b.name));
+  files.sort((a, b) => a.name.localeCompare(b.name, "en"));
   const header = ["Part Name", "File", "Quantity", "Material", "Thickness (in)", "Thickness (mm)", "Customer", "Order", "Etch Layer", "Width (in)", "Length (in)"];
   const rows = files.map((g) => [g.part, g.name, g.qty, PRONEST_MATERIAL, g.t.toFixed(4), (g.t * 25.4).toFixed(2),
     first.customer, `${first.job} ${first.version}`, "", g.profile.short.toFixed(3), g.profile.long.toFixed(3)]);
