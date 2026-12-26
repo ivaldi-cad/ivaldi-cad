@@ -151,7 +151,7 @@ test("the plate with a lip stood upright and moved: the same names and areas, in
   at(named(s!.edges, "Lip > far + Lip > hole").round!.centre, [26, 4 + T, 7], "the hole's centre underneath");
 });
 
-test("a place below zero with more than two decimals, and a name of 300 letters, are sent as they are", async () => {
+test("a place below zero with more than two decimals, and a name of 299 letters, are sent as they are", async () => {
   const long = "Very long name ".repeat(20).trim(), [plan, push] = block();
   const { solids: [s] } = await faced([{ ...plan!, at: [-3.14159, 0, -0.00001] }, { ...push!, name: long }, circles("Dot", [-3.14159, 0, 1], [1.23456, 2.00001, 0.40625]), { kind: "hole", name: "Drill", sketch: "Dot", into: long, depth: "through" }]);
   assert.equal(s!.name, long);
