@@ -81,11 +81,11 @@ test("a solid whose first step does not build says it has no faces to give, and 
   none(bad!, "Bad is not built, so it has no faces yet.");
 });
 
-test("a bought part says that its faces are not read yet", async () => {
+test("a bought part whose file is not here says that it is not built", async () => {
   const { solids } = await faced(BOUGHT.drawn);
   const bought = solids.filter((s) => s.made === "bought");
   assert.ok(bought.length);
-  for (const s of bought) none(s, `${s.name} is a bought part, and the faces of a bought part are not read yet.`);
+  for (const s of bought) none(s, `${s.name} is not built, so it has no faces yet.`);
 });
 
 test("the field is true or false: anything else is refused in words, and half typed ones too", async () => {
