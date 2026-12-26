@@ -37,17 +37,17 @@ async function sound(s: Shape3D, what: string, faces?: number) {
 /** Case 1: the back lip's bend starts 0.2392 x tan 26.565 = 0.1195997 in, and the left lip's slot has its wall 0.2392 - 0.1196 = 0.1196 in. */
 const BACK = lip("top", "up", 53.13, { from: 2 }), left = (from = 0.2392) => lip("left", "down", 43.43, { from });
 
-test("20 x 12, 11 ga, a lip at 53.13 degrees and one beside it at the least stop, 0.2392 in: one valid solid, the volume worked out by hand", async () => {
+test("20 x 12, 11 ga, a lip at 53.13 degrees and one beside it at the least stop, 0.2392 in, and at 0.23921: one valid solid, the volume worked out by hand", async () => {
   const t = 0.1196, rad = Math.PI / 180, back = 2 * t * Math.tan(26.565 * rad), side = 2 * t * Math.tan(21.715 * rad);
   // Flat: the plate in to both bends, and the 2 in beside the back lip less its slot, which starts at the edge and goes one t past the bend; less
   // what the left lip's slot takes past its bend, t x t.
   const flat = (20 - side) * (12 - back) + (2 - t) * back - t * t - t * t;
-  // Each lip: the leg past its bend, and the arc at half the thickness, 1.5 t round. The back one is 18 long, the left one 12 - 0.2392.
-  const lips = 18 * (2 - back + 53.13 * rad * 1.5 * t) + 11.7608 * (2 - side + 43.43 * rad * 1.5 * t);
-  for (const list of [[BACK, left()], [left(), BACK]]) {
+  // Each lip: the leg past its bend, and the arc at half the thickness, 1.5 t round. The back one is 18 long, the left one 12 less its stop.
+  const lips = (stop: number) => 18 * (2 - back + 53.13 * rad * 1.5 * t) + (12 - stop) * (2 - side + 43.43 * rad * 1.5 * t);
+  for (const stop of [0.2392, 0.23921]) for (const list of [[BACK, left(stop)], [left(stop), BACK]]) {
     const s = foldedSolid(bent([plate(20, 12, "sheet 11ga"), ...list]).geom, true);
-    await sound(s, `${list[0]!.edge} first`, 22);
-    near(volumeOf(s), (flat + lips) * t, 1e-6); // the hair is 0.0000003 x 0.2 x 0.1196, far under this
+    await sound(s, `${list[0]!.edge} first, ${stop}`, 22);
+    near(volumeOf(s), (flat + lips(stop)) * t, 1e-6); // the strip by the slot's wall is at most 0.00001 x 0.2 x 0.1196, under this
   }
 });
 
@@ -121,7 +121,8 @@ test("the quick part of the sweep: every gauge that bends, each corner, both end
   assert.equal(n, 64);
 });
 
-test("E08: with holes, a slot and a notch in the plate and holes in both lips, the forming shop's file holds one sound piece, by its name", async () => {
+test("E08: with holes, a slot and a notch in the plate and holes in both lips, the forming shop's file holds one sound piece, by its name, however long", async () => {
+  const name = `Left "outer" leg wrap ${"x".repeat(300)}`;
   const cuts = { holes: [{ x: 5, y: 1, d: 0.5 }], slots: [{ x: 7, y: 1, w: 1, h: 0.5, r: 0.25 }] };
   const base = plate(20, 12, "sheet 11ga", { holes: [{ x: 6, y: 6, d: 1 }], slots: [{ x: 12, y: 6, w: 2, h: 0.5, r: 0 }], notches: [{ edge: "bottom", at: 8, w: 1, depth: 0.5 }] });
   const lips = [{ ...BACK, ...cuts }, { ...left(), ...cuts }];
@@ -129,8 +130,8 @@ test("E08: with holes, a slot and a notch in the plate and holes in both lips, t
     const { geom, flat } = bent([base, ...list]), plain = bent([plate(20, 12, "sheet 11ga"), BACK, left()]);
     // Each lip loses a 1/2 in hole and a 1 x 1/2 slot with round ends, 1/4 and a 1/2 in circle; the plate a 1 in hole, 2 x 1/2 and 1 x 1/2.
     const lost = 2 * (Math.PI / 16 + 0.25 + Math.PI / 16) + Math.PI / 4 + 1 + 0.5, folded = steel(plain, 0.1196) - lost * 0.1196;
-    const text = await sheetStep(geom, flat, "Tray").text();
-    assert.deepEqual(readStep(text).products.map((p) => p.name).sort(), ["Tray / flat", "Tray / folded"]);
+    const text = await sheetStep(geom, flat, name).text();
+    assert.deepEqual(readStep(text).products.map((p) => p.name).sort(), [`${name} / flat`, `${name} / folded`]);
     getOC().Interface_Static.SetCVal("xstep.cascade.unit", "MM");
     const both = ((await importSTEP(new Blob([text]))) as unknown as { solids: Shape3D[] }).solids;
     assert.deepEqual(both.map(valid), [true, true]);
