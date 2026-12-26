@@ -14,7 +14,7 @@ export interface ShopBends { /** The shop's code for its bend table, or "". */ r
 /** A row in words, as a draft, the history and the flat's note say it, and as a person types it. */
 export type BendWords = `inside radius ${string}`;
 
-interface Ways { refuse: (msg: string) => never; shown: (x: unknown) => string; not: (x: unknown) => string; isDay: (x: unknown) => x is string }
+interface Ways { refuse: (msg: string) => never; shown: (x: unknown) => string; not: (x: unknown) => string; isDay: (x: unknown) => x is string; checkCode: (where: string, code: string, refuse: (msg: string) => never) => void }
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const TABLE_FIELDS = ["rule", "status", "rows"], ROW_FIELDS = ["material", "t", "inside_r", "k", "deduction", "min_flange", "tool", "by", "date"];
 const LEAST = 0.001, MOST = 2, FLANGE_MOST = 12, R_MOST = 10, K_LEAST = 0.1, K_MOST = 0.5, LETTERS = 40; // CAD: sanity bounds, never a shop rule: inches, thicknesses, a K no chart goes under, the middle of the steel, and a name short enough for a DXF's one line
@@ -22,14 +22,14 @@ const isK = (x: unknown): x is number => typeof x === "number" && x >= K_LEAST &
 const within = (x: unknown, most: number): x is number => typeof x === "number" && x >= LEAST && x <= most; // no NaN and no text gets through
 
 /** Checks tables.BENDS of a rule file. A row is named by its place, counted from 1, then its field: store.ts finds the line by it. */
-export function checkBends(table: unknown, { shown, not, isDay, ...ways }: Ways): ShopBends {
+export function checkBends(table: unknown, { shown, not, isDay, checkCode, ...ways }: Ways): ShopBends {
   const refuse: (msg: string) => never = ways.refuse;
   if (table === undefined) return Object.freeze({ rule: "", rows: Object.freeze([]) });
   if (!isObj(table)) refuse(`tables.BENDS must be an object with its rule and rows${not(table)}.`);
   for (const f of Object.keys(table)) if (!TABLE_FIELDS.includes(f)) refuse(`tables.BENDS has a field "${f}" the engine does not read.`);
   const { rule, status, rows } = table;
   if (typeof rule !== "string") refuse(`tables.BENDS needs its rule, a rule code or "" for none${not(rule)}.`);
-  if (rule !== rule.trim()) refuse(`tables.BENDS.rule is ${shown(rule)}; write the rule code with no spaces round it, or "" for none.`); // it is typed to approve a row
+  checkCode("tables.BENDS.rule", rule, refuse);
   if (status !== undefined && status !== "waiting") refuse(`tables.BENDS has status ${shown(status)}; it is waiting, with no rows, or it has no status.`);
   if (!Array.isArray(rows)) refuse(`tables.BENDS.rows must be a list of bend rows${not(rows)}.`);
   if (status === "waiting" && rows.length) refuse("tables.BENDS is waiting and has rows; take out one of them.");

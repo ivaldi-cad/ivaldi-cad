@@ -92,9 +92,9 @@ function linesOf(text: string): Map<string, number> {
 }
 /** The path a refusal of the loader starts with, as linesOf has it. What is missing is on no line. */
 function pathIn(said: string, rules: unknown): string {
-  const words = said.replace(/^Rule set[^:]*: /, ""), check = /^rules?:? "([^"]*)"/.exec(words)?.[1], n = /^rules:? entry (\d+)/.exec(words)?.[1], row = /^tables\.BENDS row (\d+)(?: \([^)]*\))? (\w+)/.exec(words);
+  const words = said.replace(/^Rule set[^:]*: /, ""), [, check, code] = /^rules?:? "([^"]*)"( code )?/.exec(words) ?? [], n = /^rules:? entry (\d+)/.exec(words)?.[1], row = /^tables\.BENDS row (\d+)(?: \([^)]*\))? (\w+)/.exec(words);
   if (row) return `tables.BENDS.rows.${Number(row[1]) - 1}.${row[2]}`;
-  if (check !== undefined && Array.isArray(rules)) return `rules.${rules.findLastIndex((r) => (r as { check?: unknown } | null)?.check === check)}`;
+  if (check !== undefined && Array.isArray(rules)) return `rules.${rules.findLastIndex((r) => (r as { check?: unknown } | null)?.check === check)}${code ? ".code" : ""}`; // its code is on a line of its own
   return n ? `rules.${Number(n) - 1}` : /^(?:the section )?"?([^" ]*)/.exec(words)![1]!;
 }
 
