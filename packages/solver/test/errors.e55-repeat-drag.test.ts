@@ -61,7 +61,7 @@ const BIG: Record<string, DrawnSketch> = {
   "40 squares sized across, one repeat in each": squares(40, (i) => ({ size: `l${i + 1}`, value: 2 }), level),
 };
 
-// Counted, not timed, so that it says the same on every computer. Before the step a frame took 94,000 to 250,000 of these numbers.
+// Counted, not timed, so that it says the same on every computer. Before the step a frame took 163,000 to 206,000 of these numbers.
 test("E55: with a lock that repeats a frame of a drag asks the engine for what moved alone, by the count of its numbers, and says what the whole sketch says", async (t) => {
   for (const [name, start] of Object.entries(BIG)) {
     let s = (await solveSketch(start)).sketch; const [x, y] = s.points.p3!;
@@ -84,28 +84,54 @@ test("E55: with a lock that repeats a frame of a drag asks the engine for what m
 test("E55: a corner of a sketch with 200 locks, one of them or many a repeat, drags in under 50 ms a frame; so does an outline in one piece, every line sized", async (t) => {
   const spent = async (what: () => unknown) => { const from = process.cpuUsage(); await what(); const { user, system } = process.cpuUsage(from); return user + system; };
   for (const [name, start] of Object.entries({ ...BIG, "an outline of 100 lines, all sized, one parallel too many": stairs(100, true, { parallel: ["l51", "l53"] }) })) {
-    let s = (await solveSketch(start)).sketch; const [x, y] = s.points.p3!, each: number[] = [];
-    for (let n = 1; n <= 23; n++) {
-      const work = await spent(fixedWork), to: P = [x + 0.02 * n, y + 0.01 * n];
-      const took = await spent(async () => { const r = await solveSketch(s, { drag: { point: "p3", to } }); assert.ok(r.redundant.length, r.message); s = r.sketch; });
-      assert.ok(Math.hypot(s.points.p3![0] - to[0], s.points.p3![1] - to[1]) < 1e-6);
-      if (n > 3) each.push(took / work); // the solver's own start is not what is timed
-    }
+    let s = (await solveSketch(start)).sketch, n = 0; const [x, y] = s.points.p3!, each: number[] = [];
+    const frame = async () => {
+      const to: P = [x + 0.02 * ++n, y + 0.01 * n], r = await solveSketch(s, { drag: { point: "p3", to } }); s = r.sketch;
+      assert.ok(r.redundant.length && Math.hypot(s.points.p3![0] - to[0], s.points.p3![1] - to[1]) < 1e-6, r.message);
+    };
+    const five = async (what: () => unknown) => { for (let i = 0; i < 5; i++) await what(); }; // Windows counts this time in steps of 15 ms
+    await five(frame); // the solver's own start is not what is timed
+    for (let i = 0; i < 5; i++) { const work = await spent(() => five(fixedWork)); each.push(await spent(() => five(frame)) / work); }
     t.diagnostic(`${name}: a frame is ${middle(each).toFixed(2)} fixed works`);
     assert.ok(middle(each) < LIMIT, `${name}: a drag frame took ${middle(each).toFixed(1)} fixed works`);
+  }
+});
+
+/** Plates at these places, 20 in apart, their lines not locked, and then these locks. */
+const plates = (sizes: P[], ...locks: SketchLock[]): DrawnSketch => {
+  const s = sizes.reduce((t, [w, h], i) => T.rectangle(t, [20 * i, 0], [20 * i + w, h]).sketch, T.newSketch("Plates", "top", [0, 0, 0]));
+  return { ...s, locks: Object.fromEntries(locks.map((k, i) => [`k${i + 1}`, k])) };
+};
+test("E55: where the quick way could say something else the whole sketch is asked: equal lines, a pull longer than a sized line, a lock that no longer repeats after the pull, a corner that only slides", async () => {
+  const cases: [string, DrawnSketch, string, P][] = [
+    // The engine reads a hair too much of two level lines set equal, and so finds k11 a repeat or not by what else is in the sketch.
+    ["equal lines", plates([[4, 1], [4, 1], [3, 1]], { vertical: "l2" }, { horizontal: "l9" }, { equal: ["l2", "l4"] }, { vertical: "l6" }, { size: "l2", value: 1 }, { up: ["p2", "p4"], value: 1 }, { parallel: ["l6", "l8"] }, { size: "l1", value: 4 }, { square: ["l1", "l4"] }, { horizontal: "l7" }, { parallel: ["l1", "l3"] }), "p11", [0.02, 0.01]],
+    // l4 is 1 in long: pulled 3 in, the engine turns it round on its way and takes that for a fight.
+    ["a long pull", plates([[4, 1], [1, 3]], { vertical: "l6" }, { horizontal: "l3" }, { vertical: "l6" }, { size: "l4", value: 1 }, { vertical: "l2" }, { up: ["p1", "p3"], value: 1 }, { vertical: "l4" }, { size: "l5", value: 1 }, { horizontal: "l7" }, { parallel: ["l6", "l8"] }), "p1", [-0.8988057868555188, 3.1409913231618702]],
+    // Level, l5 is as long as it is far across; with one end pulled down it is not.
+    ["a lock that no longer repeats", plates([[4, 3], [4, 2]], { across: ["p5", "p6"], value: 4 }, { parallel: ["l1", "l3"] }, { size: "l5", value: 4 }, { vertical: "l4" }, { across: ["p3", "p4"], value: -4 }, { horizontal: "l1" }, { vertical: "l2" }, { vertical: "l2" }), "p5", [-0.03, -0.02]],
+    ["a corner that only slides", plates([[4, 1], [4, 1]], { fixed: "p1" }, { horizontal: "l1" }, { horizontal: "l5" }, { horizontal: "l5" }), "p2", [0.5, 0.25]],
+  ];
+  for (const [name, s, point, [x, y]] of cases) {
+    const [a, b] = s.points[point]!, opts = { drag: { point, to: [a + x, b + y] as P } };
+    await ask(s, opts, true); // the names of a drag are proved from the ones found before it, so both answers have the same behind them
+    const whole = await ask(s, opts, true), quick = await ask(s, opts);
+    assert.equal(differs(quick.r, whole.r), "", name);
+    assert.equal(quick.pull, whole.pull, `${name}: the whole sketch is asked`);
   }
 });
 
 /** The same numbers every time for one seed (mulberry32). */
 const dice = (seed: number) => () => { let t = seed = (seed + 0x6d2b79f5) | 0; t = Math.imul(t ^ (t >>> 15), 1 | t); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 /**
- * Shapes in a row, squares, branches, slots and round ones, with some of the locks that are true there: some repeat, some only touch. Five in six have only level and
- * plumb lines and their sizes, which the quick way is for; the rest any lock, and some of those stand turned.
+ * Shapes in a row, squares, branches, slots and round ones, with some of the locks that are true there: some repeat, some only touch. Seven in ten have only level and
+ * plumb locks and sizes, which the quick way is for; the rest any lock, and some of those stand turned.
  */
 function madeUp(seed: number, shapes: number): DrawnSketch {
-  const R = dice(seed), int = (n: number) => Math.floor(R() * n), points: DrawnSketch["points"] = {}, items: DrawnSketch["items"] = {}, told: SketchLock[] = [], plain = seed % 6 > 0, turn = plain || R() < 0.5 ? 0 : 6 * R();
+  const R = dice(seed), int = (n: number) => Math.floor(R() * n), points: DrawnSketch["points"] = {}, items: DrawnSketch["items"] = {}, told: SketchLock[] = [];
   let n = 0;
   for (let b = 0; b < shapes; b++) {
+    const plain = R() < 0.7, turn = plain || R() < 0.5 ? 0 : 6 * R();
     const own: string[] = [], lines: { id: string; ends: [string, string] }[] = [], rounds: { id: string; c: string; r: number }[] = [], all: SketchLock[] = [], w = 1 + int(4), h = 1 + int(3), kind = plain && R() < 0.6 ? 0 : int(4);
     const at = (x: number, y: number) => { const id = `p${Object.keys(points).length + 1}`; points[id] = [20 * b + x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)]; own.push(id); return id; };
     const line = (a: string, z: string) => { const id = `l${++n}`; items[id] = { line: [a, z] }; lines.push({ id, ends: [a, z] }); return id; };

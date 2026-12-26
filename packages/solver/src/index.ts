@@ -201,13 +201,13 @@ const straight = (p: Prim, { items, locks }: DrawnSketch, inches: number): boole
 const PARTS = ["arc_rules", "p2p_coincident", "p2p_symmetric_ppl"];
 /**
  * Does every piece hold its locks where it stands, with none to spare, or just one? Then so does the sketch, and nothing moves: the engine checks all it is
- * given against all of it, so 200 locks at once take it far longer than one by one. Says for each piece the lock it has to spare, "" for none; undefined when
- * the whole sketch must be asked: which corner gives way, and which of several locks are too many, the engine picks by all it is given.
+ * given against all of it, so 200 locks at once take it far longer than one by one. Says which locks are to spare; undefined when the whole sketch must be asked:
+ * which corner gives way, and which of several locks are too many, the engine picks by all it is given. With `bent` a lock to spare is no use, and it stops there.
  *
  * The engine calls a lock empty when it is flat beside the steepest one it is given, the more so the more it is given. So each piece is asked beside a
  * yardstick at least as steep as any lock of the sketch, times all the sketch is made of: what is clean beside that is clean in the whole.
  */
-async function standsRight(parts: DrawnSketch[], made: number): Promise<string[] | undefined> {
+async function standsRight(parts: DrawnSketch[], made: number, bent: boolean): Promise<string[] | undefined> {
   [before, right] = [right, new Map()];
   const scale = 2 ** Math.ceil(Math.log2(made * Math.max(...parts.map(steepest)))); // in steps of two, or each frame would ask every piece anew
   if (!Number.isFinite(scale)) return undefined;
@@ -218,11 +218,11 @@ async function standsRight(parts: DrawnSketch[], made: number): Promise<string[]
     if (spare === undefined) {
       const r = await run(part, prims);
       if (r.status !== "solved" || JSON.stringify([r.sketch.points, r.sketch.items]) !== JSON.stringify([part.points, part.items])) return undefined;
-      if (r.spare.length && !await justOne(part, prims, r.spare)) return undefined;
+      if (r.spare.length && (bent || !await justOne(part, prims, r.spare))) return undefined;
       spare = r.spare[0] ?? "";
     }
     right.set(question, spare);
-    spares.push(spare);
+    if (spare) spares.push(spare);
   }
   return spares;
 }
@@ -371,21 +371,27 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     { id: "drag_y", type: "coordinate_y", p_id: opts.drag!.point, y, temporary: true }]);
   /** The pull needs only the locks tied to the point. It still needs every point: which one gives way hangs on how many there are. */
   const tied = () => base.filter((p) => SHAPES.includes(p.type) || lockOf(p.id) in mine!.locks! || lockOf(p.id) in mine!.items);
+  /** Those of them that do not go straight. */
+  const bends = (few: Prim[]) => {
+    const { point, to } = opts.drag!, inches = Math.hypot(to[0] - s.points[point]![0], to[1] - s.points[point]![1]);
+    return few.filter((p) => !SHAPES.includes(p.type) && !straight(p, mine!, inches));
+  };
   /**
    * The pull where locks repeat, asked without those the engine leaves out, `spares`. It moves nothing by them, but looks after the pull whether the others still keep
    * them, at all it is given at once, which takes it longest. Where the locks go straight and the point comes to the hand it finds what is found here: that they
    * hold. On a bend, or short of the hand, it finds a fight or none by the way it went there: then this says nothing, and the engine is asked with all of them.
    */
   const pullWithout = async (spares: string[]): Promise<Run | undefined> => {
-    const few = tied(), { point, to } = opts.drag!, inches = Math.hypot(to[0] - s.points[point]![0], to[1] - s.points[point]![1]);
-    if (small(s, s).length || few.some((p) => !SHAPES.includes(p.type) && (spares.includes(p.id) ? PARTS.includes(p.type) : !straight(p, mine!, inches)))) return undefined;
+    const { point, to } = opts.drag!, few = tied();
+    if (small(s, s).length || bends(few).some((p) => !spares.includes(p.id)) || few.some((p) => spares.includes(p.id) && PARTS.includes(p.type))) return undefined;
     const r = await pull(few.filter((p) => !spares.includes(p.id)), to), [x, y] = r.sketch.points[point]!;
     return r.status !== "solved" || r.spare.length || Math.hypot(x - to[0], y - to[1]) > SMALLEST || small(r.sketch, s).length || !allHold(r.sketch) ? undefined : { ...r, redundant: uniq(spares.map(lockOf)) };
   };
-  const spares = mine && parts.length > 1 ? await standsRight(parts, made) : undefined, some = spares?.filter((id) => id);
-  let pulled = some?.length ? await pullWithout(some) : undefined;
+  // One bend may be the lock to spare itself. The piece pulled is asked last: it is the one that changed.
+  const spares = mine && parts.length > 1 ? await standsRight([...parts.filter((part) => part !== mine), mine], made, bends(tied()).length > 1) : undefined;
+  let pulled = spares?.length ? await pullWithout(spares) : undefined;
   if (pulled) ({ redundant } = pulled);
-  else if (some?.length === 0) base = tied();
+  else if (spares?.length === 0) base = tied();
   else {
     let first = await run(s, base);
     // Where locks only touch, the engine leaves out the last of those that look alike, and says they fight when the rest do not hold that one too.
