@@ -121,18 +121,20 @@ function turn(): (keep?: () => void) => void {
 export async function solidsOf(o: Ask, gone?: AbortSignal): Promise<SolidsAnswer> {
   const ended = turn();
   let keep: (() => void) | undefined;
-  const remember = (measures?: SolidMeasure[]) => { const { parts } = buildAround(upTo(o).design); keep = () => rememberSolids(parts, measures); };
+  const { key } = activeRules(); // the set the question goes with, and what it builds: what is known of a solid is kept for each set
+  let parts: ReturnType<typeof buildAround>["parts"] | undefined;
+  try { ({ parts } = buildAround(upTo(o).design)); } catch { /* it does not build, so nothing was kept of it: the look says why */ }
+  const remember = (measures?: SolidMeasure[]) => { if (parts) { const p = parts; keep = () => rememberSolids(p, measures, key); } };
   try {
     if (!beside()) return (await modelled(o)).answer;
     // The threads take the questions in the order asked. Each answer is remembered here as it arrives: of two looks at the same
     // design, the one that was asked last is the one remembered.
-    const { key } = activeRules(); // the set the question goes with
     const { answer, measures } = await askBeside<Looked>("solids", { design: o.design, marker: o.marker }, gone);
     // Other shop rules can go on while a question is under way: what the old ones found is not remembered, nor does an older look stand.
     if (measures) remember(activeRules().key === key ? measures : undefined);
     return answer;
   } catch (e) {
-    if (!(e instanceof Dropped)) try { remember(); } catch { /* it does not build, so nothing was kept of it */ }
+    if (!(e instanceof Dropped)) remember();
     throw e;
   } finally { ended(keep); }
 }

@@ -1,0 +1,22 @@
+# AI3b The screen, its server and the connector build by the shop's rules
+
+- **State:** to do
+- **Parent:** AI3
+- **Added:** 2026-12-25
+- **When done:** With your own rules on, the screen, the app's server and the AI connector build by them and say so, and a change of rules never reaches an answer half way.
+- **Proof:** A made-up shop with a 3 inch kick is put on while the server answers a slow question, while the page's worker builds and while the connector makes shop files. Each finishes by the set it began with, and the next one uses the new set. With our own rules on, no word, number or result changes. A Windows package made by the script loads a shop's file and makes its shop files by it.
+- **Size:** medium
+- **Waits for:** AI3a, 2.10
+- **Lane:** Commands
+- **Files:** `packages/server/src/server.ts`, `packages/server/src/beds.ts`, `packages/server/src/solid-checks.ts`, `packages/server/src/journal.ts`, `packages/app/src/state.tsx`, `packages/app/src/worker.ts`, new `packages/app/src/rules.ts`, `packages/mcp/src/index.ts`, `packages/mcp/src/worker.ts`, `packages/cli/src/index.ts`, `packages/core/src/drawn.ts`, `tools/shop-files.ts`, `packages/desktop/package-windows.mjs`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** AI3, 25 Dec 2026. The commands landed first. Until this step the ivaldi command alone builds by a shop's own rules, the screen stays with the built-in ones, and the connector refuses to build while a shop's are on. The old branch `SafetyDav3/step-AI3-rule-commands` has most of it, in commits 9372876, faab3f4 and a206f00 (`packages/app/src/rules.ts`, and the tests `packages/server/test/rules-held.test.ts`, `packages/app/test/rules-worker.test.ts`, `packages/app/test/app.rules.browser.test.ts` and `tests/desktop-package.test.mjs`): take it over by hand, not by merging.
+- **Jobs:**
+  - [ ] The app's server and the bed server hold the set a request began with (`withRules`), and stop in words when it cannot be read
+  - [ ] The page and its worker are sent the set, drop an answer made by a set that is no longer on, and show whose rules are on
+  - [ ] The connector and its worker thread hold the set a call began with. Then `oneAnswer` in `packages/cli/src/index.ts` goes, and the test that keeps them shut changes with it
+  - [ ] `checkDrawn` in `packages/core/src/drawn.ts` asks which rules are on, where it now takes the built-in ones unless told
+  - [ ] `tools/shop-files.ts`, `render.ts`, `price.ts` and `record.ts` run by hand use the rules that are on. Today they use the built-in ones and do not say so
+  - [ ] The job record and the shop files say whose rules they were made by, and the backup copies the rules folder
+  - [ ] The Windows package carries `packages/core/src/rules/told.ts` and makes shop files by a shop's rules, with a test

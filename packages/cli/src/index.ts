@@ -11,7 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkRange, checkSavedShells, cutList, drawnAsTyped, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
-import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
+import { fails, isSolid, runChecks, stepChecks, verdict, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
   backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
@@ -28,6 +28,12 @@ export { describeTemplate, describeTemplates, type ParamInfo, type TemplateInfo 
 import { indexFile, loadPrecedents, search, shown, agentRoot, type Query } from "./precedents.ts";
 import { drawnCommand } from "./drawn-commands.ts";
 import { openCommand } from "./open-commands.ts";
+import { atTerminal, rulesCommand, type Person } from "./rules-commands.ts";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { GERARDEN } from "@gerarden-cad/core/rules/gerarden";
+import type { RuleSet } from "@gerarden-cad/core/rules/load";
+import { withRules } from "@gerarden-cad/core/rules/scope";
+import { rulesOn, toTell } from "@gerarden-cad/core/rules/store";
 import { solidCommand } from "./solid-commands.ts";
 // The render package itself loads only when a render runs (render()).
 import type { Device, Preset, RenderResult, Vec3, View } from "@gerarden-cad/render";
@@ -57,30 +63,57 @@ export interface RunOptions {
   onWait?: (note: string, view: string) => void;
   /** Told when a view has its turn and Blender starts. */
   onStart?: (view: string) => void;
+  /**
+   * This program ends after this one answer, so it may build by a shop's own rules (step AI3). Only main() says so. A program
+   * that goes on running (the connector, the app's server) could change sets half way through its work: until it holds the set
+   * it began with (step AI3b), run() builds nothing there while a shop's own rules are on.
+   */
+  oneAnswer?: boolean;
+  /** The person at the terminal, for the rules commands that need one. Only main() gives it: the connector has none. */
+  person?: Person | undefined;
+}
+/** A command line that reads no design: it still answers when a shop's rules are on or cannot be read. */
+const needsNoRules = (command: string, rest: string[]) => ["help", "rules"].includes(command) || !Object.hasOwn(COMMANDS, command)
+  || (command === "record" && rest[0] === "backup") || (["history", "precedents"].includes(command) && !rest.some((a) => /\.json$/i.test(a)));
+/** The rules one command line answers for. It refuses when it cannot say, and never falls back to the built-in ones. */
+function rulesFor([command = "help", ...rest]: string[], oneAnswer?: boolean): RuleSet {
+  if (needsNoRules(command, rest)) return GERARDEN;
+  const set = rulesOn(dataDir());
+  if (set !== GERARDEN && !oneAnswer) throw new Refusal(`${set.name}'s own rules are on (${set.id}@${set.version}), and this program cannot hold them yet, so nothing was built or checked. Run ivaldi ${command} in a terminal window: it uses them.`);
+  return set;
 }
 
 /** Runs one command line (without "ivaldi"), and never throws. */
 export async function run(argv: string[], opts: RunOptions = {}): Promise<Result> {
   const args = argv.filter((a) => a !== "--json");
   const command = args[0] ?? "help";
+  let set: RuleSet;
+  try { set = rulesFor(args, opts.oneAnswer); } catch (err) { return notDone(command, err, opts); }
+  const r = await withRules(set, () => answer(command, args, opts));
+  // Every answer made while a shop's own rules are on says whose they are; one that says nothing is by the built-in rules.
+  return set === GERARDEN ? r : { ...r, json: { ...r.json, rules: `${set.id}@${set.version}` }, text: `${r.text.trimEnd()}\nRules on: ${set.name} (${set.id}@${set.version}).` };
+}
+async function answer(command: string, args: string[], opts: RunOptions): Promise<Result> {
   try {
     if (SIZED_FIRST.has(command)) await sizedFirst(args.slice(1));
     const a = await dispatch(command, args.slice(1), opts);
     return { exit: a.exit ?? 0, json: { ok: true, command, ...a.json }, text: a.text };
-  } catch (err) {
-    if (err instanceof Refusal || (err as Error)?.name === "Refusal") {
-      const msg = (err as Error).message;
-      return { exit: 2, json: { ok: false, command, refusal: msg }, text: msg };
-    }
-    const msg = (err as Error)?.message ?? String(err);
-    // Stopped by its caller (Ctrl+C, a client that cancelled or went away): not a fault, so not one for Dave.
-    if (opts.signal?.aborted) {
-      const why = opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason ?? "its caller left");
-      const said = /^The render was stopped/.test(msg) ? msg : `The ${command} was stopped: ${why}.`;
-      return { exit: 1, json: { ok: false, command, stopped: said }, text: said };
-    }
-    return { exit: 1, json: { ok: false, command, error: msg }, text: `Something went wrong (not a refusal, so tell Dave): ${msg}` };
+  } catch (err) { return notDone(command, err, opts); }
+}
+/** What a refusal, a stop or a fault says. */
+function notDone(command: string, err: unknown, opts: RunOptions): Result {
+  if (err instanceof Refusal || (err as Error)?.name === "Refusal") {
+    const msg = (err as Error).message;
+    return { exit: 2, json: { ok: false, command, refusal: msg }, text: msg };
   }
+  const msg = (err as Error)?.message ?? String(err);
+  // Stopped by its caller (Ctrl+C, a client that cancelled or went away): not a fault, so not one for Dave.
+  if (opts.signal?.aborted) {
+    const why = opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason ?? "its caller left");
+    const said = /^The render was stopped/.test(msg) ? msg : `The ${command} was stopped: ${why}.`;
+    return { exit: 1, json: { ok: false, command, stopped: said }, text: said };
+  }
+  return { exit: 1, json: { ok: false, command, error: msg }, text: `Something went wrong (not a refusal, so tell Dave): ${msg}` };
 }
 
 /** Commands that build, cut, price, draw or make files from a design file: a plate made from a loose sketch stops them. */
@@ -146,7 +179,7 @@ const STOPS: Partial<Record<NodeJS.Signals, string>> = {
 
 /** The command line: prints the answer and returns the exit code. */
 export async function main(argv: string[]): Promise<number> {
-  const opts: RunOptions = {};
+  const opts: RunOptions = { oneAnswer: true, person: atTerminal() };
   const ends: [NodeJS.Signals, () => void][] = [];
   if (argv.filter((a) => a !== "--json")[0] === "render") {
     // A person at the command line sees a render wait, as it waits (on standard
@@ -189,6 +222,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "parts": return parts(a);
     case "price": return price(a);
     case "record": return recordCmd(a);
+    case "rules": return rulesCommand(a, { data: dataDir(), person: opts.person });
     case "history": return historyCmd(a);
     case "precedents": return precedents(a);
     case "compare": return compare(a);
@@ -478,14 +512,22 @@ async function checked(design: Design) {
   const b = buildAround(checkKept(design));
   const stuck = await stuckIn(design); // the solid modeller looks first: the checks are plain arithmetic, and read what it found (step 2.8c)
   const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(b.steps)]; // a turned-off or broken step is named (D6)
-  const bad = failed(checks), left = solidsNotChecked(solidsWith(b.parts));
+  const { bad, notCovered } = fails(checks), left = solidsNotChecked(solidsWith(b.parts));
   // With a solid the checks do not cover, a design that fails nothing is incomplete, never a pass (PLAN.md 2.8a).
-  return { b, checks, bad, left, stuck, result: bad.length ? "fail" as const : left.names.length ? "incomplete" as const : "pass" as const };
+  return { b, checks, bad, ...(notCovered ? { notCovered } : {}), left, stuck, result: bad.length ? "fail" as const : notCovered?.length || left.names.length ? "incomplete" as const : "pass" as const };
 }
 type Left = ReturnType<typeof solidsNotChecked>;
-const checkJSON = (c: { result: string; bad: Check[]; left: Left }) => ({ result: c.result, failed: c.bad, ...(c.left.names.length ? { notChecked: c.left.names, whyNotChecked: c.left.why } : {}) });
-const checkSummary = ({ checks, bad, left: { names, why } }: { checks: Check[]; bad: Check[]; left: Left }) => {
+const checkJSON = (c: { result: string; bad: Check[]; notCovered?: Check[]; left: Left }) => ({ result: c.result, failed: c.bad, ...(c.notCovered ? { notCovered: c.notCovered } : {}), ...(c.left.names.length ? { notChecked: c.left.names, whyNotChecked: c.left.why } : {}) });
+/** The checks a shop's own rules could not answer, by name. */
+const notCoveredText = (cs: Check[] = []) => (cs.length ? `NOT COVERED: ${cs.map((c) => `${c.rule} ${c.name}`).join(", ")}` : "");
+const checkSummary = ({ checks, bad, notCovered, left: { names, why } }: { checks: Check[]; bad: Check[]; notCovered?: Check[]; left: Left }) => {
   const left = names.length ? solidsNotCheckedNamed(names, why) : "";
+  if (notCovered) {
+    const n = (s: string) => checks.filter((c) => verdict(c) === s).length, counts = `(${n("pass")} PASS, ${n("not covered")} NOT COVERED)`;
+    const waits = [notCoveredText(notCovered), left].filter(Boolean).join("; ");
+    if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name}`).join(", ")}${waits && `; ${waits}`} ${counts}`;
+    return waits ? `NOT ALL CHECKED: ${waits}; the rest has no failures ${counts}` : `PASS: nothing fails ${counts}`;
+  }
   if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}${left && `; ${left}`}`;
   const n = (s: string) => checks.filter((c) => c.state === s).length;
   if (left) return `NOT ALL CHECKED: ${left}; the rest has no failures (${n("PASS")} PASS, ${n("N/A")} N/A)`;
@@ -575,7 +617,7 @@ async function newDesign(a: Args): Promise<Answer> {
   });
   const lb = totalWeight(c.b.parts);
   return {
-    exit: c.bad.length || !backup.ok ? 1 : 0,
+    exit: c.bad.length || c.notCovered?.length || !backup.ok ? 1 : 0,
     json: { file, design, parts: partCount(c.b.parts), weightLb: lb, weightNote: WEIGHT_NOTE, check: checkJSON(c), job: jobName(design), backup },
     text: [`Wrote ${file}`, `  ${label(design)} (${template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
       `  Recorded in the job record for "${jobName(design)}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
@@ -727,7 +769,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const drawnLine = drawnSaid.filter(Boolean);
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
-    exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
+    exit: c.bad.length || c.notCovered?.length || c.stuck.length || !backup.ok ? 1 : 0,
     json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), ...(twins ? { sameVersion: twins } : {}), design: next, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
     text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`), ...(twins ? [`  ${twins}`] : []),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
@@ -741,10 +783,11 @@ async function check(a: Args): Promise<Answer> {
   const c = await checked(d);
   // The kernel, only for a design with a solid: it knows when a Combine did not work and its tool is still there.
   const w = Math.max(...c.checks.map((x) => x.rule.length));
-  const lines = c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
+  const own = activeRules() !== GERARDEN;
+  const lines = own ? c.checks.map((x) => `  ${verdict(x).toUpperCase().padEnd("NOT COVERED".length)}  ${x.rule.padEnd(w)}  ${x.name}: ${verdict(x) === "not covered" ? x.measured.replace(/^not covered: /, "") : `measured ${x.measured}`}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`) : c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
   return {
     exit: c.result === "pass" ? 0 : 1,
-    json: { design: ident(d), parts: partCount(c.b.parts), ...weightData(c.b.parts), ...stuckJSON(c.stuck), checks: c.checks, ...checkJSON(c) },
+    json: { design: ident(d), parts: partCount(c.b.parts), ...weightData(c.b.parts), ...stuckJSON(c.stuck), checks: own ? c.checks.map((x) => ({ ...x, verdict: verdict(x) })) : c.checks, ...checkJSON(c) },
     text: [`${label(d)} (${d.template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. ${checkSummary(c)}.`, ...notFinished(c.stuck), ...lines].join("\n"),
   };
 }
@@ -827,7 +870,7 @@ function summary(e: Entry): string {
   switch (e.kind) {
     case "design": return "changes" in d ? listed || "no change" : "first version";
     case "check": {
-      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[], d.whyNotChecked as Record<string, string> | undefined) : "";
+      const left = [notCoveredText(d.notCovered as Check[] | undefined), d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[], d.whyNotChecked as Record<string, string> | undefined) : ""].filter(Boolean).join("; ");
       return d.result === "fail" ? `FAIL: ${d.refusal ?? (d.failed as Check[]).map((c) => `${c.rule} ${c.name}`).join(", ")}${left && `; ${left}`}`
         : `${String(d.result).toUpperCase()}, ${d.parts} parts${left && `, ${left}`}`;
     }
@@ -892,8 +935,14 @@ function historyCmd(a: Args): Answer {
 interface Tool { code: number; out: string; err: string }
 /** The most a tool may print before it is stopped, as for the command line's own run of it. */
 const TOOL_OUTPUT = 256 * 2 ** 20;
+/** How a tool is started: while a shop's own rules are held it reads the same set first, so its files are made by them. */
+function started(script: string, args: string[], env: NodeJS.ProcessEnv): { args: string[]; env: NodeJS.ProcessEnv } {
+  const set = activeRules(), all = [path.join(ROOT, "tools", script), ...args];
+  return set === GERARDEN ? { args: all, env } : { args: ["--import", import.meta.resolve("@gerarden-cad/core/rules/told"), ...all], env: { ...env, ...toTell(dataDir(), set) } };
+}
 function tool(script: string, args: string[]): Tool {
-  const r = spawnSync(process.execPath, [path.join(ROOT, "tools", script), ...args], { encoding: "utf8", env: process.env, maxBuffer: TOOL_OUTPUT });
+  const start = started(script, args, process.env);
+  const r = spawnSync(process.execPath, start.args, { encoding: "utf8", env: start.env, maxBuffer: TOOL_OUTPUT });
   if (r.error) throw r.error;
   return toolSaid(script, { code: r.status ?? 1, out: r.stdout, err: r.stderr });
 }
@@ -903,7 +952,7 @@ function tool(script: string, args: string[]): Tool {
  */
 function toolAsync(script: string, args: string[], env = process.env): Promise<Tool> {
   return new Promise((ok, no) => {
-    const p = spawn(process.execPath, [path.join(ROOT, "tools", script), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const start = started(script, args, env), p = spawn(process.execPath, start.args, { env: start.env, stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [], err: Buffer[] = [];
     let n = 0, over = false;
     const take = (into: Buffer[]) => (c: Buffer) => {
@@ -1354,7 +1403,7 @@ async function override(a: Args): Promise<Answer> {
   const name = partFor(c.b.parts, edit.part)?.name ?? target?.name ?? edit.part;
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
-    exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
+    exit: c.bad.length || c.notCovered?.length || c.stuck.length || !backup.ok ? 1 : 0,
     json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), ...(twins ? { sameVersion: twins } : {}), design: made, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
     text: [`Wrote ${out}`, `  ${label(made)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`), ...(twins ? [`  ${twins}`] : []),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),

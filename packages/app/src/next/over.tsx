@@ -3,6 +3,7 @@
 // followed at all, so turning a big piece costs nothing here.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { isSolid } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
 import { flat, nameOf, nearer, onFace, PLANES, planeSpan, putPlate, startSketch, usersOf } from "./draw.tsx";
 import { behind } from "./lists.tsx";
@@ -66,7 +67,7 @@ const bare = (c: Ctx, s: Screen): DrawnSketch[] => c.sketches.filter((k) => !k.o
 
 export function Over({ c, s }: { c: Ctx; s: Screen }) {
   const [lens, setLens] = useState<Lens | null>(null), v = c.viewer.current;
-  const solid = c.preview?.kind === "extrude" || c.preview?.kind === "hole" ? c.preview : null, sketches = s.doing?.kind === "sketch" || s.job ? [] : bare(c, s);
+  const solid = c.preview && isSolid(c.preview) ? c.preview : null, sketches = s.doing?.kind === "sketch" || s.job ? [] : bare(c, s);
   // What is being drawn: one shows, and the others wait, as all of it does while another tool is in the hand. Of a member and a plate it is the one opened last, by the tab the app has.
   const free = !!c.base && !s.doing && !solid && !s.job, last = c.tab === "members" && (c.memberEd || c.frameEd), drawn = free && !last ? c.plateEd : null;
   const member = free && !drawn ? c.memberEd : null, frame = free && !drawn && !member ? c.frameEd : null, making = drawn || member || frame;
