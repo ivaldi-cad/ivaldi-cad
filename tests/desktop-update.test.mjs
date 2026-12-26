@@ -138,7 +138,8 @@ test("E45: a part of the program that is missing is named at the start, one of e
 test("E45: only what Ivaldi reads or starts is looked for: a copy without a test script or a note is a whole one, and each file it reads is asked for", async (t) => {
   const root = folder(t), env = { LOCALAPPDATA: path.join(root, "Local") }, app = install(path.join(root, "Programs", REAL.name), REAL);
   // Of this checkout, as the packager asks it of the program it packs.
-  const list = (await needed(path.resolve(desktop, "../.."))).split("\n");
+  // The page is only there when it was built, which the update job on GitHub never does: one file of it stands for it.
+  const list = [...new Set([...(await needed(path.resolve(desktop, "../.."))).split("\n"), "packages/app/dist/index.html"])];
   assert.deepEqual(list.filter((file) => file.startsWith("packages/desktop/")), ["copies", "launch", "reopen", "start", "still-starting"].map((name) => `packages/desktop/${name}.mjs`));
   // Named by no import: threads, second programs, and what is opened by its name.
   for (const file of ["packages/server/src/modeller-worker.ts", "packages/brep/src/step-in-worker.ts", "packages/render/src/watchdog.ts", "packages/render/blender/render.py",
