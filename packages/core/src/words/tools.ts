@@ -73,7 +73,7 @@ export const toolWords = {
   new: { name: "New design", key: "Ctrl+N", line: "Starts a new design.", more: "By command, choose a template. Ivaldi saves the first version as v1 unless you name it. On screen, the design starts empty." },
   files: { name: "Open and save", key: "Ctrl+S", line: "Saves a new version, or opens another design.", more: "Save a new version to keep the old one as it was." },
   library: { name: "Library", line: "Lists the designs Ivaldi has, to open one.", more: "Pick a design to open it. Each saved version is its own line." },
-  changed: { name: "What changed", line: "Shows what changed between two versions.", more: "Compare settings, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size and checks. See cut list lines added, removed or changed." },
+  changed: { name: "What changed", line: "Shows what changed between two versions.", more: "Compare settings, named sizes, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size and checks. See cut list lines added, removed or changed." },
   undo: { name: "Undo", key: "Ctrl+Z", line: "Takes back the last change." },
   redo: { name: "Redo", key: "Ctrl+Y Ctrl+Shift+Z", line: "Puts back what Undo took." },
   job: { name: "Whole job", line: "Shows the model, the shop rules, the cut list and the laser parts side by side.", more: "Makes the shop files and drawings from a saved version." },

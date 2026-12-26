@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, safeName, solidsNotChecked, solidsWith, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, renamedSizes, safeName, solidsNotChecked, solidsWith, STOCK, withNames, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { fails, runChecks } from "@gerarden-cad/geom";
 import { backUpKept, keptIn } from "./kept.ts";
 
@@ -832,17 +832,26 @@ function diff(at: string, a: unknown, b: unknown, out: Change[]): void {
   out.push(c);
 }
 
-/** What changed from design a to design b: params, overrides, qty, drawing, drawn parts, saved named-size values and version. */
-export function designChanges(a: Design, b: Design): Change[] {
-  const out: Change[] = [];
+/**
+ * What changed from design a to design b: params, overrides, qty, drawing, drawn parts, named sizes and version. A
+ * renamed size is one change, sizes["W"].name; the boxes that only follow its new name are none.
+ */
+export function designChanges(before: Design, b: Design): Change[] {
+  const out: Change[] = [], renamed = renamedSizes(before, b), a = renamed.length ? withNames(before, renamed) : before;
   for (const k of ["params", "overrides", "qty", "drawing"] as const) diff(k, a[k], b[k], out);
   drawnChanges(a.drawn ?? [], b.drawn ?? [], out);
+  const at = (name: string) => `sizes[${JSON.stringify(name)}]`;
+  for (const [from, to] of renamed) out.push({ path: `${at(from)}.name`, from, to });
   // Match the same name as the size resolver and compare the saved value, which may be formula text.
-  const previousSizes = new Map((a.sizes ?? []).map(({ name, value }) => [name.toLowerCase(), value]));
-  for (const { name, value } of b.sizes ?? []) {
-    const previous = previousSizes.get(name.toLowerCase());
-    if (previous !== undefined) diff(`sizes[${JSON.stringify(name)}].value`, previous, value, out);
+  const previousSizes = new Map((a.sizes ?? []).map((s) => [s.name.toLowerCase(), s]));
+  for (const s of b.sizes ?? []) {
+    const previous = previousSizes.get(s.name.toLowerCase());
+    previousSizes.delete(s.name.toLowerCase());
+    if (!previous) { out.push({ path: at(s.name), to: s }); continue; }
+    diff(`${at(s.name)}.value`, previous.value, s.value, out);
+    diff(`${at(s.name)}.note`, previous.note || undefined, s.note || undefined, out);
   }
+  for (const s of previousSizes.values()) out.push({ path: at(s.name), from: s });
   diff("version", a.version, b.version, out);
   return out;
 }
@@ -904,13 +913,19 @@ function drawnChanges(a: readonly DrawnStep[], b: readonly DrawnStep[], out: Cha
 
 /**
  * One change in words, as "ivaldi history", compare, the app's What changed and node tools/record.ts history all say it
- * (QA R-06: one place, so the job record's own reader says the same): a drawn part's change in plain words, by its name,
- * and any other change as its path, "params.w: 76 -> 80".
+ * (QA R-06: one place, so the job record's own reader says the same): a drawn part's or a named size's change in plain
+ * words, by its name, and any other change as its path, "params.w: 76 -> 80".
  */
 export function changeText(c: Change): string {
-  return drawnText(c) ?? `${c.path}: ${"from" in c ? show(c.from) : "(none)"} -> ${"to" in c ? show(c.to) : "(removed)"}`;
+  const [from, to] = apart(c.from, c.to, show);
+  return drawnText(c) ?? sizeText(c) ?? `${c.path}: ${"from" in c ? from : "(none)"} -> ${"to" in c ? to : "(removed)"}`;
 }
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+/** Two values that differ, in words; two that would read the same are given as they are saved, every digit, a text in quotes. */
+export function apart(from: unknown, to: unknown, say: (v: unknown) => string): [string, string] {
+  const a = say(from), b = say(to), saved = (v: unknown) => (Array.isArray(v) ? v.map((x) => JSON.stringify(x)).join(", ") : JSON.stringify(v));
+  return a !== b || from === undefined || to === undefined ? [a, b] : [saved(from), saved(to)];
+}
 
 // A drawn part's change in plain words (QA NEW-03, R-05): "drawn: Foot Pad moved from 0, 0, 1/4 to 6, 0, 1/4", by its
 // name, in the sketch's own words (across and up, length and width, thickness toward you), never a code word.
@@ -929,6 +944,20 @@ const inches = (v: unknown): string => typeof v === "number" ? fractionWithDecim
 const finishWords = (v: unknown) => v === undefined ? "not given" : FINISH_WORDS[v as keyof typeof FINISH_WORDS] ?? show(v);
 const endsWords = (v: unknown) => (Array.isArray(v) ? v : ["square", "square"]).join(", ");
 
+/** A named size's change in plain words: what it is called, and from what to what. */
+function sizeText(c: Change): string | undefined {
+  const m = /^sizes\[("(?:[^"\\]|\\.)*")\](?:\.(value|name|note))?$/.exec(c.path);
+  if (!m) return undefined;
+  const name = JSON.parse(m[1]!) as string, value = (s: unknown) => inches((s as { value?: unknown }).value);
+  if (m[2] === "name") return `sizes: ${name} renamed to ${show(c.to)}`;
+  if (m[2] === "note") {
+    const [was, now] = [c.from, c.to].map((v) => JSON.stringify(v));
+    return `sizes: ${name} note ${was === undefined ? `added: ${now}` : now === undefined ? `removed (was ${was})` : `changed from ${was} to ${now}`}`;
+  }
+  if (m[2]) return `sizes: ${name} ${apart(c.from, c.to, inches).join(" -> ")}`;
+  return "from" in c ? `sizes: ${name} taken out (was ${value(c.from)})` : `sizes: ${name} added at ${value(c.to)}`;
+}
+
 function drawnText(c: Change): string | undefined {
   if (c.path === "drawn") return `drawn: the order is now ${(c.to as string[]).join(", ")} (was ${(c.from as string[]).join(", ")})`;
   const m = /^drawn\[("(?:[^"\\]|\\.)*")\](.*)$/.exec(c.path);
@@ -936,7 +965,7 @@ function drawnText(c: Change): string | undefined {
   const name = JSON.parse(m[1]!) as string, rest = m[2]!;
   if (rest === "") return `drawn: ${name} ${"from" in c ? "taken out" : "added"}`;
   const place = { ".at": "", ".from": "'s start", ".to": "'s end" }[rest];
-  if (place !== undefined) return `drawn: ${name}${place} moved from ${inches(c.from)} to ${inches(c.to)}`;
+  if (place !== undefined) return `drawn: ${name}${place} moved from ${apart(c.from, c.to, inches).join(" to ")}`;
   if (rest === ".ends") return `drawn: ${name}'s ends cut ${endsWords(c.to)} (were ${endsWords(c.from)})`;
   if (rest === ".toward") return `drawn: ${name} thickness toward you: ${c.to === true ? "yes" : "no"} (was ${c.from === true ? "yes" : "no"})`;
   if (rest === ".finish") return `drawn: ${name} finish ${finishWords(c.to)} (was ${finishWords(c.from)})`;
@@ -961,7 +990,7 @@ function drawnText(c: Change): string | undefined {
     if (key !== undefined) { words.push(rest === ".r" ? "corner radius" : (last === "slots" ? SLOT_FIELD[key] : undefined) ?? FIELD[key] ?? key); last = key; }
     else { words[words.length - 1] = `${ONE[last] ?? last} ${Number(i) + 1}`; }
   }
-  return `drawn: ${name} ${words.join(" ")} ${inches(c.from)} -> ${inches(c.to)}`;
+  return `drawn: ${name} ${words.join(" ")} ${apart(c.from, c.to, inches).join(" -> ")}`;
 }
 
 /**

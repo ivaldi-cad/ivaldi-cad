@@ -11,6 +11,7 @@ import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-waiting-ai-"));
 process.env.IVALDI_DATA = data;
+fs.mkdirSync(path.join(data, "designs")); // the one place the connector writes a design
 process.env.IVALDI_BACKUP = "off";
 const { run } = await import("@gerarden-cad/cli");
 const { createServer } = await import("../src/index.ts");
@@ -38,7 +39,7 @@ const CASES: [string, unknown[], RegExp][] = [
 
 test("a step that waits: check, cutlist, parts and set give an AI the command's own words, data and exit code 1", async () => {
   for (const [item, drawn, words] of CASES) {
-    const file = path.join(data, `${item} v1.json`);
+    const file = path.join(data, "designs", `${item} v1.json`);
     fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Waiting", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], sizes: [{ name: "deep", value: 1 }], drawn }));
     for (const command of ["check", "cutlist", "parts"]) {
       const cli = await run([command, file]), via = await tool(`ivaldi_${command}`, { design: file });
@@ -57,7 +58,7 @@ test("a step that waits: check, cutlist, parts and set give an AI the command's 
 });
 
 test("shop, price, render and record approval: an AI gets the command's own refusal of a design with a step that is not built, and nothing is written", async () => {
-  const file = path.join(data, "Refused v1.json"), out = path.join(data, "out"); // of the test above: only the modeller knows its Join does not build
+  const file = path.join(data, "designs", "Refused v1.json"), out = path.join(data, "out"); // of the test above: only the modeller knows its Join does not build
   const whole = () => Object.fromEntries((fs.readdirSync(data, { recursive: true }) as string[]).sort().map((f) => { const at = path.join(data, f); return [f, fs.statSync(at).isFile() ? fs.readFileSync(at, "base64") : "folder"]; }));
   const was = whole();
   for (const [name, args, command] of [
