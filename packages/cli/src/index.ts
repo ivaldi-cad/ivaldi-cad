@@ -14,7 +14,7 @@ import {
 import { fails, isSolid, runChecks, stepChecks, verdict, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
-  backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
+  apart, backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
 import type { StepInfo } from "@gerarden-cad/core";
 import { stepWords } from "@gerarden-cad/core/words/steps";
@@ -760,7 +760,8 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const show = (x: unknown) => (typeof x === "number" ? fraction(x) : typeof x === "string" ? x : JSON.stringify(x));
   const said = designChanges(old, next).filter((x) => x.path.startsWith("params.")).map((x) => {
     const at = x.path.slice("params.".length);
-    return `${at} ${"from" in x ? show(x.from) : /[.[]/.test(at) ? "(none)" : "(default)"} -> ${"to" in x ? show(x.to) : "(removed)"}`;
+    const [from, to] = apart(x.from, x.to, show);
+    return `${at} ${"from" in x ? from : /[.[]/.test(at) ? "(none)" : "(default)"} -> ${"to" in x ? to : "(removed)"}`;
   });
   const drawnLine = drawnSaid.filter(Boolean);
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);

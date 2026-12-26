@@ -111,6 +111,21 @@ test("a named size that cannot be is refused in words, what was typed stays, and
   assert.deepEqual((await saved(p)).sizes, [{ name: "aa", value: "bb / 2" }, { name: "bb", value: 24 }]);
 });
 
+test("a size that uses itself is refused in its own box and keeps the value it had, and one a switched off flange holds is not deleted (step 2.34a)", async (t) => {
+  const p = await start(t, "Itself", { sizes: [{ name: "span", value: 40 }, { name: "lip", value: 1 }], params: { kind: "coffee", L: "span" },
+    drawn: [plate("Tray", 10, 5), { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: "lip", angle: 90, way: "up", off: true }] });
+  const lb = await weight(p);
+  await type(p, "Value of span", "Span + 1"); await settled(p);
+  assert.equal(await alerts(p), "span uses itself in its own formula, so it has no value.");
+  assert.equal(await at(p, "Value of span").inputValue(), "Span + 1", "what was typed stays in its box");
+  assert.equal(await weight(p), lb);
+  await p.keyboard.press("Escape"); await settled(p);
+  assert.deepEqual([await at(p, "Value of span").inputValue(), await alerts(p)], ["40", ""], "the size has the value it had");
+  await at(p, "Value of lip").click(); await list(p).getByRole("button", { name: "Delete lip" }).click();
+  assert.equal(await alerts(p), "lip is used by Lip height; change those first.");
+  assert.equal(await line(p, "size:lip").count(), 1);
+});
+
 test("a rename while something typed is still in another box: both are kept, and the typed text follows the name", async (t) => {
   const p = await start(t, "Rename", { sizes: [{ name: "span", value: 40 }, { name: "gap", value: 2 }], params: { kind: "coffee", L: "span" } });
   await type(p, "Value of gap", "span +", "Tab");
