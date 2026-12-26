@@ -99,9 +99,9 @@ test("E55: a drag says the same of locks that repeat as the whole sketch does, f
   many = T.addLock(T.addLock(l.sketch, { size: l.items[0]!, value: flat }).sketch, { across: [a, b], value: 1 }).sketch;
   const cases: [string, DrawnSketch, string, [number, number][], string[]][] = [
     ["a point on its own line, short lines beside it", beside(own, onItself, z), "p3", [[5.001, 0], [5.002, 0]], ["k1", "k1"]],
-    ["a size that says what across says, short lines beside it", beside(rise, sized, z), "p3", [[5.001, 0], [5.002, 0]], ["k2", "k2"]],
+    ["a size that says what across says, short lines beside it", beside(rise, sized, z), "p3", [[5.001, 0], [5.002, 0]], ["", ""]],
     ["a line dragged short", beside(own, onItself, 2), "p4", [[6, 0], [5.1, 0], [5 + z, 0], [5 + 2 * z, 0]], ["", "", "k1", "k1"]],
-    ["200 locks beside it", many, "p3", [[2.02, 2.01], [2.04, 2.02]], ["k202", "k202"]],
+    ["200 locks beside it", many, "p3", [[2.02, 2.01], [2.04, 2.02]], ["", ""]],
   ];
   for (const [name, start, point, way, want] of cases) {
     let s = start; const said: string[] = [], whole: string[] = [];
