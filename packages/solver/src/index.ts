@@ -4,7 +4,7 @@
 import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
 import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, neverHolds, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
 import { isObject } from "@gerarden-cad/core/drawn-common";
-import { pieces, repeats, resized, settled, whatMoves } from "./loose.ts";
+import { allHold, pieces, repeats, resized, settled, whatMoves } from "./loose.ts";
 
 export interface SolveOptions {
   /** A point being dragged and where the pointer has it: pulled there as far as the locks allow. */
@@ -174,10 +174,10 @@ function lockPrims(s: DrawnSketch, id: string, k: SketchLock): Prim[] {
 const lockOf = (cid: string): string => cid.split(":")[0]!;
 const uniq = (xs: string[]): string[] => [...new Set(xs)];
 
-/** What one solve said: `sketch` is the solved one (the given one when not solved), `spare` whether any lock or part of one repeats another. */
-interface Run { status: "solved" | "fight" | "failed"; sketch: DrawnSketch; fights: string[]; redundant: string[]; spare: boolean }
-/** The pieces that stood right in this solve and in the one before it: in a drag nearly every piece is asked what it was asked a frame ago. */
-let right = new Set<string>(), before = right;
+/** What one solve said: `sketch` is the solved one (the given one when not solved), `spare` the locks, or parts of one, that it left out as repeats. */
+interface Run { status: "solved" | "fight" | "failed"; sketch: DrawnSketch; fights: string[]; redundant: string[]; spare: string[] }
+/** The pieces that stood right in this solve and in the one before it, and the lock each has to spare: in a drag nearly every piece is asked what it was asked a frame ago. */
+let right = new Map<string, string>(), before = right;
 /**
  * No lock of this piece moves more than this for an inch of any point: an angle turns by 2 over the length of its line, a point far out on a line swings
  * by how far out it is over that length, and an arc's end by its radius. Infinite when a line has no length.
@@ -189,28 +189,51 @@ function steepest({ points, items, locks }: DrawnSketch): number {
   const short = Math.min(...ways.map(([a, b]) => Math.max(...[0, 1].map((u) => Math.abs(points[a!]![u]! - points[b!]![u]!)))));
   return 4 * (1 + wide) * (1 + 1 / short); // CAD: 4 is a bound worked out over every kind of lock (a swing is 2.83 on each of two ends, so 4), not a setting
 }
+const SHAPES = ["point", "line", "circle", "arc"];
+/** Locks that go straight: a number, or two of them, so far from another. */
+const STRAIGHT = ["horizontal_l", "vertical_l", "difference", "coordinate_x", "coordinate_y", "p2p_coincident", "circle_diameter", "equal_radius_cc"];
+/** Does this lock of the piece go straight in a pull of `inches`? So does the length of a line that is kept level or plumb, when the pull is too short to turn it round. */
+const straight = (p: Prim, { items, locks }: DrawnSketch, inches: number): boolean => STRAIGHT.includes(p.type) || (p.type === "p2p_distance" && inches < Number(p.distance) && Object.values(locks!).some((k) => {
+  const it = items[(k.horizontal ?? k.vertical) as string];
+  return it && "line" in it && it.line.includes(p.p1_id) && it.line.includes(p.p2_id);
+}));
+/** What the engine is told that keeps more than one number: of such a lock it can leave out a part. */
+const PARTS = ["arc_rules", "p2p_coincident", "p2p_symmetric_ppl"];
 /**
- * Does every piece hold its locks where it stands, with none to spare? Then so does the sketch, and nothing moves: the engine checks all it is given
- * against all of it, so 200 locks at once take it far longer than one by one. It can say no more than that: which corner gives way, and which lock
- * is one too many, it picks by all it is given.
+ * Does every piece hold its locks where it stands, with none to spare, or just one? Then so does the sketch, and nothing moves: the engine checks all it is
+ * given against all of it, so 200 locks at once take it far longer than one by one. Says which locks are to spare; undefined when the whole sketch must be asked:
+ * which corner gives way, and which of several locks are too many, the engine picks by all it is given. With `bent` a lock to spare is no use, and it stops there.
  *
  * The engine calls a lock empty when it is flat beside the steepest one it is given, the more so the more it is given. So each piece is asked beside a
  * yardstick at least as steep as any lock of the sketch, times all the sketch is made of: what is clean beside that is clean in the whole.
  */
-async function standsRight(parts: DrawnSketch[], made: number): Promise<boolean> {
-  [before, right] = [right, new Set()];
+async function standsRight(parts: DrawnSketch[], made: number, bent: boolean): Promise<string[] | undefined> {
+  [before, right] = [right, new Map()];
   const scale = 2 ** Math.ceil(Math.log2(made * Math.max(...parts.map(steepest)))); // in steps of two, or each frame would ask every piece anew
-  if (!Number.isFinite(scale)) return false;
-  const yardstick: Prim[] = [{ id: "yard", type: "point", x: 0, y: 0, fixed: false }, { id: "yard:1", type: "coordinate_x", p_id: "yard", x: 0, scale }];
+  if (!Number.isFinite(scale)) return undefined;
+  const yardstick: Prim[] = [{ id: "yard", type: "point", x: 0, y: 0, fixed: false }, { id: "yard:1", type: "coordinate_x", p_id: "yard", x: 0, scale }], spares: string[] = [];
   for (const part of parts) {
     const prims = [...primitivesOf(part), ...yardstick], question = JSON.stringify(prims);
-    if (!before.has(question)) {
-      const { status, spare, sketch: now } = await run(part, prims);
-      if (status !== "solved" || spare || JSON.stringify([now.points, now.items]) !== JSON.stringify([part.points, part.items])) return false;
+    let spare = before.get(question);
+    if (spare === undefined) {
+      const r = await run(part, prims);
+      if (r.status !== "solved" || JSON.stringify([r.sketch.points, r.sketch.items]) !== JSON.stringify([part.points, part.items])) return undefined;
+      if (r.spare.length && (bent || !await justOne(part, prims, r.spare))) return undefined;
+      spare = r.spare[0] ?? "";
     }
-    right.add(question);
+    right.set(question, spare);
+    if (spare) spares.push(spare);
   }
-  return true;
+  return spares;
+}
+/**
+ * Is this the one lock too many of its piece, in the whole sketch too? With nothing beside the piece the engine must say the same, and without that lock none may
+ * be left over. Then there is one set of locks that say it together, and of those the engine leaves out the one told last, whatever else it is given.
+ */
+async function justOne(part: DrawnSketch, prims: Prim[], [id, ...more]: string[]): Promise<boolean> {
+  // Of two level lines set equal the engine also reads 1e-10 of what is across, and what repeats beside that hangs on the order it takes the locks in.
+  if (more.length || prims.some((p) => p.type === "equal_length" || (p.id === id && PARTS.includes(p.type)))) return false;
+  return (await run(part)).spare.join() === id && !(await run(part, prims.filter((p) => p.id !== id))).spare.length;
 }
 
 /** planegcs writes progress lines to the console from inside the WASM; they are not ours, so the solver call is made with the console quiet. */
@@ -237,8 +260,8 @@ async function run(s: DrawnSketch, prims = primitivesOf(s), steps = MOST_STEPS):
       const code = wrapper.solve(), ok = code === SolveStatus.Success || code === SolveStatus.Converged;
       const fights = wrapper.has_gcs_conflicting_constraints() ? wrapper.get_gcs_conflicting_constraints() : [];
       const redundant = wrapper.has_gcs_redundant_constraints() ? wrapper.get_gcs_redundant_constraints() : [];
-      if (fights.length) return { status: "fight", sketch: s, fights: uniq(fights.map(lockOf)), redundant: [], spare: true };
-      return { status: ok ? "solved" : "failed", sketch: ok ? applied(s, wrapper) : s, fights: [], redundant: uniq(redundant.map(lockOf)), spare: redundant.length > 0 || wrapper.has_gcs_partially_redundant_constraints() };
+      if (fights.length) return { status: "fight", sketch: s, fights: uniq(fights.map(lockOf)), redundant: [], spare: [] };
+      return { status: ok ? "solved" : "failed", sketch: ok ? applied(s, wrapper) : s, fights: [], redundant: uniq(redundant.map(lockOf)), spare: [...redundant, ...(wrapper.has_gcs_partially_redundant_constraints() ? wrapper.get_gcs_partially_redundant_constraints() : [])] };
     });
   } catch (e) {
     own.broke = true;
@@ -343,10 +366,33 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
   // Without a drag: one solve says whether the locks can hold at all.
   let out = JSON.parse(JSON.stringify(s)) as DrawnSketch, redundant: string[] = [], still: ReturnType<typeof whatMoves> | undefined, asked: DrawnSketch | undefined;
   const { parts, mine } = opts.drag ? pieces(s, opts.drag.point) : { parts: [], mine: undefined };
-  if (mine && parts.length > 1 && await standsRight(parts, base.length)) {
-    // The pull needs only the locks tied to the point. It still needs every point: which one gives way hangs on how many there are.
-    base = base.filter((p) => ["point", "line", "circle", "arc"].includes(p.type) || lockOf(p.id) in mine.locks! || lockOf(p.id) in mine.items);
-  } else {
+  const made = base.length, pull = (told: Prim[], [x, y]: [number, number]) => run(s, [...told,
+    { id: "drag_x", type: "coordinate_x", p_id: opts.drag!.point, x, temporary: true },
+    { id: "drag_y", type: "coordinate_y", p_id: opts.drag!.point, y, temporary: true }]);
+  /** The pull needs only the locks tied to the point. It still needs every point: which one gives way hangs on how many there are. */
+  const tied = () => base.filter((p) => SHAPES.includes(p.type) || lockOf(p.id) in mine!.locks! || lockOf(p.id) in mine!.items);
+  /** Those of them that do not go straight. */
+  const bends = (few: Prim[]) => {
+    const { point, to } = opts.drag!, inches = Math.hypot(to[0] - s.points[point]![0], to[1] - s.points[point]![1]);
+    return few.filter((p) => !SHAPES.includes(p.type) && !straight(p, mine!, inches));
+  };
+  /**
+   * The pull where locks repeat, asked without those the engine leaves out, `spares`. It moves nothing by them, but looks after the pull whether the others still keep
+   * them, at all it is given at once, which takes it longest. Where the locks go straight and the point comes to the hand it finds what is found here: that they
+   * hold. On a bend, or short of the hand, it finds a fight or none by the way it went there: then this says nothing, and the engine is asked with all of them.
+   */
+  const pullWithout = async (spares: string[]): Promise<Run | undefined> => {
+    const { point, to } = opts.drag!, few = tied();
+    if (small(s, s).length || bends(few).some((p) => !spares.includes(p.id)) || few.some((p) => spares.includes(p.id) && PARTS.includes(p.type))) return undefined;
+    const r = await pull(few.filter((p) => !spares.includes(p.id)), to), [x, y] = r.sketch.points[point]!;
+    return r.status !== "solved" || r.spare.length || Math.hypot(x - to[0], y - to[1]) > SMALLEST || small(r.sketch, s).length || !allHold(r.sketch) ? undefined : { ...r, redundant: uniq(spares.map(lockOf)) };
+  };
+  // One bend may be the lock to spare itself. The piece pulled is asked last: it is the one that changed.
+  const spares = mine && parts.length > 1 ? await standsRight([...parts.filter((part) => part !== mine), mine], made, bends(tied()).length > 1) : undefined;
+  let pulled = spares?.length ? await pullWithout(spares) : undefined;
+  if (pulled) ({ redundant } = pulled);
+  else if (spares?.length === 0) base = tied();
+  else {
     let first = await run(s, base);
     // Where locks only touch, the engine leaves out the last of those that look alike, and says they fight when the rest do not hold that one too.
     // Told the other way round it leaves out the first: only what holds neither way is refused.
@@ -361,6 +407,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     // A line that shrank to a point, or an arc to nothing, "holds" every lock and means nothing: those locks fight.
     const squashed = collapsed(out, s);
     if (squashed.length) { const fights = await culprits(s, squashed); return unmoved("fight", fightWords(s, fights), fights); }
+    if (mine && redundant.length && JSON.stringify([out.points, out.items]) === JSON.stringify([s.points, s.items])) pulled = await pullWithout(first.spare);
   }
 
   if (opts.drag) {
@@ -376,10 +423,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     }
     // Pull the point as far toward the pointer as the locks allow: the whole way if they let it, else the furthest step that holds, else it stays.
     for (let tries = 0, t = 1; !still && tries < 12; tries++, t /= 2) {
-      const goal = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
-      const r = await run(s, [...base,
-        { id: "drag_x", type: "coordinate_x", p_id: point, x: goal[0]!, temporary: true },
-        { id: "drag_y", type: "coordinate_y", p_id: point, y: goal[1]!, temporary: true }]);
+      const r = pulled ?? await pull(base, [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
       if (r.status !== "solved" || small(r.sketch, unpulled).length) continue; // the pull can flatten a line too, and no lock is to blame for that
       ({ sketch: out, redundant } = r);
       break;
@@ -388,7 +432,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
 
   const { dof, loose } = still ?? whatMoves(out);
   // The engine says which lock it left out. Where locks only touch that one may be needed all the same, so it is only the word that something may repeat.
-  if (redundant.length) redundant = repeats(asked ?? out, opts.drag && FRAME + base.length * Object.keys(s.locks!).length / 4); // CAD: a share of a count
+  if (redundant.length) redundant = repeats(asked ?? out, opts.drag && FRAME + made * Object.keys(s.locks!).length / 4); // CAD: a share of a count
   const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
   return { sketch: { ...out, points: asListed(out.points, given.points), items: asListed(out.items, given.items), ...(given.locks && { locks: asListed(out.locks!, given.locks) }) }, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
 }
