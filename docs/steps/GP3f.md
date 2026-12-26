@@ -1,0 +1,23 @@
+# GP3f Merge runs are dealt by the real times, over eight groups
+
+- **State:** done
+- **Parent:** GP3c
+- **Added:** 2026-12-25
+- **Finished:** 2026-12-25
+- **When done:** A run in the merge line deals its test files over eight groups by the seconds each file really took in the last three green merge runs. `node tools/test-weights.mjs` writes those seconds from GitHub's own logs, so nobody types one for a file main already has. Every test still runs, once, before a change lands. On main the Windows jobs run only when no merge run passed all three on that very commit, or when main's copy of the installer people have is gone.
+- **Proof:** Tests that failed first, on small made-up logs: the middle one of a file's times, at least 1; a file no run saw keeps its weight; one that is gone goes out; the same logs give the same file; a run counts only when each group is there once and whole, and a log cut off at any letter before the end of its list never does, whatever follows. It reads each job's own log: with an empty cache it read three runs of over 4 hours old whole, where `gh run view --log` gave nothing. With `gh` failing, the script ends red and the file is as it was. A test deals every file of the repo over eight groups and over six: the same files, each once, and one left out is named. The planned time of each group is about 16 minutes, by the new times. By the same times the old deal gave 16 to 28. For Windows: any one of the three jobs red, cancelled, skipped, missing or still going, another commit, no answer or half an answer from GitHub, a run by hand or the label `full` runs everything; six faults put in on purpose each turned a test red. Of two merge runs on one commit the newest decides, and one still going leaves nothing out. GitHub's pages do not say what counts as using a kept copy; main's copy was marked used at 23:31:24 on 25 December, when the only Windows run was one in the merge line. Not shown: whether a pull request's run counts too, a skipped run on main itself, and a merge run over eight groups; only the merge line and main can do those. The same group differs up to 1.7 times from one GitHub machine to the next, and no plan takes that away.
+- **Size:** small
+- **Waits for:** GP3c
+- **Lane:** Commands
+- **Files:** `tools/test-weights.mjs`, `tools/test-weights.json`, `tools/changed.mjs`, `.github/workflows/test.yml`, `.github/workflows/windows-desktop.yml`, `packages/desktop/README.md`, `tests/test-weights.test.mjs`, `tests/changed.test.mjs`, `tests/test-runner.test.mjs`, `docs/HOW-WE-WORK.md`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 25 December 2026: why do merge runs take so long? A run waits for its longest group. The groups were planned at 19 to 20 minutes each by old times, and took 12 to 33 (run 51857887002); 132 of 443 test files had no time at all
+- **Jobs:**
+  - [x] A script reads the last three whole green merge runs and writes the seconds of every test file
+  - [x] A whole run is eight groups, and the part before the line stays one
+  - [x] The rule in `docs/HOW-WE-WORK.md` says how the file is refreshed
+  - [x] A test file that reads a document stays with the light tests when its weight passes 10 seconds, and a check names the next one
+  - [x] A quiet test file counts as heavy by the clock, not by its own seconds, so 18 quick ones stay with the light tests
+  - [x] The 11 test files that open a browser through the program they test are heavy by name, whatever they weigh
+  - [x] Main leaves the Windows jobs to the merge run that passed them, and its page gives the address of that run, which keeps the installers
