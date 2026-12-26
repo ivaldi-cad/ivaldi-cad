@@ -1,7 +1,8 @@
 // Writes a job's shop files to out/<job> - Run <n>/: the laser folder (DXFs, ProNest_Part_List.csv)
 // and its zip, the saw cut list (printable page and CSV), each piece's cut list,
 // the steel list for Kyle and Tone, the buy list for Brandon, each piece's
-// STEP, GLB and design JSON in Exports/, and each piece's shop drawing set and
+// STEP, GLB and design JSON in Exports/, a STEP of each bent plate for the
+// forming shop in Forming/, and each piece's shop drawing set and
 // customer approval set in Drawings/ (picket and platform beds, consoles, bars, tables and
 // designs drawn from scratch so far; --drawn names who drew it).
 // Each piece's design, its check result and the files made for it go in the job
@@ -25,7 +26,7 @@ import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, plainOf, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
 import { boughtShapes, readAll } from "../packages/server/src/bought.ts";
 import { onlyIfBuilt } from "../packages/server/src/solids.ts";
-import { cutListCSV, exportName, exportsOf, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, shopSolids, zip, NO_SOLID, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type Shape, type ShopRun, type ShopSolid } from "@gerarden-cad/shop";
+import { bentNote, cutListCSV, exportName, exportsOf, formingFiles, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, shopSolids, zip, NO_SOLID, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type Shape, type ShopRun, type ShopSolid } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
 const EM = String.fromCharCode(0x2014);
@@ -155,9 +156,9 @@ const date = dayOf(new Date(Math.max(...[...saved.values()].map(Number))));
 const title = name ?? `${first.customer} ${first.job}`, job = safeName(title);
 // Every sheet is laid out before anything is written, so a piece too big to draw is refused with nothing on the disk (step
 // 2.44c). The pictures, which need a browser, are made after the other files.
-const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
+const bent = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
 const laid = new Map<Piece, LaidSet>();
-for (const pc of pieces) if (!flatOnly.has(pc) && hasShopSet(pc.design.template)) {
+for (const pc of pieces) if (!bent.has(pc) && hasShopSet(pc.design.template)) {
   try { laid.set(pc, await layShopSet({ ...pc.design, qty: pc.qty ?? pc.design.qty }, { solids: modelled.get(pc)!, modelled: pc.solids ?? [] })); } catch (e) { if (e instanceof Refusal) refuse(`${e.message} No shop files were made.`); throw e; }
 }
 
@@ -195,9 +196,12 @@ const put = (rel: string, data: string | Buffer, piece?: Piece) => {
 let dir: string;
 try {
   const pack = laserPack(pieces, job);
+  // Made before the first file is written: a bent plate whose fold cannot be proven stops the run here, by its name (step 3.1i).
+  const forming = await formingFiles(pieces, pack);
   const laser = [...pack.files.map((f) => ({ name: f.name, data: f.text })), { name: "ProNest_Part_List.csv", data: pack.csv }];
   for (const f of laser) put(path.join("Laser", f.name), f.data);
   put(path.join("Laser", `${job} - Laser DXFs.zip`), zip(laser));
+  for (const f of forming) put(path.join("Forming", f.name), Buffer.from(f.step));
 
   const s = sawList(pieces);
   put(`${job} - Saw Cut List.html`, sawListHTML(s, { title, subtitle, date, saw }));
@@ -212,14 +216,6 @@ try {
   put(`${job} - Buy list (Brandon).csv`, orderCSV(o.brandon));
   notes.push(...notPrinted(pieces, { job: title, subtitle, saw, "drawn by": drawn }));
   for (const pc of pieces) {
-    if (flatOnly.has(pc)) {
-      const d = pc.design;
-      put(path.join("Exports", safeName(exportName(d), ".design.json")), JSON.stringify(d, null, 2) + "\n", pc);
-      notes.push(`This Shop run includes the developed laser DXF for ${d.item} and omits its 3D exports and drawing sets.`);
-      const names = (pc.solids ?? []).map((s) => s.line.name);
-      if (names.length) leftOut.push(`${d.item} ${d.version}: ${solidsNotInText(names, NO_SOLID.bent)}`);
-      continue;
-    }
     const e = await exportsOf(pc.design, pc.solids);
     put(path.join("Exports", `${e.base}.step`), Buffer.from(e.step), pc);
     put(path.join("Exports", `${e.base}.glb`), Buffer.from(e.glb), pc);
@@ -227,7 +223,12 @@ try {
     put(path.join("Exports", `${e.base}.design.json`), e.json, pc);
   }
   for (const pc of pieces) {
-    if (flatOnly.has(pc)) continue;
+    if (bent.has(pc)) {
+      notes.push(bentNote(pc.design.item));
+      const names = (pc.solids ?? []).map((s) => s.line.name);
+      if (names.length) leftOut.push(`${pc.design.item} ${pc.design.version}: ${solidsNotInText(names, NO_SOLID.bent)}`);
+      continue;
+    }
     if (!hasShopSet(pc.design.template)) {
       notes.push(`No drawing set for ${pc.design.item}: sets are only laid out for picket and platform beds, consoles, bars, tables and designs drawn from scratch so far.`);
       continue;

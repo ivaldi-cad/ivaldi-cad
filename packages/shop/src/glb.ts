@@ -5,8 +5,9 @@
 // Z-up frame turns: (x, y, z) -> (x, z, -y), the front (y = 0) facing +Z.
 // No normals are written: glTF viewers then shade flat, which is right for
 // flat-faced steel and wood.
-import { isSolid, look, LOOKS, mesh, type HouseLook } from "@gerarden-cad/geom";
+import { isSolid, look, LOOKS, mesh, type HouseLook, type Mesh, type Solid } from "@gerarden-cad/geom";
 import { cutList, requireFoldedGeometry, type Part } from "@gerarden-cad/core";
+import type { Built } from "@gerarden-cad/brep";
 import { solidMesh, solidName, type ShopSolid } from "./solids.ts";
 
 export const INCH = 0.0254;
@@ -40,12 +41,21 @@ function nodeNames(parts: Part[], all: Part[]): string[] {
 const SOLID_LOOKS: ReadonlyMap<string, HouseLook> = new Map([["stainless steel", "stainless"], ["pine", "pine"], ["black walnut", "walnut"], ["red oak", "red-oak"], ["white oak", "white-oak"], ["sugar maple", "maple"]]);
 export const solidLook = (s: ShopSolid): HouseLook => SOLID_LOOKS.get(s.line.material) ?? "raw";
 
-export function glb(parts: Part[], name: string, modelled: readonly ShopSolid[] = []): Uint8Array {
-  requireFoldedGeometry(parts);
+/** The meshes of a design's bent plates, by the part's id, from the exact solids its STEP has: one shape for all three files. solidMesh reads a solid's name and shapes, no more. */
+export type Folds = ReadonlyMap<string, Pick<Mesh, "positions" | "indices">>;
+export const foldMeshes = (built: readonly Built[]): Folds => new Map(built.flatMap(({ part, shape }) => (part.shape === "sheet" && part.sheetMetal ? [[part.id, solidMesh({ line: { name: part.name }, shapes: [shape] } as unknown as ShopSolid)] as const] : [])));
+/** A part's mesh. A bent plate's is its fold; without it the plate is refused, for its flat would be a lie. */
+export function meshOf(p: Solid, folds: Folds): Pick<Mesh, "positions" | "indices"> {
+  const fold = folds.get(p.id);
+  if (!fold) requireFoldedGeometry([p]);
+  return fold ?? mesh(p);
+}
+
+export function glb(parts: Part[], name: string, modelled: readonly ShopSolid[] = [], folds: Folds = new Map()): Uint8Array {
   const solids = parts.filter(isSolid);
   const names = nodeNames(solids, parts);
   const all = [
-    ...solids.map((p, i) => ({ name: p.name, node: names[i]!, look: look(p) as HouseLook, mesh: () => mesh(p), extras: { id: p.id, role: p.role, stock: p.stock } as object })),
+    ...solids.map((p, i) => ({ name: p.name, node: names[i]!, look: look(p) as HouseLook, mesh: () => meshOf(p, folds), extras: { id: p.id, role: p.role, stock: p.stock } as object })),
     ...modelled.map((s) => ({ name: s.line.name, node: solidName(s), look: solidLook(s), mesh: () => solidMesh(s), extras: { id: s.line.id, material: s.line.material } })),
   ];
   const looks = [...new Set(all.map((p) => p.look))];

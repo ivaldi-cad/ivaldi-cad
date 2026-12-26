@@ -1106,10 +1106,12 @@ test("a saved flange version reopens on the timeline and makes its Shop flat pat
     await panel.getByLabel("Your name").fill("Test");
     await panel.getByLabel("Why").fill("Test the developed blank");
     await panel.getByRole("button", { name: "Make them" }).click();
-    await panel.getByText("This Shop run includes the developed laser DXF for Flange Control and omits its 3D exports and drawing sets.", { exact: true }).waitFor({ timeout: 120000 });
+    await panel.getByText("No drawings or pictures of Flange Control: they cannot show a bent plate yet. Its STEP, GLB and STL have it folded, and the Forming folder has a STEP of each bent plate for the forming shop.", { exact: true }).waitFor({ timeout: 120000 });
     const files = (await panel.locator("pre").textContent())!;
     assert.match(files, /Tray 12 x 7\.89\d+ - 16ga - QTY 1\.dxf/);
-    assert.doesNotMatch(files, /\.(?:step|stp|glb|stl)$|^Drawings[\\/]/im);
+    assert.match(files, /Forming[\\/]Tray 12 x 7\.89\d+ - 16ga - QTY 1\.step/);
+    assert.match(files, /Exports[\\/].*\.step/);
+    assert.doesNotMatch(files, /Drawings[\\/]/i);
   } finally { await p.close(); }
 });
 
@@ -1183,7 +1185,7 @@ test("Shop laser DXF matches the edited flange width after Save and fresh reopen
     assert.equal(response.status(), 200, await response.text());
     assert.deepEqual(shopAsk(response), { saved, print: await printOf(saved), by, why: shopWhy });
     const { dir, files } = await response.json() as { dir: string; files: string[] };
-    const note = `This Shop run includes the developed laser DXF for ${item} and omits its 3D exports and drawing sets.`;
+    const note = `No drawings or pictures of ${item}: they cannot show a bent plate yet. Its STEP, GLB and STL have it folded, and the Forming folder has a STEP of each bent plate for the forming shop.`;
     await panel.getByText(note, { exact: true }).waitFor();
     assert.equal(dir, `shop/${customer} ${job} - Run 1`);
     const run = path.join(data, dir);
@@ -1199,7 +1201,8 @@ test("Shop laser DXF matches the edited flange width after Save and fresh reopen
     const exported = JSON.parse(fs.readFileSync(path.join(run, snapshot), "utf8")) as Design;
     assert.equal(exported.version, "v2");
     assert.deepEqual(exported.drawn, successor.drawn);
-    assert.ok(diskFiles.every((file) => !/\.(svg|step|stp|glb|stl)$|^Drawings\//i.test(file)));
+    assert.ok(diskFiles.every((file) => !/\.svg$|^Drawings\//i.test(file)));
+    assert.deepEqual(diskFiles.filter((file) => /\.(step|glb|stl)$/.test(file)).map((file) => file.replace(/^Exports\/.*\./, "Exports ")), ["Exports glb", "Exports step", "Exports stl", "Forming/Tray 13 x 7.8923 - 16ga - QTY 1.step"]);
 
     const bytes = fs.readFileSync(path.join(run, laser));
     const dxf = bytes.toString("utf8");
