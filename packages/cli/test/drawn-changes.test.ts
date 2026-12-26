@@ -214,6 +214,31 @@ test("saveVersion saves the named sizes, and says what changed (D5)", async () =
   });
 });
 
+test("a version that only adds, renames or takes out a named size: compare, ivaldi history and the job record's own reader each say which and how (step 2.34a)", async () => {
+  await inTemp(async (dir) => {
+    let file = path.join(dir, "v1.json");
+    fs.writeFileSync(file, JSON.stringify({ ...scratch([{ ...PAD, at: [0, 0, 0], toward: true, w: "W", h: "deep" }]), sizes: [{ name: "W", value: 4 }, { name: "deep", value: 4 }] }));
+    const said: string[] = [];
+    for (const [words, says] of [[["add", "gap", "value=1/2"], "sizes: gap added at 1/2"], [["change", "W", "name=span"], "sizes: W renamed to span"], [["remove", "gap"], "sizes: gap taken out (was 1/2)"]] as const) {
+      const saved = await run(["size", file, ...words, "--by", "Test", "--why", "names"]);
+      assert.equal(saved.json.ok, true, saved.text);
+      const next = saved.json.file as string, compared = (await run(["compare", file, next])).text;
+      assert.ok(compared.includes(`What changed in the design file:\n  ${says}\n  version: `), compared);
+      said.push(says);
+      file = next;
+    }
+    const own = spawnSync(process.execPath, ["tools/record.ts", "history", "Shop Stock Pads"], { cwd: ROOT, encoding: "utf8" }).stdout;
+    for (const text of [(await run(["history", "Shop Stock Pads"])).text, own]) for (const says of said) assert.ok(text.includes(says), text);
+  });
+});
+
+test("a setting saved as another number that rounds the same is told with every digit (step 2.34a)", async () => {
+  await inTemp(async (dir) => {
+    const table = { ...scratch([]), item: "Side", template: "table.leg@1", params: { L: 48.00001 } } as Design;
+    assert.match((await saveVersion(table, { L: 48.00004 }, { by: "Test", why: "digits" }, { folder: dir })).text, /: L 48\.00001 -> 48\.00004\n/);
+  });
+});
+
 test("ivaldi check names a step that is turned off, so nobody wonders where the part went (D6)", async () => {
   await inTemp(async (dir) => {
     const file = path.join(dir, "off.json");
