@@ -32,10 +32,10 @@ function install(home, copy, id = "11111111") {
   put(path.join(root, "package-lock.json"), '{"packages":{}}');
   put(path.join(root, ".ivaldi-offline"), "");
   put(path.join(root, ".ivaldi-installed"), marker(copy));
-  for (const file of ["start.mjs", "edge.mjs", "copies.mjs", "still-starting.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
+  for (const file of ["start.mjs", "copies.mjs", "still-starting.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
   put(path.join(root, "packages/desktop/launch.mjs"), `export async function main() {
-    const { IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: port, NODE_OPTIONS: options } = process.env;
-    console.log(JSON.stringify({ data, backup, port, options, cwd: process.cwd() }));
+    const { IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: port } = process.env;
+    console.log(JSON.stringify({ data, backup, port, cwd: process.cwd() }));
     return !process.env.QA_REOPENED;
   }`);
   return { root, start: path.join(root, "packages/desktop/start.mjs") };
@@ -115,18 +115,6 @@ test("a version counts as one to go back to only once it has started by itself",
   assert.equal(fs.existsSync(started), false, "it only opened a copy that was already running");
   await start(app, env);
   assert.equal(fs.existsSync(started), true);
-});
-
-test("the shop tool, and nothing else, draws with the Edge Windows has", async (t) => {
-  const app = install(folder(t), REAL), { options } = await start(app, { LOCALAPPDATA: path.join(app.root, "Local") });
-  put(path.join(app.root, "node_modules/playwright/package.json"), '{"type":"module","exports":"./index.js"}');
-  put(path.join(app.root, "node_modules/playwright/index.js"), "export const chromium = { launch: (options) => console.log(JSON.stringify(options)) };");
-  const script = 'import { chromium } from "playwright"; chromium.launch({ args: ["--x"] });';
-  put(path.join(app.root, "tools/shop-files.ts"), script);
-  put(path.join(app.root, "tools/other.ts"), script);
-  const drawn = async (file) => JSON.parse((await run(process.execPath, [path.join(app.root, "tools", file)], { env: { ...process.env, NODE_OPTIONS: options } })).stdout);
-  assert.deepEqual(await drawn("shop-files.ts"), { args: ["--x"], channel: "msedge" });
-  assert.deepEqual(await drawn("other.ts"), { args: ["--x"] });
 });
 
 test("the test copy's page says so in the tab and on the screen, and a changed page is never left unmarked", () => {
@@ -308,14 +296,16 @@ test("the timed start is red for a launcher that is slow, also on a busy machine
     const stop = await watch(false), began = Date.now(), running = doubleClick(launcher, undefined, 60000);
     try { await running.said; return judge(began, Date.now(), await stop(), 4); } finally { await stop().catch(() => {}); await running.stop(); }
   };
-  const sleeps = "await new Promise((resolve) => setTimeout(resolve, 7000))", works = "while (process.cpuUsage().user < 1e6) for (let i = 0; i < 1e6; i++)";
-  // So many threads at work, until together they have done so many seconds of work.
-  const threads = (many, seconds) => `const { Worker } = await import("node:worker_threads"); await Promise.all(Array.from({ length: ${many} }, () => new Promise((resolve) => new Worker(
-    "while (process.cpuUsage().user < ${seconds}e6) for (let i = 0; i < 1e6; i++);", { eval: true }).on("exit", resolve))))`;
+  const sleeps = "await new Promise((resolve) => setTimeout(resolve, 7000))", works = "while (performance.now() < 7000) for (let i = 0; i < 1e6; i++)";
+  // So many threads at work, for as long as that is so: until together they have done so many seconds of work, or until so much time has gone by.
+  // With others at work it is the time: how soon a second of work is done there is up to the machine (once 3.2 s, run 51861515957), and then there was too little waiting to judge.
+  const done = (seconds) => `process.cpuUsage().user < ${seconds}e6`, gone = "performance.now() < 7000";
+  const threads = (many, on) => `const { Worker } = await import("node:worker_threads"); await Promise.all(Array.from({ length: ${many} }, () => new Promise((resolve) => new Worker(
+    "while (${on}) for (let i = 0; i < 1e6; i++);", { eval: true }).on("exit", resolve))))`;
   const slow = await timed(sleeps);
   assert.equal(slow.ok, false, slow.words);
   // More to do than its one processor can: nobody else had it, however many processors the computer has.
-  const full = await timed(threads(2, 5));
+  const full = await timed(threads(2, done(5)));
   assert.equal(full.ok, false, full.words);
   await other(6, one);
   const held = await timed(works);
@@ -324,11 +314,11 @@ test("the timed start is red for a launcher that is slow, also on a busy machine
   assert.equal(both.ok, false, both.words);
   // On two processors, the others on one of them: a launcher with one thing to do had the second one for itself.
   launchOn(two);
-  const free = await timed(threads(1, 4.5));
+  const free = await timed(threads(1, done(4.5)));
   assert.equal(free.ok, false, free.words);
   // And with others on both, it stands in line for both.
   await other(10, two);
-  const pressed = await timed(threads(2, 1.2));
+  const pressed = await timed(threads(2, gone));
   assert.ok(pressed.took > 4 && pressed.ok, `The machine was busy, not the launcher: ${pressed.words}`);
   t.diagnostic(Object.entries({ slow, full, held, both, free, pressed }).map(([name, { words }]) => `${name}: ${words}`).join(" | "));
 });

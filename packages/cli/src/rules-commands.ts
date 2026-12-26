@@ -6,6 +6,7 @@
 // folder. It stops an AI that has only Ivaldi's own tools, and it stops a mistake. "ivaldi help rules" says so.
 import readline from "node:readline/promises";
 import { CHECK_IDS, GERARDEN, NUMBER_SCHEMA, parseInches, Refusal, type RuleSet } from "@gerarden-cad/core";
+import { bendName, bendNamed } from "@gerarden-cad/core/rules/bends";
 import { addDraft, approveDraft, codeToType, differences, historyOf, loadShop, localTime, openDrafts, readDraft, readSet, rulesOn, useBuiltIn, valueOf, type Change, type Draft, type Entry, type Value } from "@gerarden-cad/core/rules/store";
 import { commandEntries } from "@gerarden-cad/core/words/commands";
 import type { Answer } from "./index.ts";
@@ -26,6 +27,11 @@ const printable = (s: string) => s.replace(/[^\P{C}\n]/gu, "?");
 /** Until the screen, its server and the connector hold a shop's rules too (step AI3b), every answer that a shop's are on says who does. */
 const ONLY_HERE = "The ivaldi command builds and checks by them. The screen still uses the built-in rules, and the AI connector builds nothing until it can hold a shop's own.";
 
+/** How a bend row is typed (step AI3c). */
+const BEND_LINE = 'ivaldi rules draft "BENDS.steel.0.1196=inside radius 0.125, K 0.42, given 2026-12-20 by Pat" --by --why   ask for a bend row of the shop\'s own, or =waiting to take it out; in place of K: 90 degree deduction 0.21'; // CAD: an example, no shop's row
+/** Said while a draft of the built-in rules is read: the shop's own copy it makes cannot bend by rows nobody at the shop gave. */
+const NO_BENDS = "Approving it makes the shop's own copy of the built-in rules. The published bend rows do not go with it: a bent part is refused until the shop gives its own row for that sheet.";
+
 const TAKES: Record<string, { words: [number, number]; needs: string[] }> = {
   on: { words: [0, 0], needs: [] }, check: { words: [1, 1], needs: [] }, load: { words: [1, 1], needs: ["--by", "--why"] }, "built-in": { words: [0, 0], needs: ["--by", "--why"] },
   draft: { words: [1, 1], needs: ["--by", "--why"] }, drafts: { words: [0, 0], needs: [] }, show: { words: [1, 1], needs: [] }, approve: { words: [1, 1], needs: ["--by"] },
@@ -33,7 +39,7 @@ const TAKES: Record<string, { words: [number, number]; needs: string[] }> = {
 };
 
 async function verb({ pos, opt }: RulesArgs, { data, person }: RulesOptions): Promise<Answer> {
-  const HELP = commandEntries.rules.details;
+  const HELP = [...commandEntries.rules.details, BEND_LINE];
   const [name = "on", ...words] = pos, takes = Object.hasOwn(TAKES, name) ? TAKES[name]! : undefined;
   if (!takes) throw new Refusal(`"${name}" is not something ivaldi rules does.\n${HELP.join("\n")}`);
   if (words.length < takes.words[0] || words.length > takes.words[1] || takes.needs.some((n) => !opt[n]?.trim())) throw new Refusal(`"ivaldi rules ${name}" is typed like this:\n${HELP.filter((l) => l.startsWith(`ivaldi rules ${name} `)).join("\n")}`);
@@ -114,15 +120,18 @@ export function atTerminal(): Person | undefined {
   };
 }
 
-/** A number or a check by its name, or by the shop's code where only one has it. */
+/** A number, a bend row or a check by its name, or by the shop's code where only one has it. */
 function find(set: RuleSet, word: string): string {
   if (Object.hasOwn(NUMBER_SCHEMA, word) || CHECK_IDS.includes(word)) return word;
+  const sheet = bendNamed(word);
+  if (sheet) return bendName(sheet);
   const same = CHECK_IDS.filter((id) => set.rule(id)?.code.toLowerCase() === word.toLowerCase());
   if (same.length === 1) return same[0]!;
-  throw new Refusal(same.length ? `${word} is the code of ${same.length} rules. Say which: ${same.join(", ")}.` : `There is no number or rule called "${word}". A number is written like TOE, a rule like door.catch or R59.`);
+  throw new Refusal(same.length ? `${word} is the code of ${same.length} rules. Say which: ${same.join(", ")}.` : `There is no number or rule called "${word}". A number is written like TOE, a bend row like BENDS.steel.0.1196, a rule like door.catch or R59.`);
 }
 function value(what: string, text: string): Value {
   if (["waiting", "on", "off"].includes(text)) return text as Value;
+  if (bendNamed(what)) return text as Value; // the store reads the row's words, or says how they are typed
   const spec = Object.hasOwn(NUMBER_SCHEMA, what) ? NUMBER_SCHEMA[what] : undefined;
   let n = NaN;
   if (spec && text) try { n = spec.unit === "in" ? parseInches(text) : Number(text); } catch { /* said below */ }
@@ -132,17 +141,17 @@ function value(what: string, text: string): Value {
 const about = (s: RuleSet) => ({ rules: `${s.id}@${s.version}`, id: s.id, version: s.version, date: s.date, name: s.name });
 function counts(s: RuleSet) {
   const is = (v: Value) => CHECK_IDS.filter((id) => valueOf(s, id) === v), off = is("off"), leftOut = is("left out");
-  return { on: is("on").length, off, leftOut, waiting: s.keys().filter((k) => valueOf(s, k) === "waiting") };
+  return { ...(s === GERARDEN ? {} : { bends: s.bends.rows.map((r) => `${r.material} ${r.t}`) }), on: is("on").length, off, leftOut, waiting: s.keys().filter((k) => valueOf(s, k) === "waiting") };
 }
 const some = (n: number, list: string[], words: string) => (n ? `, ${n} ${words} (${list.join(", ")})` : "");
-const countWords = (c: ReturnType<typeof counts>) => `${c.on} rules on, ${c.off.length} off${c.off.length ? ` (${c.off.join(", ")})` : ""}${some(c.leftOut.length, c.leftOut, "not in the file")}. ${c.waiting.length} number${c.waiting.length === 1 ? "" : "s"} waiting${c.waiting.length ? ` (${c.waiting.join(", ")})` : ""}.`;
+const countWords = (c: ReturnType<typeof counts>) => `${c.on} rules on, ${c.off.length} off${c.off.length ? ` (${c.off.join(", ")})` : ""}${some(c.leftOut.length, c.leftOut, "not in the file")}. ${c.waiting.length} number${c.waiting.length === 1 ? "" : "s"} waiting${c.waiting.length ? ` (${c.waiting.join(", ")})` : ""}.${c.bends ? `\n${c.bends.length ? `Bend rows for ${c.bends.join(", ")}.` : "No bend row of its own, so a bent part is refused."}` : ""}`;
 const say = (what: string, v: Value) => (typeof v === "number" ? `${v}${NUMBER_SCHEMA[what]!.unit === "each" ? "" : ` ${NUMBER_SCHEMA[what]!.unit}`}` : v);
 const line = (c: Change) => `${c.what}  ${say(c.what, c.from)} to ${say(c.what, c.to)}`;
 const changeWords = (cs: Change[]) => (cs.length ? `${cs.length} thing${cs.length === 1 ? " is" : "s are"} different:\n${cs.map((c) => `  ${line(c)}`).join("\n")}` : "no number and no rule is different.");
-const called = (set: RuleSet, what: string) => { const r = Object.hasOwn(NUMBER_SCHEMA, what) ? undefined : set.rule(what); return r ? `${what} (${r.code}, ${r.name})` : what; };
+const called = (set: RuleSet, what: string) => { const r = CHECK_IDS.includes(what) ? set.rule(what) : undefined; return r ? `${what} (${r.code}, ${r.name})` : what; };
 /** A draft beside what is on now. */
 function beside(set: RuleSet, d: Draft): string {
   const now = valueOf(set, d.what);
-  return `Draft ${d.n}: ${called(set, d.what)}\n  On now:  ${say(d.what, now)}  (${set.name})\n  Draft:   ${say(d.what, d.to)}\n  Why:     ${d.why}\n  Asked for by ${d.by}, ${localTime(d.at)}${now === d.from ? "" : `\n  It was drafted when this was ${say(d.what, d.from)}, so it cannot be approved. Draft it again.`}`;
+  return `Draft ${d.n}: ${called(set, d.what)}\n  On now:  ${say(d.what, now)}  (${set.name})\n  Draft:   ${say(d.what, d.to)}\n  Why:     ${d.why}\n  Asked for by ${d.by}, ${localTime(d.at)}${set === GERARDEN ? `\n  ${NO_BENDS}` : ""}${now === d.from ? "" : `\n  It was drafted when this was ${say(d.what, d.from)}, so it cannot be approved. Draft it again.`}`;
 }
 const past = (e: Entry) => `${localTime(e.at)}  ${e.from} to ${e.to}  by ${e.by}: ${e.why}${e.draft ? ` (draft ${e.draft.n}, asked for by ${e.draft.by})` : ""}${e.changes.map((c) => `\n  ${line(c)}`).join("")}`;

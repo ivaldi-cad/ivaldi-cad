@@ -143,23 +143,27 @@ test("the browser app test files get 30 minutes: on a 2 core runner their 60 tes
   assert.equal(runs.find((r) => r.files.includes(files[1])).limit, HANG);
 });
 
-test("the 6 CI jobs together run every test file once, and none takes much longer than the heaviest file or the mean (14 Dec 2026)", () => {
+test("the 8 CI jobs together run every test file once, and none takes much longer than the heaviest file or the mean (14 Dec 2026)", () => {
   const weights = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8"));
   const files = [...Object.keys(weights), "tests/new-file-not-yet-weighed.test.mjs"];
-  const jobs = Array.from({ length: 6 }, (_, i) => shardFiles(files, i + 1, 6, weights));
+  const jobs = Array.from({ length: 8 }, (_, i) => shardFiles(files, i + 1, 8, weights));
   assert.deepEqual(jobs.flat().sort(), [...files].sort(), "every file lands in exactly one job");
-  const load = jobs.map((j, i) => j.reduce((a, f) => a + (weights[f] ?? 3), 0) + (i === 5 ? 5 : 0));
+  const load = jobs.map((j, i) => j.reduce((a, f) => a + (weights[f] ?? 3), 0) + (i === 7 ? 5 : 0));
   // GitHub's jobs count the files that go side by side for what they take there.
   const real = testFiles().map((f) => f.replaceAll("\\", "/")), quiet = (f) => isQuiet(f, read(f)), cost = (f) => weights[f] ?? 3, sum = (l) => l.reduce((a, f) => a + cost(f), 0);
-  const beside = Array.from({ length: 6 }, (_, i) => shardFiles(real, i + 1, 6, weights, 5, quiet));
+  const dealt = (n) => Array.from({ length: n }, (_, i) => shardFiles(real, i + 1, n, weights, 5, quiet)), beside = dealt(8);
   assert.deepEqual(beside.flat().sort(), [...real].sort(), "every file lands in exactly one job, quiet ones too");
+  // Eight in place of six (step GP3f): the same files, each once, and one left out is named.
+  assert.deepEqual(beside.flat().sort(), dealt(6).flat().sort(), "over eight jobs the same files as over six");
+  assert.equal(ranOnce(real, beside), "");
+  assert.equal(ranOnce(real, [beside[0].slice(1), ...beside.slice(1)]), `no job finished ${beside[0][0]}`);
   const took = beside.map((j) => { const q = j.filter(quiet), longest = Math.max(0, ...q.map(cost)); return sum(j.filter((f) => !quiet(f))) + longest + (sum(q) - longest) / QUIET_GAIN; });
   assert.ok(Math.max(...took) - Math.min(...took) < 60, `jobs are balanced: ${took.map(Math.round).join(", ")}`);
   // The heaviest quiet file goes beside little, or it nears the limit of a file; and no job gets two of the heaviest.
   const at = (f) => beside.find((j) => j.includes(f)), heaviest = real.filter(quiet).sort((a, b) => cost(b) - cost(a)).slice(0, 3);
   assert.ok(sum(at(heaviest[0]).filter(quiet)) < 1.2 * cost(heaviest[0]), `${heaviest[0]} has little beside it: ${at(heaviest[0]).filter(quiet).length} quiet files`);
   assert.equal(new Set(heaviest.map(at)).size, 3, `the heaviest quiet files each go to a job of their own: ${heaviest.join(", ")}`);
-  const mean = load.reduce((a, b) => a + b, 0) / 6;
+  const mean = load.reduce((a, b) => a + b, 0) / 8;
   assert.ok(Math.max(...load) <= Math.max(...Object.values(weights) , mean) * 1.15 + 60, `jobs are balanced: ${load.join(", ")}`);
   assert.match(runner, /shardFiles\(files, shard\[0\], shard\[1\], weights, undefined, QUIET > CONCURRENCY \? \(f\) => isQuiet\(f, read\(f\)\) : undefined\)/, "tools/test.mjs deals files out by weight, and knows which go side by side");
 });

@@ -67,5 +67,5 @@ setTimeout(() => {
   say("LIVE_EDGES", "0");
   say("WROTE", out);
   note("end");
-  process.exit(0);
+  // No process.exit here: Node on a busy Windows computer can stand still inside it (step 2.53). Nothing is left to do, so it ends by itself.
 }, seconds * 1000);
