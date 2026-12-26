@@ -112,8 +112,8 @@ function tellApart(list: { base: string; sure: boolean; loose?: boolean; beside:
   return out.map((n) => (times.get(n.name)! > 1 ? { ...n, loose: true } : n));
 }
 
-/** From faces and edges as they come, in any pieces, to whole ones with names. onePlace: a label stands for one place, so two on one surface with one label are one face. */
-function named(raw: RawFace[], rawEdges: RawEdge[], onePlace = false): Skin {
+/** From faces and edges as they come, in any pieces, to whole ones with names, and which of the whole faces each piece is of. onePlace: a label stands for one place, so two on one surface with one label are one face. */
+function named(raw: RawFace[], rawEdges: RawEdge[], onePlace = false): [Skin, number[]] {
   // One face to a surface: the modeller and an outline both leave some in halves.
   const whole = sets(raw.length), place = places();
   const ends = raw.map((): Vec3[] => []);
@@ -165,10 +165,10 @@ function named(raw: RawFace[], rawEdges: RawEdge[], onePlace = false): Skin {
   const names = nameAll(edges.map((e) => ({ sides: e.sides, beside: inOrder([e.from, e.to].flatMap((p) => meet.get(p)?.faces ?? [])).filter((i) => !e.sides.includes(i)) })));
   const list = edges.map(({ a, b, round: r, curve, sides }, k) => ({ curve, e: { ...names[k]!, a, b, ...(r ? { round: r } : {}), faces: sides.map((i) => called.get(i)!.name) as [string, string] } }));
   const corners = [...meet.values()], cornerNames = nameAll(corners.map((c) => ({ sides: c.faces, beside: [] })));
-  return {
+  return [{
     faces, edges: list.filter((x) => !x.curve).map((x) => x.e), curves: list.filter((x) => x.curve).map((x) => x.e),
     corners: corners.map((c, k) => ({ ...cornerNames[k]!, at: c.at, faces: c.faces.map((i) => called.get(i)!.name) })),
-  };
+  }, raw.map((_, i) => rank.get(whole.top(i))!)];
 }
 
 // ---- outlines: lines and arcs with a word for each
@@ -487,11 +487,12 @@ const ROUND = { CYLINDRE: "cylinder", CONE: "cone", SPHERE: "sphere", TORUS: "to
 /**
  * The faces, edges and corners of a finished solid. drawn: the design's list, so a face has the name its sketch gives the line
  * that made it; without it an outline's lines are numbered, which only a change of the outline itself can shift.
+ * own: for each of the body's own faces in turn, which of these it is a piece of, by its place in faces.
  * shortcut: a loft's and a sweep's own faces, and the small flat ones the fold makes a round corner relief of, are found but only
  * numbered, name them when one can be drawn on.
  */
-export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Skin {
-  if (!part.body) return { faces: [], edges: [], curves: [], corners: [] };
+export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Skin & { own: number[] } {
+  if (!part.body) return { faces: [], edges: [], curves: [], corners: [], own: [] };
   const place = part.bent?.place, room = (v: Vec3) => (place ? toWorld(place, v) : v), way = (v: Vec3) => add(room(v), room([0, 0, 0]), -1);
   const { made, dress, unknown } = part.bent ? { made: bentSurfaces(part.bent, drawn), dress: [], unknown: false } : surfacesOf(part, drawn), on = lookup(made), solid = part.body.faces;
   type Kept = Omit<RawEdge, "sides"> & { middle: Vec3; shape: { isSame(o: never): boolean }; sides: Set<number> };
@@ -535,7 +536,8 @@ export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Ski
   // The modeller's own seam down a round face has that one face on both sides, and is no edge.
   // Nor is a hair the fold of a bent plate leaves, whose ends and middle are one place.
   const hair = (e: Kept) => !!part.bent && gap(e.a, e.b) <= SAME && gap(e.a, e.middle) <= SAME;
-  return named(raw, edges.filter((e) => e.sides.size === 2 && !hair(e)).map(({ shape: _, middle: __, sides, ...e }) => ({ ...e, sides: [...sides] as [number, number] })), !!part.bent);
+  const [skin, own] = named(raw, edges.filter((e) => e.sides.size === 2 && !hair(e)).map(({ shape: _, middle: __, sides, ...e }) => ({ ...e, sides: [...sides] as [number, number] })), !!part.bent);
+  return { ...skin, own };
 }
 
 // ---- plates and members, from the part itself
@@ -554,7 +556,7 @@ function slab(loops: Side[][], t: number, place: Placement): Skin {
       edges.push({ a: at(s.a, 0), b: at(s.a, t), sides: [sides.at(i - 1)!, sides[i]!] });
     });
   }
-  return named(faces, edges);
+  return named(faces, edges)[0];
 }
 
 /** A half-round notch taken out of the straight side its centre is on; the side is left in two. */
@@ -645,7 +647,7 @@ function memberSkin(p: LinearPart): Skin {
     const wall = raw.push({ label: `hole ${k + 1}`, order: WAYS.length + 1, sure: true, loose: true, surface: { kind: "cylinder", centre: at((inTo.deep + outOf.deep) / 2), axis: way, r, hollow: true } }) - 1; // CAD: the middle of the wall
     for (const u of [inTo, outOf]) { const centre = at(u.deep), a = add(centre, side, r); edges.push({ a, b: a, round: { centre, axis: way }, sides: [tops.indexOf(face.top(u.i)), wall] }); }
   });
-  return named(raw, edges);
+  return named(raw, edges)[0];
 }
 
 /**
