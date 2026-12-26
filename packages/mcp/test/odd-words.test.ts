@@ -11,7 +11,7 @@ import { SCHEMA } from "@gerarden-cad/core";
 import { callTool } from "../src/index.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-odd-words-")), REPO = path.resolve(import.meta.dirname, "../../..");
-Object.assign(process.env, { IVALDI_DATA: root, IVALDI_BACKUP: "off" });
+Object.assign(process.env, { IVALDI_DATA: root, IVALDI_BACKUP: "off", BLENDER: path.join(root, "no-blender"), IVALDI_RENDER_QUEUE: path.join(root, "queue") }); // no Blender is there, so no test here can start one
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const ODD = ["__proto__", ...Object.getOwnPropertyNames(Object.prototype).filter((w) => w !== "__proto__")], LONG = "x".repeat(5000), CUT = `${"x".repeat(60)}...`;
@@ -62,7 +62,7 @@ test("a size no bed or table comes in is refused by its name, and no design is w
 });
 
 test("a render's looks and options are held to the lists too", async () => {
-  const file = path.join(root, "plate.json"); // too small for the house framing box, so no render ever starts
+  const file = path.join(root, "plate.json");
   fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Odd", item: "Plate", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [],
     drawn: [{ kind: "plate", name: "Top", stock: "plate 1/4", plane: "front", at: [0, 0, 0], w: 4, h: 4 }] }));
   for (const [word, shown] of [...ODD.map((w) => [w, w]), [LONG, CUT]] as [string, string][]) {
@@ -70,4 +70,14 @@ test("a render's looks and options are held to the lists too", async () => {
     await refused(["render", file, `--${word}`, "x"], `Unknown option --${shown}.`);
   }
   await refused(["render", file, "--look", "walnut=oak,walnut=pine"], 'the look "walnut" is swapped twice');
+  const tool = (...a: string[]) => { const r = spawnSync(process.execPath, [path.join(REPO, "tools/render.ts"), file, ...a], { encoding: "utf8", env: process.env }); return [r.status, r.stdout, r.stderr.split("\n")[0]]; };
+  for (const [argv, words] of [
+    [["--", "x"], "Unknown option --."], [["--", "x", "--__proto__", "x"], "Unknown option --."], [["--"], "Unknown option --."],
+    [["--look", "constructor=oak", "--look", "oak=walnut"], "--look is given twice; give it once."],
+    [["--view", "front", "--view", "front"], "--view is given twice; give it once."], [["--keep", "--keep"], "--keep is given twice; give it once."],
+  ] as [string[], string][]) {
+    await refused(["render", file, ...argv], words);
+    assert.deepEqual(tool(...argv), [2, "", words]);
+  }
+  assert.ok(!fs.existsSync(path.join(root, "queue")), "no render was started");
 });

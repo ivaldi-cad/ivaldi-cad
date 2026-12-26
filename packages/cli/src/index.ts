@@ -1095,13 +1095,14 @@ async function render(rest: string[], o: RunOptions): Promise<Answer> {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (i === at[0] || !a.startsWith("--")) continue;
-    if (a === "--keep" || a === "--mattress") { flags[a.slice(2)] = "yes"; continue; }
+    const name = a.slice(2);
+    if (!RENDER_OPTIONS.includes(name)) throw new Refusal(`Unknown option --${shortened(name)}.\n${usage}`);
+    if (name in flags) throw new Refusal(`${a} is given twice; give it once.\n${usage}`);
+    if (a === "--keep" || a === "--mattress") { flags[name] = "yes"; continue; }
     const v = rest[++i];
     if (v === undefined) throw new Refusal(`${a} needs a value.\n${usage}`);
-    flags[a.slice(2)] = v;
+    flags[name] = v;
   }
-  const unknown = Object.keys(flags).find((k) => !RENDER_OPTIONS.includes(k));
-  if (unknown) throw new Refusal(`Unknown option --${shortened(unknown)}.\n${usage}`);
   const preset = (flags.preset ?? "approval") as Preset;
   if (!R.PRESETS.includes(preset)) throw new Refusal(`No preset "${preset}"; there is: ${R.PRESETS.join(", ")}.`);
   const viewArg = flags.view ?? "all";
