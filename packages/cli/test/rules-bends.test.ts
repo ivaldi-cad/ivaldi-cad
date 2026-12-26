@@ -38,7 +38,7 @@ const rules = async (pos: string[], opt: Record<string, string> = {}, typed?: st
 const opt = { "--by": "Pat", "--why": "our own press" };
 const load = async (s: J) => { const r = await rules(["load", file(s)], opt, s.id); assert.equal(r.exit, 0, r.text); return r; };
 const draft = async (what: string) => rules(["draft", what], opt);
-const approve = async (n: number, typed = NAME) => rules(["approve", String(n)], { "--by": "Sam" }, typed);
+const approve = async (n: number, typed = NAME) => rules(["approve", String(n)], { "--by": "Lee" }, typed);
 const ok = async (argv: string[]) => { const r = await run(argv); assert.equal(r.json.ok, true, `${argv.join(" ")}\n${r.text}`); return r; };
 /** A 12 x 6 plate with a 2 in flange bent square, by command. */
 const plate = async (stock = "sheet 11ga", thick = 0.1196, item = "Bend") => {
@@ -101,7 +101,7 @@ test("a bend row is drafted, shown beside what is on, approved by a person and k
   assert.ok((await rules(["drafts"])).text.startsWith(`1  ${NAME}  ${ROW_WORDS} to ${to}  asked for by Pat`));
   assert.equal(rulesOn(data).bends.rows[0]!.k, 0.45);
   assert.match((await approve(1, "yes")).text, /That is not BENDS\.steel\.0\.1196\. Nothing was approved/);
-  assert.match((await rules(["approve", "1"], { "--by": "Sam" })).text, /takes a person typing at a terminal/);
+  assert.match((await rules(["approve", "1"], { "--by": "Lee" })).text, /takes a person typing at a terminal/);
   const done = await approve(1);
   assert.ok(done.text.includes(`${NAME}  ${ROW_WORDS} to ${to}. The rules on are now test-shop@2.`), done.text); assert.ok(shown.includes(beside));
   assert.equal(rulesOn(data).bends.rows[0]!.inside_r, 0.1875);
@@ -116,7 +116,7 @@ test("a bend row is drafted, shown beside what is on, approved by a person and k
   const tool = TOOLS.find((t) => t.name === "ivaldi_rules")!, asked = await ok(tool.argv({ action: "draft", what: `${NAME}=${ROW_WORDS}`, by: "an AI", why: "a new die" }));
   assert.deepEqual([(asked.json.draft as J).to, rulesOn(data).bends.rows.length], [ROW_WORDS, 1]);
   const h = (await rules(["history", NAME])).json.entries as J[];
-  assert.deepEqual(h.map((e) => [e.to, e.by, e.changes]), [["test-shop@1", "Pat", [{ what: NAME, from: BUILT_IN, to: ROW_WORDS }]], ["test-shop@2", "Sam", [{ what: NAME, from: ROW_WORDS, to }]], ["test-shop@3", "Sam", [{ what: NAME, from: to, to: "waiting" }]]]);
+  assert.deepEqual(h.map((e) => [e.to, e.by, e.changes]), [["test-shop@1", "Pat", [{ what: NAME, from: BUILT_IN, to: ROW_WORDS }]], ["test-shop@2", "Lee", [{ what: NAME, from: ROW_WORDS, to }]], ["test-shop@3", "Lee", [{ what: NAME, from: to, to: "waiting" }]]]);
   assert.ok((await rules(["history"])).text.includes(`\n  ${NAME}  ${to} to waiting`));
 });
 
