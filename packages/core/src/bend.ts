@@ -51,9 +51,16 @@ export function loadBendTable(raw: unknown): BendTable {
   return Object.freeze({ ...(o as unknown as BendTable), rows: Object.freeze(rows) });
 }
 
-/** The row for a material and thickness (within a thousandth of an inch), or a refusal naming both. */
+/** The row for a material and thickness (within a thousandth of an inch), or none. Where two rows fit, neither is picked. */
+export function fittingRow<T extends BendRow>(rows: readonly T[], material: string, t: number): T | undefined {
+  const fit = rows.filter((r) => r.material === material && Math.abs(r.t - t) < 0.001); // CAD: a thousandth of an inch, how close two thicknesses must be to be one row
+  if (fit.length > 1) throw new Refusal(`The bend table has two rows that fit ${material} ${t} in thick, ${fit.map((r) => r.t).join(" and ")}, so its flat size would be a guess. Take out one of them.`);
+  return fit[0];
+}
+
+/** The row for a material and thickness, or a refusal naming both. */
 export function bendRow(table: BendTable, material: string, t: number): BendRow {
-  const row = table.rows.find((r) => r.material === material && Math.abs(r.t - t) < 0.001); // CAD: a thousandth of an inch, how close two thicknesses must be to be one row
+  const row = fittingRow(table.rows, material, t);
   if (!row) throw new Refusal(`The bend table has no row for ${material} ${t} in thick, so its flat size would be a guess. Add the row, or make a test bend.`);
   return row;
 }
@@ -67,6 +74,12 @@ export const bendAllowance = (row: BendRow, deg: number): number => rad(angleOk(
 export const outsideSetback = (row: BendRow, deg: number): number => (row.inside_r + row.t) * Math.tan(rad(angleOk(deg)) / 2);
 /** What two outside legs overshoot the flat by: flat = legA + legB - deduction. */
 export const bendDeduction = (row: BendRow, deg: number): number => 2 * outsideSetback(row, deg) - bendAllowance(row, deg);
+
+/** The K a 90 degree bend deduction comes from: BD = 2 x setback less allowance, solved for K. */
+export const deductionK = (insideR: number, t: number, deduction90: number): number => {
+  const ossb = (insideR + t) * Math.tan(Math.PI / 4); // CAD: a 90 degree bend, half angle 45
+  return (((2 * ossb - deduction90) / (Math.PI / 2)) - insideR) / t;
+};
 
 export interface TestBend { readonly flat: number; readonly legA: number; readonly legB: number; readonly angle?: number; readonly insideR?: number }
 
@@ -101,8 +114,7 @@ export function bendTableFromChart(meta: { name: string; date: string; source: s
     rows: rows.map((r, i) => {
       if ((r.k === undefined) === (r.deduction90 === undefined)) throw new Refusal(`Chart row ${i + 1} (${r.material} ${r.t}) needs a K factor or a bend deduction, not both and not neither.`);
       if (r.k !== undefined) return { material: r.material, t: r.t, inside_r: r.inside_r, k: r.k };
-      const ossb = (r.inside_r + r.t) * Math.tan(Math.PI / 4); // CAD: a 90 degree bend, half angle 45
-      return { material: r.material, t: r.t, inside_r: r.inside_r, k: (((2 * ossb - r.deduction90!) / (Math.PI / 2)) - r.inside_r) / r.t }; // CAD: BD = 2 x setback less allowance, solved for K at 90 degrees
+      return { material: r.material, t: r.t, inside_r: r.inside_r, k: deductionK(r.inside_r, r.t, r.deduction90!) };
     }),
   });
 }

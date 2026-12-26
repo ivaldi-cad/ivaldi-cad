@@ -1,4 +1,4 @@
-import { bendNote, bendRow, type BendTable } from "./bend.ts";
+import { bendNote, bendRow, fittingRow, type BendRow, type BendTable } from "./bend.ts";
 import { EPS } from "./drawn-common.ts";
 import { profile, thinText, tooThin } from "./cut.ts";
 import type { DrawnHole, DrawnNotch, DrawnSlot } from "./drawn.ts";
@@ -6,8 +6,9 @@ import { MIN_WEB, type Web } from "./web.ts";
 import { flatPattern, type CutSheet, type SheetCutout } from "./flat.ts";
 import type { Part } from "./part.ts";
 import { Refusal } from "./refusal.ts";
-import { activeRules } from "./rules/active.ts";
-import type { RuleSet } from "./rules/load.ts";
+import { activeRules, bendsAsPublished } from "./rules/active.ts";
+import { bendName, bendWords } from "./rules/bends.ts";
+import { Waiting, type RuleSet } from "./rules/load.ts";
 import { growth, sheetGeom, type Edge, type Flange } from "./sheet.ts";
 import { STOCK } from "./stock.ts";
 import { decimal } from "./units.ts";
@@ -88,7 +89,16 @@ export function bendClearanceNotes(parts: readonly Part[]) {
     expected: "", parts: cut.map(p => p.id) }] : [];
 }
 
-/** Build all active flanges together. Saved-step replay must supply the built part for an earlier active drawn plate. `later` lips, further down its list, count for the size of the flat and nothing else. */
+/** The row a sheet bends by, and the note its flat carries. A shop's own set has its own rows and never the table's: what it has not given stops here. */
+function rowOf(who: string, t: number, table: BendTable, rules: RuleSet): { row: BendRow; note: string; min?: number | undefined } {
+  if (bendsAsPublished(rules)) return { row: bendRow(table, "steel", t), note: bendNote(table) };
+  const own = fittingRow(rules.bends.rows, "steel", t);
+  if (!own) { const name = bendName({ material: "steel", t }); throw new Waiting(`${who}: ${rules.name} has not given ${name} yet (its own bend row for steel ${t} in thick), and this needs it.`, name); }
+  const { min_flange, ...bent } = own, { material, inside_r, k } = own;
+  return { row: { material, t: own.t, inside_r, k }, min: min_flange, note: `Bend row of ${rules.name} (${rules.id}@${rules.version}), ${material} ${own.t} in thick: ${bendWords(bent)}.` };
+}
+
+/** Build all active flanges together. `table`: the published rows, for the built-in rules alone. Saved-step replay must supply the built part for an earlier active drawn plate. `later` lips, further down its list, count for the size of the flat and nothing else. */
 export function flangePart(base: Part, flanges: readonly (Flange & FaceCuts)[], table: BendTable, rules: RuleSet = activeRules(), later: readonly Flange[] = [], notches: DrawnNotch[] = []) {
   const who = `"${base.name}"`;
   const stock = STOCK.get(base.stock);
@@ -101,7 +111,9 @@ export function flangePart(base: Part, flanges: readonly (Flange & FaceCuts)[], 
   if (base.sheetMetal) throw new Refusal(`${who}: build all flanges together on the unflanged base.`);
   if (flanges.length === 0) throw new Refusal(`${who}: give the plate at least one flange.`);
 
-  const row = bendRow(table, "steel", stock.t);
+  const { row, note, min: shortest } = rowOf(who, stock.t, table, rules);
+  const short = shortest === undefined ? undefined : flanges.find((f) => f.height < shortest - EPS);
+  if (short) throw new Refusal(`${who}: the ${short.edge} flange is ${decimal(short.height)} in high, and ${rules.name}'s shortest for steel ${stock.t} in thick is ${shortest}.`);
   const sheetW = rules.num("LASER_SHEET_W"), sheetL = rules.num("LASER_SHEET_L");
   const fits = (w: number, h: number) => w <= sheetW + EPS && h <= sheetL + EPS;
   const [laterW, laterH] = growth(row, later.filter((l) => !flanges.some((f) => f.edge === l.edge)));
@@ -140,5 +152,5 @@ export function flangePart(base: Part, flanges: readonly (Flange & FaceCuts)[], 
     const web = tooThin(profile({ w: flat.w, h: flat.h, r: 0, holes: [], notches: [], outline: flat.outline }));
     if (web) throw new Refusal(cutMessage(base.name, geom, web, cuts, flanges));
   }
-  return { ...base, sheetMetal: { flat, geom, bendNote: bendNote(table) } };
+  return { ...base, sheetMetal: { flat, geom, bendNote: note } };
 }

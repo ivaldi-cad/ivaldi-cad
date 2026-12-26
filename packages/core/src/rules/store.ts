@@ -9,22 +9,26 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { loadBendTable } from "../bend.ts";
+import published from "../bends.json" with { type: "json" };
 import { Refusal } from "../refusal.ts";
+import { bendsAsPublished } from "./active.ts";
+import { bendName, bendNamed, bendWords, isBendWords, readBendWords, type BendWords } from "./bends.ts";
 import builtIn from "./gerarden.json" with { type: "json" };
 import { GERARDEN } from "./gerarden.ts";
 import { HIDDEN, loadRuleSet, type RuleSet } from "./load.ts";
 import { CHECK_IDS, NUMBER_SCHEMA } from "./schema.ts";
 
 export interface Who { by: string; why: string }
-/** A number, or that it is waiting; for a check, on, off, or not in the shop's file. */
-export type Value = number | "waiting" | "on" | "off" | "left out";
+/** A number, or that it is waiting; a bend row in words, or waiting when the shop has not given it; for a check, on, off, or not in the shop's file. */
+export type Value = number | BendWords | "waiting" | "on" | "off" | "left out";
 export interface Change { what: string; from: Value; to: Value }
 export interface Draft extends Change, Who { n: number; at: string; set: string }
 /** One time the rules changed. draft: the draft that was approved, and who drafted it. */
 export interface Entry extends Who { at: string; from: string; to: string; changes: Change[]; draft?: { n: number; by: string } }
 interface On { set: string; sha256: string }
 interface State { on: On | null; history: Entry[] }
-type Json = Record<string, unknown> & { id: string; version: number; date: string; name: string; numbers: Entries; machines: { laser: Entries; saw: Entries }; rules: { check: string; on: boolean }[] };
+type Json = Record<string, unknown> & { id: string; version: number; date: string; name: string; numbers: Entries; machines: { laser: Entries; saw: Entries }; rules: { check: string; on: boolean }[]; tables?: { BENDS?: { rule: string; status?: string; rows: { material: string; t: number }[] } } };
 type Entries = Record<string, { value?: number; status?: string }>;
 
 const MAX_BYTES = 1_000_000; // CAD: a file size; the built-in set is under 20,000 bytes
@@ -88,7 +92,8 @@ function linesOf(text: string): Map<string, number> {
 }
 /** The path a refusal of the loader starts with, as linesOf has it. What is missing is on no line. */
 function pathIn(said: string, rules: unknown): string {
-  const words = said.replace(/^Rule set[^:]*: /, ""), check = /^rules?:? "([^"]*)"/.exec(words)?.[1], n = /^rules:? entry (\d+)/.exec(words)?.[1];
+  const words = said.replace(/^Rule set[^:]*: /, ""), check = /^rules?:? "([^"]*)"/.exec(words)?.[1], n = /^rules:? entry (\d+)/.exec(words)?.[1], row = /^tables\.BENDS row (\d+)(?: \([^)]*\))? (\w+)/.exec(words);
+  if (row) return `tables.BENDS.rows.${Number(row[1]) - 1}.${row[2]}`;
   if (check !== undefined && Array.isArray(rules)) return `rules.${rules.findLastIndex((r) => (r as { check?: unknown } | null)?.check === check)}`;
   return n ? `rules.${Number(n) - 1}` : /^(?:the section )?"?([^" ]*)/.exec(words)![1]!;
 }
@@ -99,7 +104,8 @@ export function readSet(file: string): { set: RuleSet; json: Json } {
   let set: RuleSet;
   try { set = loadRuleSet(json); } catch (e) {
     if (!(e instanceof Refusal)) throw e;
-    throw onLine(e.message, linesOf(text).get(pathIn(e.message, (json as Partial<Json> | null)?.rules)));
+    const at = linesOf(text), where = pathIn(e.message, (json as Partial<Json> | null)?.rules);
+    throw onLine(e.message, at.get(where) ?? (where.startsWith("tables.") ? at.get(where.slice(0, where.lastIndexOf("."))) : undefined)); // what a bend row has not got is on no line, so the row's own
   }
   const lines = linesOf(text);
   if (set.id === GERARDEN.id) throw onLine(`"${GERARDEN.id}" is the id of the built-in rules. Give your file an id of its own, such as "test-shop".`, lines.get("id"));
@@ -143,14 +149,21 @@ export const rulesOn = (data: string): RuleSet => onNow(data).set;
 /** The kept file of a set that has been on, and its key: a program this one starts reads the same set from them (told.ts). */
 export const toTell = (data: string, set: RuleSet) => ({ IVALDI_RULES_FILE: dir(data, "sets", `${setName(set)}.json`), IVALDI_RULES_KEY: set.key });
 
-/** What a number or a check is in a set now. */
+/** The bend rows a set bends by, by name: its own, or the published ones for the built-in rules. */
+function bendsOf(set: RuleSet): Map<string, BendWords> {
+  if (!bendsAsPublished(set)) return new Map(set.bends.rows.map((r) => [bendName(r), bendWords(r)]));
+  const { name, date, rows } = loadBendTable(published);
+  return new Map(rows.map((r) => [bendName(r), bendWords({ ...r, by: name, date })]));
+}
+/** What a number, a bend row or a check is in a set now. */
 export function valueOf(set: RuleSet, what: string): Value {
+  if (bendNamed(what)) return bendsOf(set).get(what) ?? "waiting";
   if (Object.hasOwn(NUMBER_SCHEMA, what)) { const e = set.entry(what); return e.status === "waiting" ? "waiting" : e.value; }
   const r = set.rule(what);
   return r ? (r.on ? "on" : "off") : "left out";
 }
-/** Every number and check that differs between two sets. */
-export const differences = (a: RuleSet, b: RuleSet): Change[] => [...Object.keys(NUMBER_SCHEMA), ...CHECK_IDS]
+/** Every number, bend row and check that differs between two sets. */
+export const differences = (a: RuleSet, b: RuleSet): Change[] => [...Object.keys(NUMBER_SCHEMA), ...new Set([...bendsOf(a).keys(), ...bendsOf(b).keys()]), ...CHECK_IDS]
   .map((what) => ({ what, from: valueOf(a, what), to: valueOf(b, what) })).filter((c) => c.from !== c.to);
 
 /** Does the writing. What the disk will not take is said in words: what was on is on still, since that is the last thing written. */
@@ -228,7 +241,13 @@ function changed(data: string, { set, json }: { set: RuleSet; json: Json }, what
   const used = readState(data).history.flatMap((e) => { const [id, n] = e.to.split("@"); return id === next.id ? [Number(n)] : []; });
   next.version = Math.max(next.id === set.id ? set.version : 0, ...used) + 1;
   next.date = localTime(new Date().toISOString()).slice(0, "2026-12-24".length);
-  if (Object.hasOwn(NUMBER_SCHEMA, what)) {
+  const sheet = bendNamed(what);
+  if (sheet) {
+    if (to !== "waiting" && !isBendWords(to)) throw new Refusal(`${what} is a bend row, so it takes a row in words or "waiting".`);
+    const table = ((next.tables ??= {}).BENDS ??= { rule: "", rows: [] }), at = table.rows.findIndex((r) => r.material === sheet.material && r.t === sheet.t), row = to === "waiting" ? [] : [readBendWords(what, to)];
+    delete table.status;
+    if (at < 0) table.rows.push(...row); else table.rows.splice(at, 1, ...row);
+  } else if (Object.hasOwn(NUMBER_SCHEMA, what)) {
     const { section } = NUMBER_SCHEMA[what]!, e = (section === "numbers" ? next.numbers : next.machines[section])[what]!;
     if (typeof to !== "number" && to !== "waiting") throw new Refusal(`${what} is a number, so it takes a value or "waiting".`);
     delete e.value; delete e.status;
@@ -244,8 +263,8 @@ function changed(data: string, { set, json }: { set: RuleSet; json: Json }, what
 }
 
 /** Writes down a change someone asks for. Nothing it says is on until a person approves it. */
-export function addDraft(data: string, what: string, to: Value, who: Who): Draft {
-  const now = onNow(data), from = valueOf(now.set, what);
+export function addDraft(data: string, what: string, asked: Value, who: Who): Draft {
+  const now = onNow(data), from = valueOf(now.set, what), to = bendNamed(what) && typeof asked === "string" && asked !== "waiting" ? bendWords(readBendWords(what, asked)) : asked; // a row is kept as it is always written
   if (from === to) throw new Refusal(`${what} is already ${to} in ${now.set.name}'s rules.`);
   changed(data, now, what, to); // refuses now what could not be approved later
   const words = person(who), folder = dir(data, "drafts");
@@ -258,8 +277,8 @@ export function addDraft(data: string, what: string, to: Value, who: Who): Draft
   });
 }
 const draftNumbers = (data: string): number[] => fs.existsSync(dir(data, "drafts")) ? fs.readdirSync(dir(data, "drafts")).filter((f) => /^\d+\.json$/.test(f)).map((f) => Number.parseInt(f)).sort((a, b) => a - b) : [];
-const isWhat = (x: unknown): x is string => typeof x === "string" && (Object.hasOwn(NUMBER_SCHEMA, x) || CHECK_IDS.includes(x));
-const isValue = (x: unknown): x is Value => (typeof x === "number" && Number.isFinite(x)) || ["waiting", "on", "off", "left out"].includes(x as string);
+const isWhat = (x: unknown): x is string => typeof x === "string" && (Object.hasOwn(NUMBER_SCHEMA, x) || CHECK_IDS.includes(x) || (!!bendNamed(x) && bendName(bendNamed(x)!) === x));
+const isValue = (x: unknown): x is Value => (typeof x === "number" && Number.isFinite(x)) || ["waiting", "on", "off", "left out"].includes(x as string) || isBendWords(x);
 
 /** One draft as it is written. */
 export function readDraft(data: string, n: number): Draft {
@@ -281,7 +300,7 @@ const idOf = (name: string) => name.split("@")[0]!;
 const madeFrom = (s: State, set: string): string[] => s.history.reduceRight((from, e) => (e.draft && e.to === from.at(-1) ? [...from, e.from] : from), [set]);
 
 /** What a person types to approve a change: the rule's code, or the number's own name where the shop gives it no code. */
-export const codeToType = (set: RuleSet, what: string): string => (Object.hasOwn(NUMBER_SCHEMA, what) ? set.entry(what).rule : set.rule(what)?.code) || what;
+export const codeToType = (set: RuleSet, what: string): string => (bendNamed(what) ? set.bends.rule : Object.hasOwn(NUMBER_SCHEMA, what) ? set.entry(what).rule : set.rule(what)?.code) || what;
 
 /** Approves the draft the person was shown. typed: what they typed. Only a command with a person at it calls this. */
 export function approveDraft(data: string, shown: Draft, by: string, typed: string): Entry {
@@ -294,7 +313,8 @@ export function approveDraft(data: string, shown: Draft, by: string, typed: stri
     if (from !== d.from) throw new Refusal(`Draft ${d.n} changes ${d.what} from ${d.from}, but it is ${from} now. Nothing was approved. Draft it again.`);
     const code = codeToType(now.set, d.what);
     if (typed.trim() !== code) throw new Refusal(`That is not ${code}. Nothing was approved.`);
-    return putOn(data, s, changed(data, now, d.what, d.to).json, setName(now.set), { ...person({ by, why: d.why }), changes: [{ what: d.what, from, to: d.to }], draft: { n: d.n, by: d.by } });
+    const next = changed(data, now, d.what, d.to), also = differences(now.set, next.set).filter((c) => c.what !== d.what); // the published bend rows, when the built-in rules become the shop's own
+    return putOn(data, s, next.json, setName(now.set), { ...person({ by, why: d.why }), changes: [{ what: d.what, from, to: d.to }, ...also], draft: { n: d.n, by: d.by } });
   });
 }
 

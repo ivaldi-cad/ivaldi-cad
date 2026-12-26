@@ -43,9 +43,9 @@ test("not a set, or an unknown format", () => {
   refused(() => loadRuleSet([]), "Rule set", /parsed JSON object/);
   bad((s) => { s.format = "ivaldi-rules@2"; }, "format", /Ivaldi CAD reads ivaldi-rules@1/);
 });
-test("a section this version does not read yet: extends, tables, stock, members, words, machines.brake", () => {
+test("a section this version does not read yet: extends, a table that is not the bend rows, stock, members, words, machines.brake", () => {
   bad((s) => { s.extends = "gerarden@1"; }, '"extends"', /does not read/);
-  bad((s) => { s.tables = {}; }, '"tables"', /does not read/);
+  bad((s) => { s.tables = { SLIDE_BLANKS: {} }; }, "tables.SLIDE_BLANKS", /does not read/);
   bad((s) => { s.stock = []; }, '"stock"', /does not read/);
   bad((s) => { s.members = {}; }, '"members"', /does not read/);
   bad((s) => { s.words = {}; }, '"words"', /does not read/);
