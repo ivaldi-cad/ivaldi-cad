@@ -31,6 +31,11 @@ export function fileLimit(source) {
  * or a file to open: the text of one, or the tests' maker of them (packages/brep/test/outside-files.ts).
  */
 export const isQuiet = (file, source) => !/browser|playwright|chromium|renderCover|blender|time-?out|time limit|performance|\bDate\.now\b|hrtime|cpuUsage|setTimeout|setInterval|\btimers?\b|\bdelay\b|openStep|readBought|readAll|outside-files|ISO-10303/i.test(file + source);
+/**
+ * A test file that holds a stopwatch: it takes one reading of a clock from another, or times a fixed piece of work (step GP3h).
+ * In the quick job it has the machine to itself. One that waits until a moment, writes a date or only makes a clock stand still does not.
+ */
+export const isTimed = (source) => /\bfixedWork\(|\b(?:performance|Date)\.now\(\) - [a-z]|\bcpuUsage\(\w|\bhrtime(?:\.bigint\(|\(\w)/.test(source);
 /** Where a quiet file looks for its browser. Playwright's error shows this path, and it says what to do. */
 export const NO_PAGE = "/this-test-file-draws-a-page/so-say-browser-in-a-comment-in-it";
 
