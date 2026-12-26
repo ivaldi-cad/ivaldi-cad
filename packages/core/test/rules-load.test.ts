@@ -23,6 +23,7 @@ const loads = (change: (s: J) => void) => { const s = set(); change(s); return l
 test("Gerarden's set loads, with R32 on two checks (legs.floor and carcass.toe)", () => {
   const g = loadRuleSet(gerarden, sources);
   assert.deepEqual([g.id, g.version, g.date, g.name, g.keys().length], ["gerarden", 4, "2026-12-24", "Gerarden Fabrication", 148]);
+  assert.equal(g.key, "gerarden@4 1cxhvbasq2mam"); // what is kept from a build is found by it: it changes with the rules and with nothing else
   assert.deepEqual(g.rule("legs.floor"), { check: "legs.floor", code: "R32", name: "Legs to the floor", on: true });
   assert.equal(g.rule("carcass.toe")!.code, "R32");
   assert.deepEqual([g.num("TOE"), g.num("SAW_KERF"), g.machine("saw").STICK_LENGTH!.value, g.entry("CASTER_H").status], [2, 0.125, 288, "to-confirm"]);
@@ -43,9 +44,9 @@ test("not a set, or an unknown format", () => {
   refused(() => loadRuleSet([]), "Rule set", /parsed JSON object/);
   bad((s) => { s.format = "ivaldi-rules@2"; }, "format", /Ivaldi CAD reads ivaldi-rules@1/);
 });
-test("a section this version does not read yet: extends, tables, stock, members, words, machines.brake", () => {
+test("a section this version does not read yet: extends, a table that is not the bend rows, stock, members, words, machines.brake", () => {
   bad((s) => { s.extends = "gerarden@1"; }, '"extends"', /does not read/);
-  bad((s) => { s.tables = {}; }, '"tables"', /does not read/);
+  bad((s) => { s.tables = { SLIDE_BLANKS: {} }; }, "tables.SLIDE_BLANKS", /does not read/);
   bad((s) => { s.stock = []; }, '"stock"', /does not read/);
   bad((s) => { s.members = {}; }, '"members"', /does not read/);
   bad((s) => { s.words = {}; }, '"words"', /does not read/);
