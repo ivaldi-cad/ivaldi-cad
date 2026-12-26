@@ -20,6 +20,7 @@ import { BarMenu } from "./menu.tsx";
 import { Over } from "./over.tsx";
 import { FAR, Pane } from "./panes.tsx";
 import { useScreen, type Live, type Screen } from "./screen.ts";
+import { NEXT } from "./shapes.ts";
 import { Pictures, ShopFiles, WhatChanged } from "./shop.tsx";
 import type { Go } from "./switch.ts";
 import { Timeline } from "./timeline.tsx";
@@ -32,8 +33,7 @@ import { Whole } from "./whole.tsx";
 /** What to do next with the tool in hand. */
 function next({ doing }: Screen): string {
   if (doing?.kind === "plane") return "Pick Ground, Front or Right, or a flat face, to draw on. Arrow keys step through them.";
-  if (doing?.kind !== "sketch") return "";
-  return { line: "Click where the line starts, then each corner. Or type the place, the length and the angle.", rect: "Click one corner, then the other. Or type the place and the sizes.", circle: "Click the middle, then how far across. Or type them.", none: "Click a line to see its sizes. Finish sketch goes back to the model." }[doing.shape ?? "none"];
+  return doing?.kind === "sketch" ? NEXT[doing.shape ?? "none"] : "";
 }
 
 /** One line of plain words under the view: a problem first, then what was just said, then what the screen is doing. */

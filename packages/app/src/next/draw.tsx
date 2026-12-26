@@ -6,7 +6,7 @@
 import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnPlate, DrawnRevolve, DrawnShell, DrawnStep } from "@gerarden-cad/core/drawn";
 import { isFromSketch, planeFrame, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { Refusal } from "@gerarden-cad/core/design";
-import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { checkSketch, type DrawnSketch } from "@gerarden-cad/core/sketch";
 import { sketchOnFace } from "@gerarden-cad/core/sketch-face";
 import { addLock, newSketch } from "@gerarden-cad/core/sketch-tools";
 import { decimal } from "@gerarden-cad/core/units";
@@ -14,14 +14,14 @@ import { needs } from "@gerarden-cad/core/words/tools";
 import { differs, editor, sizedStep } from "../editing.ts";
 import { newFrame } from "../member.ts";
 import { changed, isWood, noRepeat, patternHeld, putOnFace, SAY, type Cut, type PickedOn } from "../plate.ts";
-import { nextSketchName, solve } from "../sketcher.tsx";
+import { fightingOn, nextSketchName, oldArcs, solve, type Solved } from "../sketching.ts";
 import { applyPreview, hasCircles, isBoxStep, EDGE_AXES, isNewPart, isSolid, newCombine, newEdges, newShell, NO_SHELL_TARGET, noResult, placeBefore, profilesOf, rowDirections, rowFields, shellTargets, solidLabel, solidResult, withRow, type ReplayStep, type SolidStep } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
 import type { FaceHit, View } from "../viewer.ts";
 import { at3, onFlat, type Flat, type P2, type P3 } from "./page.ts";
 import { EMPTY, type How, type Live, type Screen } from "./screen.ts";
-import { hangsWith, looseLocks, outlines, withShape, without, type Shape } from "./shapes.ts";
-import { showThick } from "./size.ts";
+import { hangsWith, looseLocks, outlines, withPoint, withShape, without, type Shape } from "./shapes.ts";
+import { showSize, showThick } from "./size.ts";
 import type { OldPlace } from "./switch.ts";
 
 export type Pull = ReplayStep;
@@ -66,6 +66,11 @@ function swap(c: Ctx, name: string, now: DrawnSketch | null, group?: object): vo
 const add = (c: Ctx, step: DrawnStep, group?: object) => c.setDrawnDraft(steps(c).toSpliced(c.rolled ?? c.drawn.length, 0, step) as Drawn[], undefined, group);
 const stepName = (c: Ctx, word: string) => { let n = 1; while (steps(c).some((d) => d.name.toLowerCase() === `${word} ${n}`.toLowerCase())) n++; return `${word} ${n}`; };
 
+/** One question to the solver. An answer that the design could not hold, such as a point a mile off, is a refusal in the same words as anywhere (E40). */
+async function solved(...q: Parameters<typeof solve>): Promise<Solved | string> {
+  const a = await solve(...q);
+  try { if (typeof a !== "string" && a.status === "solved") checkSketch(`"${a.sketch.name}"`, a.sketch as unknown as Record<string, unknown>); return a; } catch (e) { if (!(e instanceof Refusal)) throw e; return e.message; }
+}
 /** What a refusal is about: a box of a sketch by its key. Of the sketch as a whole it is the name alone. */
 export const sizeKey = (sketch: string, box = "") => `${sketch}\n${box}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -95,6 +100,7 @@ function due(live: Live, name: string) {
  * goes now, not when the answer comes: that may be after a refusal nobody has read yet (step S12).
  */
 export function change(c: Ctx, s: Screen, was: DrawnSketch, how: How): DrawnSketch {
+  if (s.live.pull?.name === was.name) was = land(s, s.live.pull) ?? was; // what was done first is done first
   const now = how.make(was);
   s.hush((of) => !!of && of !== how.of && of !== was.name);
   if (same(now, was)) return was;
@@ -136,18 +142,23 @@ export function settle(s: Screen, shown = true): void {
 async function answer(live: Live, { k, on, i }: NonNullable<ReturnType<typeof due>>, stop: AbortController): Promise<void> {
   const { name } = k, { owed, out } = live, o = owed.get(k)!;
   let asked = k;
-  if (i) try { asked = o.make(on); } catch (e) { if (!(e instanceof Refusal)) throw e; } // as it stands, then
-  const a = await solve(asked, undefined, stop);
+  if (o.pull) asked = on; else if (i) try { asked = o.make(on); } catch (e) { if (!(e instanceof Refusal)) throw e; } // as it stands, then
+  const a = (o.pull?.on === on && await o.pull.rest) || await solved(asked, o.pull && { point: o.pull.point, to: o.pull.to }, stop);
   if (out.get(name)?.stop !== stop) return; // dropped
   out.delete(name);
   const now = due(live, name), { c } = live, s = live.s!;
   if (now?.k === k && now.on === on && !c.saving) {
-    const { all } = now, fits = typeof a !== "string" && a.status === "solved" ? a : null;
+    const { all } = now, wrong = typeof a !== "string" && a.status !== "solved" ? a : null, fits = typeof a !== "string" && (!wrong || o.stays || o.was === k) ? a : null;
+    const red = (of: DrawnSketch, back: boolean) => (wrong ? { ids: wrong.fights, on: fightingOn(asked, wrong.fights), of, back } : undefined);
+    if (fits) o.pull?.said(fits.sketch);
     if (fits && i < all.length - 1) o.part = { on, made: fits.sketch };
     else if (fits) {
-      swap(c, name, o.done = same(fits.sketch, k) ? k : fits.sketch, o.group);
+      // A sketch that was only opened stays as its file has it: an old arc goes to its size with the first change, not before (sketching.ts, oldArcs).
+      swap(c, name, o.done = o.was === k || same(fits.sketch, k) ? k : fits.sketch, o.group);
       if (live.doing?.kind === "sketch" && live.doing.name === name) s.good.current = o.done;
-      s.setDoing((d) => (d?.kind === "sketch" && d.name === name ? { ...d, dof: fits.dof, loose: fits.loose } : d));
+      const fights = red(o.done, false);
+      s.setDoing((d) => (d?.kind === "sketch" && d.name === name ? { ...d, dof: fits.dof, loose: fits.loose, fights, locks: d.locks || (!!fights?.ids.length && !d.shape) } : d));
+      if (wrong) s.say(`${o.what}: ${wrong.message}`, true, o.of);
     } else {
       const gone = all.filter((x, j) => x === o || (j < i && o.typed && x.typed === o.typed)), later = all.slice(all.indexOf(gone[0]!));
       let at = on;
@@ -160,11 +171,84 @@ async function answer(live: Live, { k, on, i }: NonNullable<ReturnType<typeof du
         swap(c, name, at = now, n.group);
       });
       if (live.doing?.kind === "sketch" && live.doing.name === name) s.good.current = on;
+      const fights = red(at, true);
+      s.setDoing((d) => (d?.kind === "sketch" && d.name === name ? { ...d, fights } : d));
       s.say(`${o.what}${o.was === k ? ":" : typeof a === "string" ? " was taken back." : " does not fit the others, so it was taken back."} ${typeof a === "string" ? a : a.message}`, true, o.of);
     }
   }
   await null; // the page is drawn again by then, so live.c is the design as it is now
   settle(live.s!);
+}
+/**
+ * A point in the hand: of which sketch, the sketch it was taken in (was), as the solver left it since (now), where it goes next
+ * (to), and the solver's work on it. The drawing alone shows it on its way (show); the design takes it once, when it is let go
+ * of (land), so a move costs no more than the drawing. design: the one it was begun in, as another can hold the very same sketch. over: nothing more comes of it here.
+ */
+export interface Grab { name: string; point: string; design?: object; typed?: boolean; show?: (now: Solved | null) => void; to?: P2 | undefined; asked?: P2 | undefined; was?: DrawnSketch; now?: Solved; busy?: boolean; rest?: Promise<Solved | string | null>; over?: boolean }
+/** Pulls a point, and the sketch follows as far as its locks let it. One question at a time: the last place the hand reached is asked for when the one before is back. */
+export function pull(s: Screen, g: Grab, to: P2): void {
+  g.to = to;
+  g.design ??= s.live.design;
+  s.live.pull = g;
+  if (!g.busy) g.rest = follow(s, g);
+}
+/** Gives back the last answer; null when it was let go of before the sizes that were typed first had theirs. */
+async function follow(s: Screen, g: Grab): Promise<Solved | string | null> {
+  const { live } = s;
+  let a: Solved | string | null = null;
+  g.busy = true;
+  while (!g.was && waits(live, g.name).length) { if (g.over) return null; await new Promise((r) => setTimeout(r, 20)); } // CAD: milliseconds; a size that was just typed comes first
+  if (g.design !== live.design) return null;
+  g.was ??= sketchOf(live.c, g.name);
+  while (g.was && g.to) {
+    const from = g.now?.sketch ?? g.was;
+    g.asked = g.to; g.to = undefined;
+    a = await solved(from, { point: g.point, to: g.asked });
+    if (typeof a === "string" || a.status !== "solved") { if (!g.over) s.say(`${g.name}: ${typeof a === "string" ? a : a.message}`, true, g.name); g.to = undefined; break; }
+    g.now = a;
+    if (!g.over) g.show?.(a);
+  }
+  g.asked = undefined;
+  g.busy = false;
+  return a;
+}
+/** Lets go of the pull, and the sketch is as it was before it. */
+export function drop(s: Screen, g: Grab): void {
+  g.over = true; g.to = undefined; s.live.pull = null;
+  g.show?.(null);
+}
+/**
+ * The pull is let go of: the design takes it, in one step of Undo, and gives back the sketch as it is then. When its last answer
+ * is still on its way, it waits in the line of changes like a typed size (settle), so what is done next comes after it.
+ */
+export function land(s: Screen, g: Grab): DrawnSketch | undefined {
+  const { live } = s, { name, point } = g, cur = sketchOf(live.c, name), to = g.to ?? g.asked, last = g.now;
+  if (g.over) return cur;
+  g.over = true; live.pull = null;
+  g.show?.(null);
+  if (g.design !== live.design || !cur || (g.was && !same(cur, g.was))) { // another design, or undone since (E48)
+    if (to || last) s.say(`The pull of ${point} in ${name} was not kept: that sketch is not open as it was any more.`, true);
+    return cur;
+  }
+  const said = (made: DrawnSketch) => {
+    const [a, b] = [cur.points[point]!, made.points[point]!];
+    if (same(a, b)) s.say(`${point} is held by its locks, so it stays where it is.`);
+    else if (g.typed && Math.hypot(b[0] - to![0], b[1] - to![1]) > NEAR) s.say(`${point} is held by its locks, so it went as far as they let it: ${showSize(b[0])}, ${showSize(b[1])}.`);
+  };
+  if (to) {
+    const at = (k: DrawnSketch) => withPoint(k, point, to), now = at(last?.sketch ?? cur);
+    if (same(now, cur)) return cur;
+    live.owed.set(now, { of: name, what: `Pulling ${point}`, needs: [point], make: at, was: cur, group: {}, pull: { point, to, on: cur, rest: g.rest!, said } });
+    swap(live.c, name, now, live.owed.get(now)!.group);
+    return now;
+  }
+  if (!last) return cur;
+  said(last.sketch);
+  if (same(last.sketch, cur)) return cur;
+  s.good.current = last.sketch;
+  swap(live.c, name, last.sketch, {});
+  s.setDoing((d) => (d?.kind === "sketch" && d.name === name ? { ...d, dof: last.dof, loose: last.loose } : d));
+  return last.sketch;
 }
 /** A change that a rule of the sketch itself refuses says so, and changes nothing. */
 export function tryTo(s: Screen, make: () => void): void {
@@ -175,11 +259,12 @@ export function tryTo(s: Screen, make: () => void): void {
 export async function fixSizes(c: Ctx, s: Screen): Promise<void> {
   if (s.doing?.kind !== "sketch") return;
   const { name } = s.doing, turn = ++s.asked.current;
+  if (s.live.pull) { land(s, s.live.pull); await null; }
   s.hush((of) => !!of && of !== name);
   while (s.live.out.has(name)) await new Promise((r) => setTimeout(r, 50)); // CAD: milliseconds; the sizes just typed come first
   const k = sketchOf(s.live.c, name);
   // Null when the answer came too late: this was asked again, or k is not what the design holds any more (E48).
-  const ask = async (q: DrawnSketch) => { const a = await solve(q); return turn === s.asked.current && sketchOf(s.live.c, name) === k ? a : null; };
+  const ask = async (q: DrawnSketch) => { const a = await solved(q); return turn === s.asked.current && sketchOf(s.live.c, name) === k ? a : null; };
   const first = k && await ask(k);
   if (!first) return;
   if (typeof first === "string" || first.status !== "solved") return s.say(`${name}: ${typeof first === "string" ? first : first.message}`, true, name);
@@ -219,13 +304,23 @@ function open(c: Ctx, s: Screen, k: DrawnSketch, shape: Shape | null, fresh: boo
   c.setSelected(null); s.pick({});
   s.live.hand = EMPTY;
   s.set({ row: "Sketch" });
-  s.setDoing({ kind: "sketch", name: k.name, shape, dof: fresh ? 0 : null, loose: [], fresh });
+  // What an older version drew at half its size is said before anything of it can move.
+  const saved = (c.savedDrawn as DrawnStep[]).find((d): d is DrawnSketch => d.kind === "sketch" && d.name === k.name);
+  s.setDoing({ kind: "sketch", name: k.name, shape, dof: fresh ? 0 : null, loose: [], fresh, locks: oldArcs(k, saved).length > 0 });
   s.hush((of) => !!of?.startsWith(sizeKey(k.name)));
   lookAt(c, k);
 }
+/** The drawing, for a hand on the keys: the button that steps through its points and lines (sketch.tsx, Marks). */
+export const onMarks = () => document.querySelector<HTMLElement>(".floats .mark button");
+/** Opens the card of the locks of the sketch that is open, with the hand on the drawing, or closes it. */
+export function toggleLocks(s: Screen): void {
+  if (s.doing?.kind !== "sketch") return;
+  s.setDoing({ ...s.doing, shape: null, locks: !s.doing.locks });
+  if (!s.doing.locks) s.live.c.focusLater(onMarks);
+}
 /** Draw with a tool: in the sketch that is open, else in a new one, where the hand says. */
 export function drawWith(c: Ctx, s: Screen, shape: Shape | null): void {
-  if (shape && s.doing?.kind === "sketch") { s.setDoing({ ...s.doing, shape: s.doing.shape === shape ? null : shape }); return; }
+  if (shape && s.doing?.kind === "sketch") { s.setDoing({ ...s.doing, shape: s.doing.shape === shape ? null : shape, locks: false }); return; }
   leave(c, s, (c, s) => {
     const face = s.face;
     stop(c, s);
@@ -501,10 +596,10 @@ function openStep(c: Ctx, s: Screen, name: string): void {
 export const oldStep = (name: string): OldPlace => ({ press: `.timeline button[data-step=${JSON.stringify(name)}]` });
 /** In a sketch: takes out the picked shape, all that hangs together with it. */
 export function removeShape(c: Ctx, s: Screen): void {
-  const d = s.doing?.kind === "sketch" ? s.doing : null, k = d && sketchOf(c, d.name), item = d?.item;
+  const d = s.doing?.kind === "sketch" ? s.doing : null, k = d && sketchOf(c, d.name), item = d?.picked?.find((id) => k?.items[id]);
   if (!d || !k) return;
-  if (!item || !k.items[item]) return s.say("Click a line of the shape first, then press Delete.");
-  s.setDoing({ ...d, item: undefined });
+  if (!item) return s.say("Click a line of the shape first, then press Delete.");
+  s.setDoing({ ...d, picked: [] });
   change(c, s, k, { of: sizeKey(k.name, "delete"), what: "Delete", needs: [item], make: (k) => without(k, hangsWith(k, item)) });
 }
 /** Shows the design as it stood after this many steps, or whole again. */

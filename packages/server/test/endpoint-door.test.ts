@@ -1,5 +1,5 @@
 // Step 2.12: who the three addresses for our own programs answer, how much one may ask, and who waits. The answers themselves are
-// in endpoint.test.ts and endpoint-shop.test.ts. A question that takes too long, breaks or eats memory is a stand-in thread's.
+// in endpoint.test.ts and endpoint-shop.browser.test.ts. A question that takes too long, breaks or eats memory is a stand-in thread's.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -143,6 +143,30 @@ test("over 2 MB is refused at once, by the length it states too, and closing the
   }
 });
 
+test("one refused before all of it came still gets the answer, on a line it said it would close too, and one that never sends the rest is cut off", async () => {
+  // Sends all it has and only then reads, as a program may. A line closed while more is coming is reset, and the answer goes with it.
+  const slow = (p: string, connection: string) => new Promise<string>((ok, no) => {
+    const c = net.connect(s.port, "127.0.0.1").on("error", (e) => no(new Error(`${p}, Connection: ${connection}: ${e.message}`))), piece = Buffer.alloc(1 << 17, "x");
+    c.pause().on("connect", async () => {
+      c.write(`${[`POST ${p} HTTP/1.1`, "Host: 127.0.0.1", `Connection: ${connection}`, "Content-Type: application/json", `Authorization: Bearer ${KEY}`, `Content-Length: ${24 * piece.length}`].join("\r\n")}\r\n\r\n`);
+      for (let i = 0; i < 24; i++) { await pause(5); c.write(piece); }
+      let text = "";
+      c.on("data", (b) => { text += b; if (text.endsWith("}")) { ok(text); c.destroy(); } }).on("end", () => ok(text)).resume();
+    });
+  });
+  for (const p of [...OURS, "/api/bed"]) for (const connection of ["close", "keep-alive"]) assert.match(await slow(p, connection), /^HTTP\/1\.1 413 [^]*That is too big to be a [^]*\}$/, `${p} ${connection}`);
+  const x = await serve({ readMs: 300 });
+  try {
+    const t0 = performance.now(), c = net.connect(x.port, "127.0.0.1"), gone = new Promise((ok) => c.on("error", () => {}).on("close", ok));
+    let text = "";
+    c.on("data", (b) => { text += b; }).write(`${head("/api/design", "x".repeat(3 << 20), ["Host: 127.0.0.1", "Connection: close", "Content-Type: application/json", `Authorization: Bearer ${KEY}`]).join("\r\n")}\r\n\r\n{`);
+    await gone;
+    assert.match(text, /^HTTP\/1\.1 413 /);
+    assert.ok(performance.now() - t0 < 5000, "it did not wait for the rest");
+    assert.equal((await x.ask("design", { design: PICKET })).status, 200, "and the next is answered");
+  } finally { x.server.close(); }
+});
+
 test("what a customer's page may ask is as it was: no address of theirs takes a design or an instruction, and no answer says what is the shop's", async () => {
   const settings = { size: "king", finish: "black" };
   const theirs = (p: string, body: object | undefined, method = "POST") => send(s.port, p, body && JSON.stringify(body), { authorization: "", origin: "http://localhost:3000" }, method);
@@ -220,10 +244,12 @@ test("E37: no name in a request leads out of its folder: nothing is read there, 
     const r = await s.ask("design", { design: bought({ name: "secret.step", sha256 }) });
     assert.deepEqual([r.status, /64 letters, 0 to 9 and a to f/.test(r.json.refusal)], [422, true], `${sha256}: ${r.text.slice(0, 300)}`);
   }
-  for (const name of [secret, "../secret.step"]) {
+  // The words name the first letter that may not be in a name: in a whole path that is "/" on Linux and Mac, and on Windows the ":" after the drive letter.
+  const folder = /^"name" has a "\/", which would make it a folder path/, drive = /^"name" has a ":", which Windows does not allow in a file name/;
+  for (const [name, why] of [[secret, /^[a-z]:/i.test(secret) ? drive : folder], ["../secret.step", folder]] as const) {
     const r = await s.ask("design", { design: bought({ name, sha256: "b".repeat(64) }) });
     assert.equal(r.status, 422, r.text.slice(0, 300));
-    assert.match(r.json.refusal, /^"name" has a "\/", which would make it a folder path/);
+    assert.match(r.json.refusal, why);
   }
   for (const [words, why] of [
     [["open", secret, "name=Part"], /^"open" is not taken here/], [["bought", "change", "Part", `file=${secret}`], /./], [["set", secret], /./], [["plate", "add", secret], /./], [["sketch", "add", "S", `file=${secret}`], /./],

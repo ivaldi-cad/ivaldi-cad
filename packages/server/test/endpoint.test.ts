@@ -1,5 +1,5 @@
 // Step 2.12: any program of ours on this computer sends a design, or instructions, and gets what the commands say of it. Each
-// answer here is held against the command itself, asked the same thing. The shop files are in endpoint-shop.test.ts, and who is
+// answer here is held against the command itself, asked the same thing. The shop files are in endpoint-shop.browser.test.ts, and who is
 // kept out, what is too much and who waits in endpoint-door.test.ts.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
