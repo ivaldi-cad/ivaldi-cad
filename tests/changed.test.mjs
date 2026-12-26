@@ -143,6 +143,12 @@ test("the document readers that are light whatever they weigh read a document, a
   assert.equal(isHeavy("packages/mcp/test/mcp.test.ts", { "packages/mcp/test/mcp.test.ts": 10 }, "// a time limit"), true, "any other file of 10 s is heavy");
 });
 
+test("a test file that opens a browser through the program it tests is heavy at any weight: the light job has no browser", () => {
+  // Found by running each file that only its weight kept heavy with no browser to be found (26 Dec 2026): a refresh of the weights had made solid-tools light.
+  for (const f of ["packages/cli/test/cli.test.ts", "packages/cli/test/drawn-changes.test.ts", "packages/cli/test/hardening.test.ts", "packages/cli/test/rules-held.test.ts", "packages/cli/test/shop-async.test.ts", "packages/cli/test/solid-files.test.ts",
+    "packages/cli/test/stuck-doors.test.ts", "packages/drawings/test/long-notes.test.ts", "packages/mcp/test/solid-tools.test.ts", "packages/server/test/shop.test.ts", "tests/compare-renders.test.mjs"]) assert.equal(isHeavy(f, { [f]: 1 }, read(f)), true, f);
+});
+
 test("a quiet file is heavy by what it takes of the clock, as the groups count it: three go at once, so 26 s is under 10", () => {
   const f = "packages/geom/test/a.test.ts", heavy = (seconds, source) => isHeavy(f, { [f]: seconds }, source);
   assert.deepEqual([heavy(26, ""), heavy(27, "")], [false, true]);

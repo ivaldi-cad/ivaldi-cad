@@ -19,4 +19,5 @@
   - [x] The rule in `docs/HOW-WE-WORK.md` says how the file is refreshed
   - [x] A test file that reads a document stays with the light tests when its weight passes 10 seconds, and a check names the next one
   - [x] A quiet test file counts as heavy by the clock, not by its own seconds, so 18 quick ones stay with the light tests
+  - [x] The 11 test files that open a browser through the program they test are heavy by name, whatever they weigh
   - [x] Main leaves the Windows jobs to the merge run that passed them, and its page gives the address of that run, which keeps the installers

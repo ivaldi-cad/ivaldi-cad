@@ -203,9 +203,10 @@ export function changedFiles(event, cwd = ROOT) {
 // browser or build the app under another name. A new one not listed fails the quick job, which has no browser.
 const HEAVY = new Set([
   "packages/app/test/build.test.ts", "packages/app/test/preview.test.ts", "packages/app/test/tools.test.ts",
-  "packages/cli/test/errors.outputs.test.ts", "packages/cli/test/shop-run.test.ts", "packages/cli/test/table-leg.test.ts", "packages/cli/test/walk-faults.test.ts",
-  "packages/drawings/test/cover.test.ts", "packages/server/test/server.test.ts",
-  "tests/desktop-launch.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
+  "packages/cli/test/cli.test.ts", "packages/cli/test/drawn-changes.test.ts", "packages/cli/test/errors.outputs.test.ts", "packages/cli/test/hardening.test.ts", "packages/cli/test/rules-held.test.ts", "packages/cli/test/shop-async.test.ts",
+  "packages/cli/test/shop-run.test.ts", "packages/cli/test/solid-files.test.ts", "packages/cli/test/stuck-doors.test.ts", "packages/cli/test/table-leg.test.ts", "packages/cli/test/walk-faults.test.ts",
+  "packages/drawings/test/cover.test.ts", "packages/drawings/test/long-notes.test.ts", "packages/mcp/test/solid-tools.test.ts", "packages/server/test/server.test.ts", "packages/server/test/shop.test.ts",
+  "tests/compare-renders.test.mjs", "tests/desktop-launch.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
 ]);
 // Light whatever they weigh: a change to documents only runs just the light tests, and these read a document (step GP3f). None may open a browser or build the app.
 export const READERS = new Set(["packages/cli/test/phase6.test.ts"]);
