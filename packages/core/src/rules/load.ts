@@ -94,6 +94,10 @@ const isDay = (x: unknown): x is string => {
 export const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u;
 /** A refusal never repeats an em dash it found, shown as [em dash], nor a character that does not print. */
 const noDash = (s: string) => [...s].map((ch) => (ch.codePointAt(0) === EM_CODE ? "[em dash]" : HIDDEN.test(ch) ? "?" : ch)).join("");
+/** A shop's code, wherever its file has one: it is typed to approve a change, and what is typed is trimmed, so one with spaces round it could never match. none: said where a code may be left out. */
+function checkCode(where: string, code: string, refuse: (msg: string) => never, none = `, or "" for none`): void {
+  if (code !== code.trim()) refuse(`${where} is ${shown(code)}; write the rule code with no spaces round it${none}.`);
+}
 const sectionPath = (s: Section) => (s === "numbers" ? "numbers" : `machines.${s}`);
 
 /** How deep a set or its sources may nest. Gerarden's is 4 (machines.laser.LASER_SHEET_W.value); the walks below are recursive. */
@@ -202,7 +206,7 @@ function read(json: unknown, sources: unknown): RuleSet {
   // The tables: the bend rows, the only one read yet.
   if (tables !== undefined && !isObj(tables)) refuse(`tables must be an object holding BENDS${not(tables)}.`);
   for (const k of Object.keys(tables ?? {})) if (k !== "BENDS") refuse(`tables.${k} is a table this version of Ivaldi CAD does not read yet.`);
-  const bends = checkBends((tables as Obj | undefined)?.BENDS, { refuse, shown, not, isDay });
+  const bends = checkBends((tables as Obj | undefined)?.BENDS, { refuse, shown, not, isDay, checkCode });
 
   // The rules: each a check the engine has, listed once, with its fields; an always-run check on; the places in its name.
   const list: unknown = set.rules;
@@ -216,7 +220,8 @@ function read(json: unknown, sources: unknown): RuleSet {
     if (Object.hasOwn(rules, check)) refuse(`${where} is listed twice.`);
     for (const f of Object.keys(r)) if (!RULE_FIELDS.includes(f)) refuse(`${where} has a field "${f}" the engine does not read.`);
     if (typeof on !== "boolean") refuse(`${where} must be on (true) or off (false)${not(on)}.`);
-    if (typeof code !== "string" || code.trim() === "") refuse(`${where} needs its code, the shop's rule code such as R32${not(code)}.`);
+    if (typeof code !== "string" || code === "") refuse(`${where} needs its code, the shop's rule code such as R32${not(code)}.`);
+    checkCode(`${where} code`, code, refuse, "");
     if (typeof ruleName !== "string" || ruleName.trim() === "") refuse(`${where} needs its name, plain words for what the check looks for${not(ruleName)}.`);
     if (!on && Object.hasOwn(ALWAYS_RUN, check)) refuse(`${where} runs on every set; it cannot be switched off.`);
     places(where, ruleName, (k) => Object.hasOwn(entries, k), refuse);
@@ -275,6 +280,7 @@ function number(where: string, key: string, shop: string, e: unknown, spec: KeyS
   if (unit !== spec.unit) refuse(`${where} is in ${unit}; the engine reads it in ${spec.unit}.`);
   if (status !== undefined && !oneOf(RULE_STATUSES, status)) refuse(`${where} has status ${shown(status)}; a status is ${words(RULE_STATUSES)}.`);
   if (typeof rule !== "string") refuse(`${where} needs its rule, a rule code or "" for none${not(rule)}.`);
+  checkCode(`${where}.rule`, rule, refuse);
   if (status === "waiting") {
     if (STOCK_NUMBERS.includes(key)) refuse(`${where} is waiting, but every part is made from the stock list, which needs it; give a value and mark it stand-in until the shop's own is known.`);
     if (value !== undefined) refuse(`${where} is waiting and has a value; take out one of them.`);

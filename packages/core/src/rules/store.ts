@@ -92,9 +92,9 @@ function linesOf(text: string): Map<string, number> {
 }
 /** The path a refusal of the loader starts with, as linesOf has it. What is missing is on no line. */
 function pathIn(said: string, rules: unknown): string {
-  const words = said.replace(/^Rule set[^:]*: /, ""), check = /^rules?:? "([^"]*)"/.exec(words)?.[1], n = /^rules:? entry (\d+)/.exec(words)?.[1], row = /^tables\.BENDS row (\d+)(?: \([^)]*\))? (\w+)/.exec(words);
+  const words = said.replace(/^Rule set[^:]*: /, ""), [, check, code] = /^rules?:? "([^"]*)"( code | needs its code,)?/.exec(words) ?? [], n = /^rules:? entry (\d+)/.exec(words)?.[1], row = /^tables\.BENDS row (\d+)(?: \([^)]*\))? (\w+)/.exec(words);
   if (row) return `tables.BENDS.rows.${Number(row[1]) - 1}.${row[2]}`;
-  if (check !== undefined && Array.isArray(rules)) return `rules.${rules.findLastIndex((r) => (r as { check?: unknown } | null)?.check === check)}`;
+  if (check !== undefined && Array.isArray(rules)) return `rules.${rules.findLastIndex((r) => (r as { check?: unknown } | null)?.check === check)}${code ? ".code" : ""}`; // its code is on a line of its own
   return n ? `rules.${Number(n) - 1}` : /^(?:the section )?"?([^" ]*)/.exec(words)![1]!;
 }
 
@@ -105,7 +105,7 @@ export function readSet(file: string): { set: RuleSet; json: Json } {
   try { set = loadRuleSet(json); } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     const at = linesOf(text), where = pathIn(e.message, (json as Partial<Json> | null)?.rules);
-    throw onLine(e.message, at.get(where) ?? (where.startsWith("tables.") ? at.get(where.slice(0, where.lastIndexOf("."))) : undefined)); // what a bend row has not got is on no line, so the row's own
+    throw onLine(e.message, at.get(where) ?? (/^(tables|rules)\./.test(where) ? at.get(where.slice(0, where.lastIndexOf("."))) : undefined)); // what a bend row or a check has not got is on no line, so its own
   }
   const lines = linesOf(text);
   if (set.id === GERARDEN.id) throw onLine(`"${GERARDEN.id}" is the id of the built-in rules. Give your file an id of its own, such as "test-shop".`, lines.get("id"));
