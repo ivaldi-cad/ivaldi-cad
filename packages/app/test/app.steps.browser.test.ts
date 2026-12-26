@@ -745,7 +745,7 @@ test("the editor previews folded flange geometry for the current timeline revisi
     await page.locator('.timeline [data-step="Upper bend"][data-state="off"]').waitFor();
     const canvas = page.locator(".view canvas").first();
     const folded = () => lower.and(page.locator('[title*="Folded preview."][title*="not calibrated"]')).waitFor();
-    const measure = async (pending: ReturnType<typeof reply>, width: number) => {
+    const measure = async (pending: ReturnType<typeof reply>, width: number, from = 0) => {
       const response = await pending;
       assert.ok(response.ok());
       const { solids } = await response.json() as SolidsAnswer;
@@ -760,7 +760,7 @@ test("the editor previews folded flange geometry for the current timeline revisi
       for (let i = 0; i < mesh.positions.length; i += 3) {
         if (mesh.positions[i + 1]! < -1) end.push([mesh.positions[i]!, mesh.positions[i + 2]!]);
       }
-      assert.deepEqual([...new Set(end.map(([x]) => x))].sort((a, b) => a - b), [0, width]);
+      assert.deepEqual([...new Set(end.map(([x]) => x))].sort((a, b) => a - b), [from, width]);
       assert.ok(end.every(([, z]) => Math.abs(z) <= 0.0600), "only the lower edge has the projecting flange");
       assert.ok(mesh.indices.length > 36, "the folded surface has more faces than a box");
       t.diagnostic(JSON.stringify({ width, box, triangles: mesh.indices.length / 3 }));
@@ -792,11 +792,9 @@ test("the editor previews folded flange geometry for the current timeline revisi
     await page.getByRole("button", { name: "Undo changes", exact: true }).press("Enter");
     const partialReply = reply(partial.item);
     await page.getByLabel("Design").selectOption({ label: "Synthetic fixture: Partial bend v1 (saved)" });
-    const noFold = await partialReply;
-    assert.ok(noFold.ok());
-    assert.deepEqual((await noFold.json() as SolidsAnswer).solids, []);
-    await lower.and(page.locator('[data-state="built"][title*="inspect the part before the bend"]')).filter({ hasText: "· up 90°" }).waitFor();
-    await shot("unsupported");
+    await lower.filter({ hasText: "· up 90°" }).waitFor();
+    await measure(partialReply, 12, 1); // stopped 1 in short at its start (step 3.1i)
+    await shot("partial");
 
     const invalid = withLowerBend("Invalid bend", { angle: 0 });
     await page.locator("input[type=file]").setInputFiles({
