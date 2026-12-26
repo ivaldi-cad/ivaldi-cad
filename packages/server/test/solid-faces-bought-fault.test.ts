@@ -1,6 +1,6 @@
 // Step 2.9k: the faces of one body of a bought part cannot be read, by a made up fault in facesOf. The whole part then has no
 // faces, never those of its other body as if they were all, and everything else about it and the parts beside it is as it was.
-import { registerHooks } from "node:module";
+import { createRequire, registerHooks, syncBuiltinESMExports } from "node:module";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,6 +9,7 @@ import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
 
+const threads = createRequire(import.meta.url)("node:worker_threads") as typeof import("node:worker_threads");
 type How = "fails" | "miscounts" | "throws later" | "refuses later";
 const fault: { how?: How | undefined; met: number; refusal?: () => Error } = (globalThis as { bodyFault?: { met: number } }).bodyFault = { met: 0 };
 registerHooks({
@@ -50,4 +51,18 @@ test("one body of two cannot be read, its numbers do not add up, or anything aft
     assert.equal(Object.keys(whole(named(json.solids, "Foot"))).length, 6);
   }
   assert.deepEqual(lost, []);
+});
+
+test("a body whose edges alone are loose, its corners fine: the answer has no faces, says why, has no weight, and the part is not checked", async (t) => {
+  // In every file tried the modeller has a corner as loose as its edges, so this is made up, in the thread that reads the file.
+  fault.how = undefined;
+  const ask = async (w: number) => (await post(base, { design: design([await bought("Foot", [{ shape: block(0, 0, 0, w, 1, 1) }], { material: "steel" })]), faces: true })).json.solids[0]!;
+  const sound = await ask(1), why = "its corners and edges do not lie on its faces";
+  assert.deepEqual([sound.notChecked, sound.faces?.length, sound.weightLb === null], [undefined, 6, false]);
+  const { Worker } = threads;
+  t.after(() => { threads.Worker = Worker; syncBuiltinESMExports(); });
+  threads.Worker = class extends Worker { constructor(url: URL, o: object) { super(url, { ...o, execArgv: ["--import", new URL("./loose-edges.ts", import.meta.url).href] }); } };
+  syncBuiltinESMExports();
+  const s = await ask(2); // another file, as what was read of the first is kept
+  assert.deepEqual([s.noFaces, s.faces, s.notChecked, s.weightLb, s.why], [`The file of Foot has a fault (${why}), so its faces cannot be trusted and none of them can be picked.`, undefined, why, null, `weight not known: ${why}`]);
 });

@@ -1,4 +1,4 @@
-// Steps 2.9k and 2.9l: STEP files whose corners do not meet their faces. Each is a sound one we write, with one place moved in its text.
+// Steps 2.9k and 2.9l: STEP files with a fault. Each is a sound one we write, with one thing changed in its text.
 import assert from "node:assert/strict";
 import { makeCylinder, type Shape3D } from "replicad";
 import { block, stepText, type Bodies } from "./outside-files.ts";
@@ -19,3 +19,12 @@ export const bothWays = async () => changed(await plain(), ...[0, 2].flatMap((z)
 export const holeSeamOff = async (drilled: Shape3D) => changed(await stepText([{ shape: drilled }]), [point(1.25, 1, 1), point(1.75, 1, 1)]);
 /** A round bar 2 in across and 2 long, the end of its seam 1/2 in out along its end. */
 export const barSeamOff = async () => changed(await stepText([{ shape: makeCylinder(1, 2) }]), [/\(1\.,[^,()]*,2\.\)/g, "(1.5,0.,2.)"]);
+/** The file's first body put in a second time, inside its second one: turned 90 about Z and moved to `at`. One solid is written, and two are placed. */
+export function twice(text: string, at: [number, number, number]): string {
+  const next = Math.max(...[...text.matchAll(/^#(\d+)/gm)].map((m) => Number(m[1]))) + 1, [first, second] = [...text.matchAll(/SHAPE_DEFINITION_REPRESENTATION\(#\d+,#(\d+)\)/g)].map((m) => m[1]!);
+  const origin = new RegExp(`^#${first} = \\w+\\('',\\((#\\d+)`, "m").exec(text)![1];
+  const more = [`REPRESENTATION_MAP(${origin},#${first})`, point(...at), "DIRECTION('',(0.,0.,1.))", "DIRECTION('',(0.,1.,0.))", `AXIS2_PLACEMENT_3D('',#${next + 1},#${next + 2},#${next + 3})`, `MAPPED_ITEM('',#${next},#${next + 4})`];
+  return changed(text, [new RegExp(`(?<=^#${second} = \\w+\\('',\\()`, "gm"), `#${next + 5},`], [/ENDSEC;\s*END-ISO/g, `${more.map((m, i) => `#${next + i} = ${m};\n`).join("")}ENDSEC;\nEND-ISO`]);
+}
+/** The same file with its last solid left without a skin: the modeller cannot read that one, and says nothing of it. */
+export const lastUnread = (text: string) => changed(text, [/(?<=MANIFOLD_SOLID_BREP\('',)#\d+(?![\s\S]*MANIFOLD_SOLID_BREP)/g, "$$"]);

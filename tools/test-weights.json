@@ -109,7 +109,7 @@
  "packages/brep/test/slight-sweep.test.ts": 6,
  "packages/brep/test/solid-checks.test.ts": 17,
  "packages/brep/test/solids-once.test.ts": 4,
- "packages/brep/test/step-in-loose.test.ts": 7,
+ "packages/brep/test/step-in-loose.test.ts": 12,
  "packages/brep/test/step-in.test.ts": 20,
  "packages/brep/test/step-readback.test.ts": 21,
  "packages/brep/test/straight-axis.test.ts": 2,

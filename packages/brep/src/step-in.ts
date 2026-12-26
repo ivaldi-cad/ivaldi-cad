@@ -149,13 +149,13 @@ const LOOSEST = 0.01; // CAD: inches
 /** Whether the corners and edges of a body in inches lie on its faces. The modeller takes a file where they do not, makes them as loose as they are wrong, and calls it sound. */
 export function cornersMeet({ wrapped }: Shape3D): boolean {
   const { TopExp_Explorer, TopAbs_ShapeEnum: kind, TopoDS, BRep_Tool } = getOC();
-  let most = 0;
+  let meet = true;
   for (const [what, read] of [[kind.TopAbs_VERTEX, (s: Shape3D["wrapped"]) => BRep_Tool.Tolerance(TopoDS.Vertex(s))], [kind.TopAbs_EDGE, (s: Shape3D["wrapped"]) => BRep_Tool.Tolerance(TopoDS.Edge(s))]] as const) {
     const at = new TopExp_Explorer(wrapped, what, kind.TopAbs_SHAPE);
-    for (; at.More(); at.Next()) most = Math.max(most, read(at.Current())); // no number stays no number
+    for (; meet && at.More(); at.Next()) { const off = read(at.Current()); meet = Number.isFinite(off) && off <= LOOSEST; }
     at.delete();
   }
-  return most <= LOOSEST;
+  return meet;
 }
 
 /**

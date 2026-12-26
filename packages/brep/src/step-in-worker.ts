@@ -24,14 +24,18 @@ async function read(): Promise<StepRead | string> {
   if (pieces(kind.TopAbs_FACE, kind.TopAbs_SHAPE, most.faces).length > most.faces) return `is too much for one part: it has more than ${most.faces} faces. Ask for a simpler one`;
 
   // The modeller hands back a solid whose surface is open as that surface. One the file does not call a loose surface was one.
-  const open = Math.max(0, loose.length - shells), missing = solids - found.length - open;
+  // The file writes a solid once however many places it goes to (solids, shells), so what came of it is counted once too: a copy has the shape of the first.
+  const written = (list: Shape3D[]) => list.filter((s, i) => !list.slice(0, i).some((t) => t.wrapped.IsPartner(s.wrapped))).length;
+  const open = Math.max(0, written(loose) - shells), missing = Math.max(0, solids - written(found) - open);
   const inches = [...found, ...(shells ? [] : loose)].map((s) => s.scale(scale, [0, 0, 0]) as Shape3D);
   if (!inches.length) return "holds no solid the modeller can read";
   const unsound = found.length && !new oc.BRepCheck_Analyzer(whole.wrapped).IsValid(), off = inches.filter((s) => !cornersMeet(s)).length;
-  const bad = open ? (solids === 1 ? "its surface is open" : `${open} of its ${solids} solids ${open === 1 ? "has" : "have"} an open surface`)
+  // The words count the bodies as they were read. Beside a loose surface it cannot be told which of them are open, so then the open ones count as the file writes them.
+  const [gaps, all] = shells ? [open, solids] : [loose.length, inches.length + missing];
+  const bad = open ? (all === 1 ? "its surface is open" : `${gaps} of its ${all} solids ${gaps === 1 ? "has" : "have"} an open surface`)
     : missing > 0 ? `${missing} of its ${solids} solids could not be read`
     : unsound ? "its surface is bad: faces that cross or do not meet"
-    : off ? (solids === 1 ? "its corners and edges do not lie on its faces" : `${off} of its ${solids} solids ${off === 1 ? "has" : "have"} corners and edges that do not lie on ${off === 1 ? "its" : "their"} faces`) : undefined;
+    : off ? (inches.length === 1 ? "its corners and edges do not lie on its faces" : `${off} of its ${inches.length} solids ${off === 1 ? "has" : "have"} corners and edges that do not lie on ${off === 1 ? "its" : "their"} faces`) : undefined;
   const bodies = inches.map((s) => s.serialize()), volume = found.reduce((n, _, i) => n + volumeOf(inches[i]!), 0);
   return { bodies, box: boxOf(makeCompound(inches) as Shape3D), volume, ...(bad ? { bad } : {}), // the compound takes the shapes for itself, so it is made last
     surfaces: shells ? loose.length : 0, lines: pieces(kind.TopAbs_EDGE, kind.TopAbs_FACE, most.faces).length };
