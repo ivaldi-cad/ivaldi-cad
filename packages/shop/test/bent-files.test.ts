@@ -180,6 +180,12 @@ test("E33: two plates the same are one forming file with the laser file's quanti
   assert.deepEqual(await formingFiles(pieces([plate("Flat")]), laserPack(pieces([plate("Flat")]))), [], "a flat plate has none");
 });
 
+test("E33: two pieces of a job each have a plate called Tray, of two sizes: each forming file has the fold and the flat of its own", async () => {
+  const { files } = await forming([...pieces([plate("Tray"), lip("Tray")]), ...pieces([plate("Tray", { w: 10, h: 5 }), lip("Tray", "bottom", { height: 1.5 })])]);
+  assert.deepEqual(files.map((f) => [f.name, ...readStep(new TextDecoder().decode(f.step)).products.map((p) => Math.round(p.box[1]! - p.box[0]!))]),
+    [["Tray 10 x 6.2846 - 11ga - QTY 1.step", 10, 10], ["Tray 12 x 7.7846 - 11ga - QTY 1.step", 12, 12]]);
+});
+
 test("a long plate name fits a file's name and is whole in the STEP; two names that differ in a letter's case are refused, not one file over the other", async () => {
   const long = `Wrap ${"for the left side of the frame ".repeat(12)}end`, { files } = await forming(pieces([plate(long), lip(long)]));
   assert.ok(Buffer.byteLength(files[0]!.name) <= 255 && files[0]!.name.endsWith(" 12 x 7.7846 - 11ga - QTY 1.step"), files[0]!.name);
