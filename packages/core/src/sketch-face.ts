@@ -11,9 +11,13 @@
 //
 // Only faces square to the room for now (within 1 degree of X, Y or Z, the rule an upright member keeps, drawn.ts): a
 // sketch plane at any other angle is a later step, so a leaning or mitred face is refused in plain words.
-import { Refusal } from "./design.ts";
-import type { SketchPlane } from "./drawn.ts";
-import type { Box, Vec3 } from "./part.ts";
+import { KeptRefusal, Refusal } from "./refusal.ts";
+import type { DrawnPlate, DrawnStep } from "./drawn.ts";
+import { EPS, FARTHEST, isObject, knownKeys, num, planeFrame, type SketchPlane } from "./drawn-common.ts";
+import { cross, type Box, type Vec3 } from "./part.ts";
+import type { P2 } from "./outlines.ts";
+import { profileOf } from "./profile.ts";
+import type { DrawnSketch } from "./sketch.ts";
 
 /** Which way a face looks, as the room names it: front is -Y (Y = 0 at the front), top is +Z, right is +X. */
 export type FaceSide = "front" | "back" | "left" | "right" | "top" | "bottom";
@@ -95,3 +99,98 @@ const SAID: Record<FaceSide, string> = { front: "the front", back: "the back", l
  */
 export const faceWords = (side: FaceSide, part: string, corner: OnFace["corner"] = "face"): string =>
   `On ${SAID[side]} of ${part}${corner === "point" ? ", its corner where you clicked (this face has no lower-left corner to start from)" : ""}`;
+
+// ---- step 2.9g: a plate or a sketch that goes where its face goes
+
+/** How far in from a flat side, back into the solid, the step's own zero point is (a plate's corner, a sketch's 0, 0). 0 and minus are places too. */
+export interface FromSide { from: string; in: number }
+/**
+ * What a plate or a sketch stands on: a flat face of a solid, by its name (brep faces.ts), and one side each way it is measured
+ * from. The side's word is the way that side looks when the sketch is looked at, so a solid turned over is a side lost, never a
+ * step mirrored. The place is worked out from these each time: "at" beside it only says where the step was drawn last.
+ */
+export interface StandsOn { face: string; left?: FromSide; right?: FromSide; bottom?: FromSide; top?: FromSide }
+
+/** A step's name as it goes into the name of a face it makes: in quotes if it holds a word or mark that names are made of. */
+export const stepInName = (name: string): string => (/[>+#"]|\b(beside|and)\b/.test(name) ? JSON.stringify(name) : name);
+
+/** A flat face square to the room: the axis it looks along, which way, and where it is on that axis. */
+interface Flat { axis: 0 | 1 | 2; way: 1 | -1; at: number }
+const AXES = [0, 1, 2] as const;
+const flat = (at: Vec3, looks: Vec3): Flat => { const axis = AXES.find((k) => Math.abs(looks[k]) > 0.5)!; return { axis, way: looks[axis] > 0 ? 1 : -1, at: at[axis] }; }; // CAD: one axis is 1, the others 0
+const LEVEL = 1e-5; // CAD: inches from end to end, the same line as brep faces.ts takes it
+
+/** The face of that name, worked out from the sizes of the step that makes it, or why there is none to stand on. */
+function flatOf(name: string, before: readonly DrawnStep[]): Flat | string {
+  const cut = name.lastIndexOf(" > "), who = name.slice(0, Math.max(cut, 0)), end = name.slice(cut + 3), step = before.find((s) => stepInName(s.name) === who);
+  if (!step) return `no step called ${who || name} comes before it`;
+  if (step.off) return `${step.name} is turned off`;
+  const only = "so far a step stands only on a flat end or a straight side of a solid pushed out of a sketch";
+  if (step.kind !== "extrude") return `${step.name} is a ${step.kind}, and ${only}`;
+  const sk = before.find((s): s is DrawnSketch => s.kind === "sketch" && s.name === step.sketch)!, { x, y } = planeFrame(sk.plane, sk.at, 0), n = cross(x, y);
+  const out = step.op === "cut" ? -1 : 1, d = step.distance, way = step.way ?? "away"; // a cut leaves the face that looks at what it took
+  const put = (a: number, b: number, c: number): Vec3 => AXES.map((k) => sk.at[k] + a * x[k] + b * y[k] + c * n[k]) as unknown as Vec3;
+  const turn = (a: number, b: number, c: number): Vec3 => AXES.map((k) => out * (a * x[k] + b * y[k] + c * n[k])) as unknown as Vec3;
+  if (end === "near") return flat(put(0, 0, { away: 0, toward: d, both: d / 2 }[way]), turn(0, 0, 1));
+  if (end === "far") return flat(put(0, 0, -{ away: d, toward: 0, both: d / 2 }[way]), turn(0, 0, -1));
+  const item = sk.items[end];
+  if (!item || item.construction) return `${sk.name} has no line ${end}, which made it`;
+  if (!("line" in item)) return `${end} of ${sk.name} is round, and ${only}`;
+  const a = sk.points[item.line[0]]!, b = sk.points[item.line[1]]!, pr = profileOf(sk), same = (p: P2, q: P2) => Math.hypot(p[0] - pr.shift[0] - q[0], p[1] - pr.shift[1] - q[1]) <= LEVEL;
+  // Run with the solid on its left, so out of the solid is to its right.
+  const seg = [pr.outline.outer, ...pr.outline.holes].flat().find((s) => s.kind === "line" && ((same(a, s.a) && same(b, s.b)) || (same(a, s.b) && same(b, s.a))))!;
+  const [u, v] = [seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]];
+  if (Math.min(Math.abs(u), Math.abs(v)) > LEVEL) return `${end} of ${sk.name} leans, and ${only}, square to the room`;
+  return flat(put(a[0], a[1], 0), Math.abs(u) > Math.abs(v) ? turn(0, -Math.sign(u), 0) : turn(Math.sign(v), 0, 0));
+}
+
+const WAYS = [["left", "right"], ["bottom", "top"]] as const;
+/**
+ * A plate or a sketch that stands on a face, put where that face is now; before: the steps before it, checked and in their places.
+ * Worked out from the sizes alone, here and in the browser alike. That the face is still there, and still under it, the modeller
+ * says (brep follow.ts). Throws a KeptRefusal for a face or a side that is lost: the design opens and saves with the step broken.
+ */
+export function onItsFace<T extends DrawnPlate | DrawnSketch>(d: T, before: readonly DrawnStep[]): T {
+  const what = `"${d.name}"`, on: unknown = d.on;
+  if (on === undefined || !(d.plane === "front" || d.plane === "top" || d.plane === "side") || !Array.isArray(d.at) || d.at.length !== 3 || !d.at.every(num)) return d; // checkDrawn says what is wrong
+  if (!isObject(on)) throw new Refusal(`${what}: "on" must say the face it stands on and two sides it is measured from.`);
+  knownKeys(what, `"on"`, on, ["face", "left", "right", "bottom", "top"]);
+  if (typeof on.face !== "string") throw new Refusal(`${what}: "on" needs "face", the name of a face, such as "Block > near".`);
+  const { x, y } = planeFrame(d.plane, d.at, 0), n = cross(x, y), at = [...d.at] as [number, number, number];
+  const find = (role: string, name: string, looks: Vec3): Flat => {
+    const lost = (why: string) => new KeptRefusal(`${what} has lost ${role}, ${name}: ${why}. Put it on a face again.`);
+    const now = flatOf(name, before), was = flat(d.at, looks), side = (f: Flat) => SAID[BY_AXIS[f.axis][f.way > 0 ? "plus" : "minus"][0]];
+    if (typeof now === "string") throw lost(now);
+    if (now.axis !== was.axis || now.way !== was.way) throw lost(`that is on ${side(now)} now, not on ${side(was)}`);
+    return now;
+  };
+  const put = (axis: number, v: number) => { if (Math.abs(v - at[axis]!) > EPS) at[axis] = v; }; // rounding is no move
+  const times = (v: Vec3, k: number) => v.map((c) => c * k) as unknown as Vec3;
+  const face = find("the face it stands on", on.face, times(n, d.toward === true ? 1 : -1));
+  put(face.axis, face.at);
+  WAYS.forEach((pair, i) => {
+    const [word, more] = pair.filter((w) => on[w] !== undefined);
+    if (!word || more) throw new Refusal(`${what}: "on" needs one of "${pair[0]}" and "${pair[1]}", the side it is measured from.`);
+    const side = on[word];
+    if (!isObject(side) || typeof side.from !== "string" || !num(side.in) || Math.abs(side.in as number) > 2 * FARTHEST) throw new Refusal(`${what}: "${word}" needs "from", the name of a side, and "in", how far in from it in inches.`);
+    knownKeys(what, `"${word}"`, side, ["from", "in"]);
+    const s = find(`the ${word} side it is measured from`, side.from, times([x, y][i]!, word === pair[0] ? -1 : 1));
+    put(s.axis, s.at - s.way * (side.in as number));
+  });
+  return at.every((v, k) => v === d.at[k]) ? d : { ...d, at };
+}
+
+const follows = (s: DrawnStep): s is DrawnPlate | DrawnSketch => (s.kind === "plate" || s.kind === "sketch") && (s as { on?: unknown }).on !== undefined;
+/** The steps a step stands on or is measured from, by the names it gives them; one there is none of is not here. */
+export const standsOn = (s: DrawnStep, list: readonly DrawnStep[]): string[] => {
+  const on = follows(s) ? s.on as unknown : undefined;
+  if (!isObject(on)) return [];
+  const names = [on.face, ...WAYS.flat().map((w) => isObject(on[w]) ? on[w].from : undefined)].filter((v): v is string => typeof v === "string");
+  return list.filter((o) => names.some((v) => v.startsWith(`${stepInName(o.name)} > `))).map((o) => o.name);
+};
+/** The list with every step that stands on a face in its place. The same list, and the same steps, where nothing moved. */
+export function placed(list: readonly DrawnStep[]): DrawnStep[] {
+  const out = [...list];
+  out.forEach((s, i) => { if (!s.off && follows(s)) out[i] = onItsFace(s, out.slice(0, i)); });
+  return out.every((s, i) => s === list[i]) ? list as DrawnStep[] : out;
+}

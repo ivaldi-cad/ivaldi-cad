@@ -7,6 +7,7 @@ import { Refusal } from "./refusal.ts";
 import { EPS, FARTHEST, either, isObject, knownKeys, nearOrigin, num, planeFrame, type Said, type SketchPlane } from "./drawn-common.ts";
 import { checkFromFile, type FromFile } from "./from-file.ts";
 import { toWorld, type Vec3 } from "./part.ts";
+import type { StandsOn } from "./sketch-face.ts";
 
 /** A line between two points, an arc (its centre, start and end, counter-clockwise) or a circle (its centre and diameter), by point id. */
 export type SketchItem = ({ line: [string, string] } | { arc: [string, string, string] } | { circle: string; d: number }) & { construction?: boolean };
@@ -16,6 +17,8 @@ export type SketchLock = { [K in LockKind]?: string | string[] } & { value?: num
 /** A sketch on a plane (spec section 3): its (0, 0) is at, across and up as planeFrame says. */
 export interface DrawnSketch {
   kind: "sketch"; name: string; plane: SketchPlane; at: [number, number, number]; toward?: boolean;
+  /** The face of a solid it stands on and goes with (step 2.9g); it decides the place, "at" only says where it was drawn last. */
+  on?: StandsOn;
   points: Record<string, [number, number]>; items: Record<string, SketchItem>; locks?: Record<string, SketchLock>;
   /** Turned off (WORKLIST D6): the step stays in the file but makes nothing, and a plate made from it waits. */
   off?: boolean;
@@ -24,7 +27,7 @@ export interface DrawnSketch {
 }
 
 /** The keys a sketch may have (QA BUG-09): anything else is refused by name. */
-export const SKETCH_KEYS = ["kind", "name", "plane", "at", "toward", "points", "items", "locks", "off", "file"] as const;
+export const SKETCH_KEYS = ["kind", "name", "plane", "at", "toward", "on", "points", "items", "locks", "off", "file"] as const;
 /** Words other CAD programs use for a sketch's keys (QA F6). */
 const SKETCH_SAID: Said = { constraints: ["locks"], dimensions: ["locks", "a size is a lock"], origin: ["at"], entities: ["items"], curves: ["items"] };
 
