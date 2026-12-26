@@ -102,10 +102,10 @@ function most(fits: (d: number) => boolean, over: number): number | undefined {
 }
 
 /**
- * Copies the item a place points at, and all that is joined to it end to end unless `only`, so far to the side that `toward` is on, seen from that item.
+ * Copies the item a place points at, and all that is joined to it end to end unless `alone`, so far to the side that `toward` is on, seen from that item.
  * `round`: the corners on the outside are round, about the corner they go round.
  */
-export function offset(s: DrawnSketch, near: P2, toward: P2, d: number, how: { round?: boolean; only?: boolean; of?: string } = {}): Offset {
+export function offset(s: DrawnSketch, near: P2, toward: P2, d: number, how: { round?: boolean; alone?: boolean; of?: string } = {}): Offset {
   const w: Edit = new Edit(s), { id } = w.pick(near, how.of), { items, points } = w.sketch, it = items[id]!, k = curveOf(s, it);
   if (!(d >= LEAST) || !Number.isFinite(d)) w.refuse(`an offset is a number of inches, at least ${decimal(LEAST)}.`);
   // The side is seen from the nearest place on the arc itself: right across a slot from its round end is still inside.
@@ -138,7 +138,7 @@ export function offset(s: DrawnSketch, near: P2, toward: P2, d: number, how: { r
   };
   const ways = [wayOf(id, false)];
   /** What the chain goes on with at a point, entered there. */
-  const on = (p: string, from: string) => { const all = at.get(one.get(p)!)!, n = all.length === 2 ? all.find((x) => x !== from) : undefined; return n && !how.only ? wayOf(n, one.get(endsOf(items[n]!)[0]!) !== one.get(p)) : undefined; };
+  const on = (p: string, from: string) => { const all = at.get(one.get(p)!)!, n = all.length === 2 ? all.find((x) => x !== from) : undefined; return n && !how.alone ? wayOf(n, one.get(endsOf(items[n]!)[0]!) !== one.get(p)) : undefined; };
   let loop = false;
   for (let n = on(ways[0]!.to, id); n; n = on(n.to, n.id)) { if (n.id === id) { loop = true; break; } ways.push(n); }
   if (!loop) for (let n = on(ways[0]!.from, id); n; n = on(ways[0]!.from, n.id)) ways.unshift(wayOf(n.id, one.get(endsOf(items[n.id]!)[1]!) !== one.get(ways[0]!.from)));

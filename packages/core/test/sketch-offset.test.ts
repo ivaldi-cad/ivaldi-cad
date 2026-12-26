@@ -83,7 +83,7 @@ test("offset an open chain: sharp at a corner on either side, or round on the ou
   assert.equal(corner.arc[0], "p2", "it goes round the corner itself");
   near(corner.arc.slice(1).flatMap((p) => round.sketch.points[p]!), [4, -0.5, 4.5, 0]);
   near(ends(await run(s, [2, 0], [2, 1], 0.5, { round: true }), 0), [0, 0.5, 3.5, 0.5]); // the inside of a corner is sharp either way
-  const alone = await run(s, [2, 0], [2, -1], 0.5, { only: true });
+  const alone = await run(s, [2, 0], [2, -1], 0.5, { alone: true });
   near(ends(alone, 0), [0, -0.5, 4, -0.5]);
   assert.equal(Object.keys(copy(alone).items).length, 1);
 });
