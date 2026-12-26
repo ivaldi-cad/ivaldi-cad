@@ -5,6 +5,7 @@
 //
 // A watchdog is made to stand still by a file loaded into it (NODE_OPTIONS),
 // which blocks its thread when its Blender asks: the same on every system.
+import { spawnSync } from "node:child_process";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -192,4 +193,15 @@ test("a Blender that cannot be started when asked its version says why", async (
   process.env.BLENDER = file;
   try { await assert.rejects(renderDesign(king, { view: "front", out: path.join(dir, "none.png"), width: 64 }), /^Error: Blender did not say its version: .+/); }
   finally { process.env.BLENDER = keep; }
+});
+
+// Step 2.53: on a busy Windows computer Node itself stood still inside process.exit, in 7 of 443 runs of the stand-in, its picture written and said; in none of 444 that ended by themselves.
+test("the tests' stand-in Blender ends by itself once its picture is made, never through process.exit", () => {
+  const model = path.join(dir, "stand-in.glb"), scene = path.join(dir, "stand-in.json"), out = path.join(dir, "stand-in.png");
+  fs.writeFileSync(model, "");
+  fs.writeFileSync(scene, JSON.stringify({ width: 6, height: 4 }));
+  const r = spawnSync(process.execPath, ["--import=data:text/javascript,process.exit=()=>{process.exitCode=9}", path.join(import.meta.dirname, "stub-blender.mjs"), "--", model, "approval", "front", out, "--scene", scene], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /^IVALDI WROTE /m);
+  assert.ok(fs.existsSync(out));
 });

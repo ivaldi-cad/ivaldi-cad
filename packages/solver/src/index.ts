@@ -4,7 +4,7 @@
 import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
 import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, neverHolds, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
 import { isObject } from "@gerarden-cad/core/drawn-common";
-import { pieces, resized, settled, whatMoves } from "./loose.ts";
+import { pieces, repeats, resized, settled, whatMoves } from "./loose.ts";
 
 export interface SolveOptions {
   /** A point being dragged and where the pointer has it: pulled there as far as the locks allow. */
@@ -21,7 +21,7 @@ export interface SolveResult {
   loose: string[];
   /** Locks that cannot hold together, by id (empty unless status is "fight"). */
   fights: string[];
-  /** Locks that say what others already say, by id (the sketch still solves). */
+  /** Locks that say what others already say, by id: with all of them taken off nothing more can move. */
   redundant: string[];
   /** The plain-words line for the status bar. */
   message: string;
@@ -82,6 +82,8 @@ const ARC_TURN = 2 * Math.PI;
 
 const lockKind = (k: SketchLock): LockKind => (Object.keys(k) as (LockKind | "value")[]).find((x) => x !== "value") as LockKind;
 
+/** In a drag, the work that finding repeats may do in a frame: this much, and a quarter of the numbers the engine fills in, which stays under a tenth of what the frame takes. */
+const FRAME = 10_000; // CAD: a count, of numbers
 /** What the solver is told: the sketch's points, items and locks as planegcs primitives, points first (a line names lower ids). */
 function primitivesOf(s: DrawnSketch): Prim[] {
   const out: Prim[] = [];
@@ -339,7 +341,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
   for (const [id, k] of Object.entries(s.locks ?? {})) { const why = neverHolds(k, s.items); if (why) return unmoved("fight", `Lock ${id} (${lockWords(k)})${why}. Take it off.`, [id]); }
 
   // Without a drag: one solve says whether the locks can hold at all.
-  let out = JSON.parse(JSON.stringify(s)) as DrawnSketch, redundant: string[] = [], still: ReturnType<typeof whatMoves> | undefined;
+  let out = JSON.parse(JSON.stringify(s)) as DrawnSketch, redundant: string[] = [], still: ReturnType<typeof whatMoves> | undefined, asked: DrawnSketch | undefined;
   const { parts, mine } = opts.drag ? pieces(s, opts.drag.point) : { parts: [], mine: undefined };
   if (mine && parts.length > 1 && await standsRight(parts, base.length)) {
     // The pull needs only the locks tied to the point. It still needs every point: which one gives way hangs on how many there are.
@@ -369,8 +371,8 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     // a held point stays, and a sketch that only has its place free slides along.
     const look = whatMoves(out), slides = look.dof === 2 && !Object.values(s.locks ?? {}).some((k) => "fixed" in k);
     if (look.touch && (slides || !look.loose.includes(point))) {
-      still = look;
-      if (slides) for (const [id, [x, y]] of Object.entries(out.points)) out.points[id] = [x + to[0] - from[0], y + to[1] - from[1]];
+      still = look; asked = out;
+      if (slides) out = { ...out, points: Object.fromEntries(Object.entries(out.points).map(([id, [x, y]]) => [id, [x + to[0] - from[0], y + to[1] - from[1]]])) };
     }
     // Pull the point as far toward the pointer as the locks allow: the whole way if they let it, else the furthest step that holds, else it stays.
     for (let tries = 0, t = 1; !still && tries < 12; tries++, t /= 2) {
@@ -385,6 +387,8 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
   }
 
   const { dof, loose } = still ?? whatMoves(out);
+  // The engine says which lock it left out. Where locks only touch that one may be needed all the same, so it is only the word that something may repeat.
+  if (redundant.length) redundant = repeats(asked ?? out, opts.drag && FRAME + base.length * Object.keys(s.locks!).length / 4); // CAD: a share of a count
   const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
   return { sketch: { ...out, points: asListed(out.points, given.points), items: asListed(out.items, given.items), ...(given.locks && { locks: asListed(out.locks!, given.locks) }) }, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
 }

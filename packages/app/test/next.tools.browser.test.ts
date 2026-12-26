@@ -4,7 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { BAR, mark, tool, TOOLS } from "./next.list.ts";
 import type { Row } from "../src/next/keep.ts";
-import { block, errors, find, frames, open, openFile, person, plate, SIZES, use } from "./next.page.ts";
+import { errors, find, frames, open, openFile, person, plate, SIZES, use } from "./next.page.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 
@@ -59,7 +59,7 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     assert.match((await p.locator(".nx .word").textContent())!, says, id);
   }
 
-  await openFile(p, "Solid", [...block("Block", 6, 4, 1)]);
+  await openFile(p, "Bent", [plate("Tray", [0, 0, 1], 12, 6), { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 1.5, angle: 90, way: "up" }]);
   const opened: string[] = [];
   for (const t of TOOLS.filter((t) => t.old)) {
     if (!await press(t.id)) { assert.ok((await p.locator(".nx .word").textContent())!.length > 9, `${t.name} says why not`); continue; }
@@ -70,6 +70,6 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     await p.locator(".nx .bar").waitFor();
     await frames(p);
   }
-  for (const id of ["arc", "slot"]) assert.ok(opened.includes(id), `${id} opened the old screen`);
+  assert.ok(opened.includes("unfold"), "unfold opened the old screen");
   await who.close();
 });

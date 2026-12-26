@@ -1,5 +1,5 @@
 // Step 2.12: any program of ours on this computer sends a design, or instructions, and gets what the commands say of it. Each
-// answer here is held against the command itself, asked the same thing. The shop files are in endpoint-shop.test.ts, and who is
+// answer here is held against the command itself, asked the same thing. The shop files are in endpoint-shop.browser.test.ts, and who is
 // kept out, what is too much and who waits in endpoint-door.test.ts.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -185,18 +185,23 @@ test(`a template never asked before answers in under 0.25 s on a warm thread: ${
   const work = () => { const t0 = performance.now(); fixedWork(); return performance.now() - t0; };
   const lines = () => [...took].map(([name, x]) => ({ works: middle(x.works), line: `${name}: ${middle(x.ms).toFixed(0)} ms, ${middle(x.works).toFixed(1)} fixed works` }));
   const slow = () => lines().filter((x) => x.works >= WORKS).map((x) => x.line);
-  // The middle of three rounds counts, or of five when three leave one over, so a slow moment does not fail the run.
+  // The middle of three rounds counts, or of five when three leave one over, so a slow moment does not fail the run. The fixed work is
+  // the middle one of the whole round, not of the moment before each answer: that swings by half on GitHub's machines.
   for (let round = 0; round < 3 || (round < 5 && slow().length); round++) {
-    const own = await serve();
+    const own = await serve(), works: number[] = [], now: [string, number][] = [];
     try {
       for (const d of [PICKET, PLATFORM, SOLID, PICKET]) assert.equal((await own.ask("design", { design: d })).status, 200);
       for (const d of designs()) {
-        const w = middle([work(), work(), work()]), t0 = performance.now(), r = await own.ask("design", { design: d.design }), ms = performance.now() - t0;
+        works.push(work(), work(), work());
+        const t0 = performance.now(), r = await own.ask("design", { design: d.design }), ms = performance.now() - t0;
         assert.equal(r.status, 200);
-        const x = took.get(d.name) ?? { ms: [], works: [] };
-        x.ms.push(ms); x.works.push(ms / w); took.set(d.name, x);
+        now.push([d.name, ms]);
       }
     } finally { own.server.close(); }
+    for (const [name, ms] of now) {
+      const x = took.get(name) ?? { ms: [], works: [] };
+      x.ms.push(ms); x.works.push(ms / middle(works)); took.set(name, x);
+    }
   }
   for (const { line } of lines()) t.diagnostic(line);
   assert.deepEqual(slow(), []);

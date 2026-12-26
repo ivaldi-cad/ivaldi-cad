@@ -303,7 +303,7 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   // A design drawn from scratch with no solid has no view sheets (its members get no assembly view yet, Dave 12 Dec 2026) and its
   // plate sheets carry the shop's callouts, so its set is the cover alone, carrying the notes and the approval block.
   const sheets = viewSheets(design, b.parts, b.notes, built, "Approval sets").sheets.filter((s) => !s.shop);
-  const png = o.cover ?? await renderCover(design, undefined, modelled);
+  const png = o.cover ?? await renderCover(design, undefined, modelled, approvalName(design));
   const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Customer Approval`, Author: o.drawn, Creator: "Ivaldi CAD" } });
   const [lines, ...more] = customerPages(doc, customer);
   const field = (sheet: number, scale: string): TitleFields => ({

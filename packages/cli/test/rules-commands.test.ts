@@ -59,7 +59,7 @@ test("with nothing loaded the built-in rules are on, and asking writes nothing",
 
 test("a shop's file, once on, decides what passes both ways; the built-in rules come back as they were", async () => {
   await loadIt(file(shop()));
-  assert.match(shown, /TOE  2 in to 3 in\nType test-shop to put them on/);
+  assert.match(shown, /TOE  2 in to 3 in\n[^]*Type test-shop to put them on/);
   const now = (await rules("")).text;
   assert.match(now, /^Test Shop \(test-shop, version 1/); assert.match(now, /The screen still uses the built-in rules, and the AI connector builds nothing/);
   assert.deepEqual([kick(), kick(GERARDEN), kick(rulesOn(data), GERARDEN), kick(GERARDEN, GERARDEN)], ["PASS", "FAIL", "FAIL", "PASS"]);

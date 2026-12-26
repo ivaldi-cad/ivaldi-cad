@@ -5,39 +5,22 @@ import type { RefObject } from "preact";
 import { useHistoryHold } from "./next/history.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { newSketch, rectangle, circle as drawCircle, arcThrough, slot as drawSlot, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
-import { arcsNotAsTyped, lockWords, LOCK_KINDS, sketchMoved, type LockKind } from "@gerarden-cad/core/sketch";
+import { rectangle, circle as drawCircle, arcThrough, slot as drawSlot, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
+import { lockWords, LOCK_KINDS, sketchMoved, type LockKind } from "@gerarden-cad/core/sketch";
 import { sketchOnFace, type OnFace } from "@gerarden-cad/core/sketch-face";
 import { Refusal } from "@gerarden-cad/core/design";
 import { PrecisionRefusal, typedInches } from "@gerarden-cad/core/units";
 import { invalidSize } from "./boxes.tsx";
+import { fightingOn, lockOn, measured as measure, oldArcs, q, slotWidth, solve, type Solved } from "./sketching.ts";
 import type { PickedOn } from "./sketch.tsx";
+export { nextSketchName, startSketch } from "./sketching.ts";
 type P2 = Exclude<At, string>; // a place on the page, in inches
 
-interface Solved { status: string; dof: number | null; message: string; loose: string[]; fights: string[]; sketch: DrawnSketch }
-const NO_SOLVER = "The app could not get an answer from its server. Try again.";
 const HIT = 12; // CAD: a click target 12 screen units wide
 const SNAP = 16; // CAD: a drawn point lands on a sixteenth of an inch
-const START_WIDTH = 6, START_HEIGHT = 4; // CAD: inches in the starter rectangle and blank drawing frame
+const START_WIDTH = 6, START_HEIGHT = 4; // CAD: inches in the blank drawing frame
 const PAD_DRAW = 3; // CAD: inches of empty page around the drawing while a drawing tool is on
 const ARC_STEPS = 16; // CAD: places along an arc that frame it on screen
-const q = (n: number) => Math.round(n * 1e4) / 1e4;
-
-/** A new sketch's name: Sketch 1, Sketch 2 and on, the first not in use. */
-export const nextSketchName = (names: readonly string[]) => { let n = 1; while (names.includes(`Sketch ${n}`)) n++; return `Sketch ${n}`; };
-/** A new sketch: a 6 by 4 inch rectangle on the front, nothing locked yet. */
-export const startSketch = (name: string): DrawnSketch => rectangle(newSketch(name, "front", [0, 0, 0]), [0, 0], [START_WIDTH, START_HEIGHT]).sketch;
-
-const NO_ANSWER_MS = 20_000; // CAD: how long a question may take, in milliseconds; the slowest sketch that could be made takes 400 (step S12a)
-/** One question to the solver. stop: drops it. */
-export async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, number] }, stop = new AbortController()): Promise<Solved | string> {
-  const late = setTimeout(() => stop.abort(), NO_ANSWER_MS);
-  try {
-    const r = await fetch("/api/solve", { method: "POST", signal: stop.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ sketch, ...(drag ? { drag } : {}) }) });
-    const a = (await r.json()) as { ok: boolean; refusal?: string } & Solved;
-    return a.ok ? a : `The sketch was refused: ${a.refusal}`;
-  } catch { return NO_SOLVER; } finally { clearTimeout(late); }
-}
 
 /** The design's sketches, each drawn to scale with its points to drag and the solver's words under it. */
 export function Sketcher({ sketches, saved, onPut, onNew, onTakeOut, facing, drawHeld, pickFace, viewportHost, escapeScope }: {
@@ -249,19 +232,8 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   const addOne = () => {
     const ids = on.trim().split(/[\s,]+/).filter(Boolean), n = value.trim() ? read("lock", value) : undefined;
     if (value.trim() && n === undefined) return;
-    put(() => addLock(s, { [kind]: ["horizontal", "vertical", "fixed", "size"].includes(kind) ? ids[0] ?? "" : ids, ...(n !== undefined ? { value: n } : {}) }).sketch);
+    put(() => addLock(s, lockOn(kind, ids, n)).sketch);
     setOn(""); setValue("");
-  };
-  // The Size tool (D4): the first click on a line, arc or circle, or the second click on a point, offers the likely size.
-  const measure = (ids: string[]): number | null => {
-    const [a, b] = ids;
-    if (ids.length === 1 && !a!.startsWith("p")) {
-      const it = s.items[a!]!;
-      if ("circle" in it) return it.d;
-      const [c, e] = "line" in it ? it.line : [it.arc[0], it.arc[1]]; // a line's length; an arc's radius
-      return Math.hypot(s.points[c]![0] - s.points[e]![0], s.points[c]![1] - s.points[e]![1]);
-    }
-    return ids.length === 2 && a!.startsWith("p") && b!.startsWith("p") ? Math.hypot(s.points[a!]![0] - s.points[b!]![0], s.points[a!]![1] - s.points[b!]![1]) : null;
   };
   // The Line and Rectangle tools (D2): two clicks, on a point already there or on the page (snapped to a sixteenth of an inch).
   const draw = (a: At, typedSize?: number, typedHeight?: number) => {
@@ -277,8 +249,7 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
     // A slot: two end centres, then a third click as wide from the centre line as half the slot is (the width is twice that, a Fusion centre-to-centre slot).
     if (tool === "slot") {
       const c1 = typeof from === "string" ? s.points[from]! : from, c2 = along!, p = typeof a === "string" ? s.points[a]! : a;
-      const width = (2 * Math.abs((c2[0] - c1[0]) * (p[1] - c1[1]) - (c2[1] - c1[1]) * (p[0] - c1[0]))) / (Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) || 1); // CAD: twice the click's distance from the centre line
-      put(() => drawSlot(s, c1, c2, width).sketch);
+      put(() => drawSlot(s, c1, c2, slotWidth(c1, c2, p)).sketch);
       return;
     }
     if (tool === "arc") { put(() => arcThrough(s, from, along!, a).sketch); return; }
@@ -337,8 +308,9 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
     setPicked(next);
     setSizeVal(undefined);
   };
+  // The Size tool (D4): the first click on a line, arc or circle, or the second click on a point, offers the likely size.
   // Round the suggestion for display only. Enter without typing locks the measured distance.
-  const measured = sizing && picked.length ? measure(picked) : null;
+  const measured = sizing && picked.length ? measure(s, picked) : null;
   const sizeIt = () => {
     if (measured === null) return;
     const n = sizeVal === undefined ? measured : read("size", sizeVal);
@@ -347,23 +319,17 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
     setPicked([]); setSizeVal(undefined);
   };
   // Said from the saved file, so before the solve moves the arc and until the next version is saved or the size is typed anew.
-  const oldArcs = (saved ? arcsNotAsTyped(saved) : []).filter((o) => Object.values(s.locks ?? {}).some((k) => k.size === o.arc && k.value === o.typed));
+  const old = oldArcs(s, saved);
   const fights = new Set(said?.fights ?? []);
   // A refused solve returns its input sketch. Only mark geometry for that same sketch.
   const fightingGeometry = new Set(said?.status === "fight" && JSON.stringify(said.sketch) === key
-    ? said.fights.flatMap((id) => {
-      const lock = s.locks && Object.hasOwn(s.locks, id) ? s.locks[id] : undefined;
-      if (lock) return LOCK_KINDS.flatMap((kind) => lock[kind] ?? []);
-      // The solver returns `aN:rules` as `aN` for an arc's intrinsic constraints.
-      const item = Object.hasOwn(s.items, id) ? s.items[id] : undefined;
-      return item && "arc" in item ? [id] : [];
-    }) : []);
+    ? fightingOn(s, said.fights) : []);
   const ratio = Math.max(w / 300, h / 220);
   const dot = 5 * ratio;
   return (
     <div ref={card} class="sketch-card" data-source-sketch={s.name}>
       <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={tool === "slot"} onClick={() => { setTool(tool === "slot" ? "" : "slot"); setStart(null); setMid(null); setSizing(false); }}>Slot</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(undefined); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
-      {oldArcs.map((o) => <p key={o.arc} class="note" role="status" data-old-arc={o.arc}>{o.words} An older version of Ivaldi drew arcs at half the size typed. Saving keeps the typed radius, {o.typed}. If that was typed double to make up for it, change the size first.</p>)}
+      {old.map((o) => <p key={o.arc} class="note" role="status" data-old-arc={o.arc}>{o.says}</p>)}
       <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
         style={{ width: "100%", maxHeight: "260px", touchAction: "none", overflow: dragging === "held" ? "visible" : undefined }}
         onPointerMove={(e) => { hover.current = at(e); }}

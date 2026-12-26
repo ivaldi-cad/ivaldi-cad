@@ -16,6 +16,9 @@ export const activeRules = (): RuleSet => held() ?? on;
 /** Puts a set on for this program or page, for every build that starts after it. */
 export function useRules(set: RuleSet): void { on = set; }
 
+/** Does this set bend by the published table (bends.json)? Only the built-in one does: a shop's own set bends by its own rows, or not at all. */
+export const bendsAsPublished = (set: RuleSet): boolean => set.id === GERARDEN.id && !set.bends.rows.length;
+
 /** scope.ts alone calls this: how a command or a request finds the set it holds. */
 export function holdRulesWith(find: () => RuleSet | undefined): void { held = find; }
 

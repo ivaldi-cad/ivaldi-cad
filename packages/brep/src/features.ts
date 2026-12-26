@@ -1,7 +1,7 @@
 // Solid features as data (E1 to E3, docs/V1.md): every operation is replicad's own (extrude, revolve, loft, sweep,
 // fillet, chamfer, shell, fuse, cut, intersect, rotate, mirror). This file only turns a stored feature list into calls,
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
-import { CompoundSketch, FaceFinder, Plane, Vector, Solid, cast, draw, drawCircle, getOC, importSTEP, isShape3D, makeBaseBox, makeLine, measureDistanceBetween, type Edge, type EdgeFinder, type Sketch, type SketchInterface, type Sketches, type Drawing, type Shape3D } from "replicad";
+import { CompoundSketch, EdgeFinder, FaceFinder, Plane, Vector, Solid, cast, draw, drawCircle, getOC, importSTEP, isShape3D, localGC, makeBaseBox, makeLine, makeSolid, makeVertex, measureArea, measureDistanceBetween, type Edge, type Face, type Sketch, type SketchInterface, type Sketches, type Drawing, type Shape3D } from "replicad";
 import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
 import { BOX_CLEARANCE, Refusal, fraction, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
@@ -10,6 +10,7 @@ import { checkFeature, coneDepth, fromStart } from "./read.ts";
 import { measureVolume } from "./volume.ts";
 
 type Pt = [number, number];
+type Pt3 = [number, number, number];
 /** One closed outline, in the feature plane's own inches. */
 export type Profile = { rect: [number, number, number, number] } | { circle: { x: number; y: number; r: number } } | { polygon: Pt[] } | { loop: readonly Seg[] } | { slot: { x: number; y: number; w: number; h: number; r: number } };
 /** An outline with holes. */
@@ -155,13 +156,227 @@ function largestFit(body: Shape3D, size: number, dress: (d: number) => Shape3D):
     : "Not even 1/16 in fits: an edge picked may be smooth already. Pick other edges."; // CAD: the smallest size tried
 }
 
+/** One edge at a slight corner, seen in the corner's own x and y. */
+interface Leg {
+  /** How far a point lies to the side of the edge, and which way is to the side of it there. */
+  beside: (p: Pt) => { by: number; way: Pt };
+  /** The place this far back along the edge from the corner, and this far to the side of it. */
+  back: (long: number, by: number) => Pt;
+  round: boolean;
+  /** A copy of a solid moved this far along the edge, towards the corner and on. */
+  along: (solid: Shape3D, long: number) => Shape3D;
+}
+/** A place where two edges that are rounded or bevelled together meet at a slight corner. x runs half way between the two, y to the side and z square to both. */
+interface SlightCorner { at: Vec3; x: Pt3; y: Pt3; z: Pt3; turn: number; legs: [Leg, Leg] }
+const CLEAR = 1e-6; // CAD: inches; a gap wider than the kernel's own looseness
+const SMOOTH = 0.01; // CAD: radians; under this the modeller rounds straight on past a corner, over it and up to about 0.2 it makes nothing sound
+/** An angle and a place, as a refusal says them. */
+const degrees = (radians: number) => Number(((Math.abs(radians) * 180) / Math.PI).toPrecision(2)); // CAD: degrees in half a turn
+const place = (p: readonly number[]) => `(${p.map((v) => Math.round(v * 1e4) / 1e4 || 0).join(", ")})`; // CAD: inches to four places
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sized = (a: Vec3, long: number): Pt3 => { const by = long / Math.hypot(...a); return [a[0] * by, a[1] * by, a[2] * by]; };
+
+function circleOf(edge: Edge): { middle: Vec3; axis: Vec3 } | null {
+  if (edge.geomType !== "CIRCLE") return null;
+  const [r, clear] = localGC(), oc = getOC();
+  try {
+    const circle = r(r(new oc.BRepAdaptor_Curve(edge.wrapped)).Circle()), at = r(circle.Location()), way = r(r(circle.Axis()).Direction());
+    return { middle: [at.X(), at.Y(), at.Z()], axis: [way.X(), way.Y(), way.Z()] };
+  } finally {
+    clear();
+  }
+}
+
+/** The corner where two edges meet, given the way each leaves it. */
+function cornerOf(at: Vec3, turn: number, ends: readonly [{ edge: Edge; way: Vec3 }, { edge: Edge; way: Vec3 }]): SlightCorner {
+  const rounds = ends.map(({ edge }) => circleOf(edge)), [a, b] = ends;
+  const x = sized(plus(b.way, a.way, -1), 1), y = sized(cross(rounds.find((r) => r)?.axis ?? cross(b.way, a.way), x), 1), z = sized(cross(x, y), 1);
+  const legs = ends.map(({ way }, k): Leg => {
+    const on: Pt = [-dot(way, x), -dot(way, y)], up = Math.sign(on[0]), side: Pt = [-on[1] * up, on[0] * up], round = rounds[k]; // towards the corner, and a quarter turn to the side
+    if (!round) return { round: false, beside: ([u, v]) => ({ by: u * side[0] + v * side[1], way: side }), back: (long, by) => [by * side[0] - long * on[0], by * side[1] - long * on[1]], along: (solid, long) => solid.clone().translate(sized(way, -long)) as Shape3D };
+    const off = plus(round.middle, at, -1), p = dot(off, x), q = dot(off, y), r = Math.hypot(p, q), left = Math.sign(q);
+    const turns = Math.sign(-p * on[1] + q * on[0]); // which way round the middle, from x to y, leads towards the corner
+    return {
+      round: true,
+      beside: ([u, v]) => { const far = Math.hypot(p - u, q - v); return { by: left * (r - far), way: [(left * (p - u)) / far, (left * (q - v)) / far] }; },
+      back: (long, by) => { const angle = Math.atan2(-q, -p) - (turns * long) / r, far = r - left * by; return [p + far * Math.cos(angle), q + far * Math.sin(angle)]; },
+      along: (solid, long) => solid.clone().rotate((long / r) * (180 / Math.PI), [...round.middle], sized(z, turns)) as Shape3D, // CAD: degrees in half a turn
+    };
+  }) as [Leg, Leg];
+  return { at, x, y, z, turn, legs };
+}
+
+/** A shape the modeller hands over, as one of ours. That takes a handle of its own, so the one handed over is let go. */
+function owned(raw: Parameters<typeof cast>[0]) {
+  try { return cast(raw); } finally { raw.delete(); }
+}
+
+interface Chains { chain: Edge[]; corners: SlightCorner[] }
+/** Every edge the modeller rounds or bevels for the ones picked, since it goes on along edges that run on smoothly, and the slight corners it takes for smooth (roadmap step 2.46b). */
+function chainsOf(body: Shape3D, op: "fillet" | "chamfer", size: number, edges: readonly Edge[]): Chains {
+  const oc = getOC(), maker = op === "fillet" ? new oc.BRepFilletAPI_MakeFillet(body.wrapped) : new oc.BRepFilletAPI_MakeChamfer(body.wrapped);
+  const chain: Edge[] = [], corners: SlightCorner[] = [];
+  try {
+    for (const e of edges) maker.Add(size, e.wrapped);
+    for (let c = 1; c <= maker.NbContours(); c++) {
+      const run = Array.from({ length: maker.NbEdges(c) }, (_, i) => owned(maker.Edge(c, i + 1)) as Edge);
+      chain.push(...run);
+      if (run.length < 2) continue;
+      const ends = run.map((edge) => [0, 1].map((end) => ({ edge, at: edge.pointAt(end).toTuple(), way: sized(edge.tangentAt(end).toTuple(), end ? -1 : 1) })));
+      for (const [i, own] of ends.entries()) for (const a of own) for (const b of ends.slice(i + 1).flat()) {
+        if (Math.hypot(...plus(a.at, b.at, -1)) > CLEAR) continue;
+        const turn = Math.atan2(Math.hypot(...cross(b.way, a.way)), -dot(a.way, b.way));
+        if (turn * size >= CLEAR) corners.push(cornerOf(a.at, turn, [a, b]));
+      }
+    }
+    return { chain, corners };
+  } finally {
+    maker.delete();
+  }
+}
+
+/** Where the mitre of a slight corner stands this far to the side, as far from the one edge as from the other, and the way it goes on. */
+function mitreAt({ legs: [a, b] }: SlightCorner, y: number): { at: Pt; way: Pt } {
+  let x = 0;
+  for (let step = 0; ; step++) {
+    const u = a.beside([x, y]), v = b.beside([x, y]);
+    if (step === 8) return { at: [x, y], way: [u.way[0] + v.way[0], u.way[1] + v.way[1]] }; // CAD: a count; each step doubles the figures that are right
+    x += (v.by - u.by) / (u.way[0] - v.way[0]);
+  }
+}
+
+/** A solid of its own, which shares nothing with the first. */
+function copied(shape: Shape3D): Shape3D {
+  const [r, clear] = localGC(), oc = getOC();
+  try { return owned(r(new oc.BRepBuilderAPI_Transform(shape.wrapped, r(new oc.gp_Trsf()), true, false)).Shape()) as Shape3D; } finally { clear(); }
+}
+
+/** The faces along which solids that were parted meet, each of them twice. */
+function partings(pieces: readonly Shape3D[]): Face[] {
+  const all = pieces.flatMap((piece, of) => piece.faces.map((face) => ({ of, face, middle: face.center.toTuple(), area: measureArea(face) })));
+  return all.filter((a) => all.some((b) => a.of !== b.of && Math.hypot(...plus(a.middle, b.middle, -1)) < CLEAR && Math.abs(a.area - b.area) < CLEAR)).map(({ face }) => face);
+}
+
+/** A small block on one leg of a slight corner, from an end square to the leg up to the mitre. filled: what the block holds once the part, with the blocks taken out, is moved on along the leg as far as the mitre and past it. */
+interface Block { solid: Shape3D; filled: (part: Shape3D) => Shape3D[] }
+
+/** The two blocks round the corners on one mitre, reaching this far past them to the side. */
+function blocksAt(corners: readonly SlightCorner[], size: number, past: number): Block[] {
+  const c = corners[0]!, spots = corners.map(({ at }) => plus(at, c.at, -1)), reach = (way: Vec3) => { const all = spots.map((s) => dot(s, way)); return [Math.min(...all) - past, Math.max(...all) + past] as const; };
+  const [near, far] = reach(c.y), [low, high] = reach(c.z), half = Math.max(-near, far) * c.turn + size / 50; // CAD: twice as far as the mitre leans, and a little
+  // As far from a straight edge as from a round one is a parabola, which the ways it leaves its two ends along give exactly.
+  const { at: p, way: u } = mitreAt(c, near), { at: q, way: v } = mitreAt(c, far), by = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / (u[0] * v[1] - u[1] * v[0]);
+  return c.legs.map((leg) => {
+    const [from, to] = [leg.beside(p).by, leg.beside(q).by], [e, f] = [leg.back(half, from), leg.back(half, to)];
+    const pen = c.legs.some((l) => l.round) ? draw(p).quadraticBezierCurveTo(q, [p[0] + by * u[0], p[1] + by * u[1]]) : draw(p).lineTo(q);
+    const outline = leg.round ? pen.threePointsArcTo(f, leg.back(half / 2, to)).lineTo(e).threePointsArcTo(p, leg.back(half / 2, from)) : pen.lineTo(f).lineTo(e); // CAD: half way along
+    const solid = (outline.close().sketchOnPlane(new Plane(plus(c.at, c.z, low), c.x, c.z)) as Sketch).extrude(high - low) as Shape3D;
+    return { solid, filled: (part) => leg.along(part, 2 * half).intersect(solid, { simplify: false }).solids };
+  });
+}
+
+/** The corners, those on one mitre together when their blocks would meet. */
+function mitresOf(corners: readonly SlightCorner[], past: number): SlightCorner[][] {
+  let mitres: SlightCorner[][] = [];
+  for (const c of corners) {
+    // Corners on one mitre share its blocks when those would meet.
+    const joins = ([m, ...more]: SlightCorner[]) => {
+      const off = plus(c.at, m!.at, -1);
+      return [m!, ...more].some((o) => Math.hypot(...plus(c.at, o.at, -1)) < 3 * past) && Math.hypot(...cross(c.x, m!.x)) < c.turn && Math.abs(dot(off, m!.x) - mitreAt(m!, dot(off, m!.y)).at[0]) < CLEAR; // CAD: a little more than two blocks reach
+    };
+    const same = mitres.filter(joins);
+    mitres = [...mitres.filter((m) => !same.includes(m)), [...same.flat(), c]];
+  }
+  return mitres;
+}
+
+/** A slight corner that could not be rounded or bevelled over, by its place. */
+class HardCorner extends Error {
+  constructor({ at, turn }: SlightCorner) { super(`Two of them meet at ${place(at)} and turn there by only ${degrees(turn)} degrees, and the modeller cannot carry the shape round so slight a corner. Take that turn out, or keep the part plain beside it.`); }
+}
+
+const TOO_BIG = "too big for the edges themselves, slight corner or not";
+/** Whether an edge runs along one of these. */
+const liesOn = (e: Edge, chain: readonly Edge[]) => { const on = [0, 0.5, 1].map((t) => makeVertex(e.pointAt(t).toTuple())); return chain.some((whole) => on.every((v) => measureDistanceBetween(v, whole) < CLEAR)); }; // CAD: the two ends and the middle
+
+/**
+ * Rounds or bevels over slight corners (roadmap step 2.46b). The modeller takes such a corner for smooth and ends both rounds on
+ * one arc, square to the first edge and not on the mitre, with a loose edge to hide the gap: a cut or a join after it then fails, or
+ * is out. So a small block is taken out on each side of the mitre, and what is left is rounded, which ends each round square to its
+ * edge. That is moved on along each leg to fill its block again, and the skins are sewn together with the partings left out.
+ */
+function dressCorners(body: Shape3D, op: "fillet" | "chamfer", size: number, runs: Chains): Shape3D {
+  const worst = runs.corners.reduce((a, b) => (b.turn > a.turn ? b : a));
+  if (worst.turn < SMOOTH) {
+    let fits = false;
+    try { fits = isValid(body[op](size, (finder) => finder.inList(runs.chain))); } catch { /* it does not fit */ }
+    if (!fits) throw new Refusal(TOO_BIG);
+  }
+  for (const past of [3.1 * size, 1.1 * size]) { // CAD: clear of the round on most edges, then only just, for a part with something close to the corner
+    try { return dressAround(body, op, size, runs, past); } catch { /* the modeller could not, so another width, and then words */ }
+  }
+  if (worst.turn >= SMOOTH && !fitsApart(body, op, size, runs)) throw new Refusal(TOO_BIG);
+  throw new HardCorner(worst);
+}
+
+/** Whether each side of the slight corners takes this size alone, with the block on the other side taken out: right across the part, or near the edge only. If not, the corners are not to blame. */
+function fitsApart(body: Shape3D, op: "fillet" | "chamfer", size: number, { chain, corners }: Chains): boolean {
+  const [low, high] = boxIn(body);
+  return [Math.hypot(...high.map((v, k) => v - low[k]!)), 3.1 * size].some((past) => { // CAD: clear of the round, as in dressCorners
+    try {
+      const blocks = mitresOf(corners, past).flatMap((m) => blocksAt(m, size, past));
+      return [0, 1].every((side) => withTools("Cut", body, blocks.filter((_, i) => i % 2 === side).map((b) => b.solid), false).solids.every((piece) => {
+        const own = piece.edges.filter((e) => liesOn(e, chain));
+        return !own.length || isValid(piece[op](size, (finder) => finder.inList(own)));
+      }));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The same, with blocks that reach this far past the corners to the side. Throws when what comes out is not one sound solid. */
+function dressAround(body: Shape3D, op: "fillet" | "chamfer", size: number, { chain, corners }: Chains, past: number): Shape3D {
+  const blocks = mitresOf(corners, past).flatMap((m) => blocksAt(m, size, past));
+  const left = withTools("Cut", body, blocks.map((b) => b.solid), false).solids, volumeOf = (list: readonly Shape3D[]) => list.reduce((sum, s) => sum + measureVolume(s), 0);
+  const carried = (from: readonly Shape3D[]) => blocks.flatMap((b) => from.flatMap(b.filled));
+  // What is carried on must fill the very space that was taken out, block by block. By volume alone a hole could be filled and another copied in.
+  const taken = blocks.flatMap((b) => {
+    const was = withTools("Common", body, [b.solid], false).solids, now = left.flatMap(b.filled), whole = volumeOf(was);
+    const both = volumeOf(was.flatMap((w) => now.flatMap((n) => withTools("Common", w, [n], false).solids)));
+    if (Math.max(Math.abs(volumeOf(now) - whole), Math.abs(both - whole)) > NO_CUT_IN3) throw new Error("the part changes too near the corner");
+    return now;
+  });
+  const seams = partings([...left, ...taken]).flatMap((f) => f.edges);
+  const picked = (piece: Shape3D) => piece.edges.filter((e) => !seams.some((s) => s.isSame(e)) && liesOn(e, chain));
+  const long = (list: readonly Edge[]) => list.reduce((sum, e) => sum + e.length, 0);
+  if (Math.abs(long([...left, ...taken].flatMap(picked)) - long(chain)) > CLEAR * (chain.length + 1)) throw new Error("part of an edge is missing");
+  const dressed = left.map((piece) => { const own = picked(piece); return own.length ? piece[op](size, (finder) => finder.inList(own)) : piece; });
+  const pieces = [...dressed, ...carried(dressed)];
+  // Sewing and tidying change the faces they are given, and some of these are the part's own: use copies, so the step before stays as it was.
+  const volume = volumeOf(pieces), copies = pieces.map(copied), gone = partings(copies), sewn = makeSolid(copies.flatMap((s) => s.faces).filter((f) => !gone.some((g) => g.isSame(f))));
+  // Tidied, the seams the blocks left are gone. Left in, they would trip the next cut.
+  const made = sewn.simplify();
+  if (!(made instanceof Solid && isValid(made) && agrees(measureVolume(made), volume))) throw new Error("the pieces do not make one solid");
+  return made;
+}
+
 function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
   if (selector === "all" || !("straightAxis" in selector)) {
-    const dress = (d: number) => checked(body, body[op](d, edgesOf(selector)), { op, r: d, d, edges: selector });
+    const pick = edgesOf(selector), edges = pick ? pick(new EdgeFinder()).find(body) : body.edges;
+    const dress = (d: number) => {
+      const runs = chainsOf(body, op, d, edges);
+      return checked(body, runs.corners.length ? dressCorners(body, op, d, runs) : body[op](d, edgesOf(selector)), { op, r: d, d, edges: selector });
+    };
+    let where = "";
     try { return dress(size); } catch (e) {
-      if (e instanceof Error && !(e instanceof Refusal)) throw e;
+      if (e instanceof HardCorner) where = ` ${e.message}`;
+      else if (e instanceof Error && !(e instanceof Refusal)) throw e;
     }
-    throw new Refusal(`a ${op} of ${size} in does not fit on every edge picked. ${largestFit(body, size, dress)}`);
+    let last: unknown; // why the smallest size tried does not fit, when none does
+    const largest = largestFit(body, size, (d) => { try { return dress(d); } catch (e) { last = e; throw e; } });
+    if (!where && !largest.startsWith("The largest") && last instanceof HardCorner) where = ` A smaller size fits the edges, but a corner stops it. ${last.message}`;
+    throw new Refusal(`a ${op} of ${size} in does not fit on every edge picked.${where}${where && !largest.startsWith("The largest") ? "" : ` ${largest}`}`);
   }
   const unsupported = "Straight axis groups require a rectangular box solid.";
   const { edges } = boxGeometry(body, unsupported);
@@ -293,7 +508,7 @@ function withTools(op: "Fuse" | "Cut" | "Common", body: Shape3D, tools: Shape3D[
     builder.Build();
     if (builder.HasErrors()) throw new Error(`Could not ${op.toLowerCase()} the solids together`);
     if (tidy) builder.SimplifyResult(true, true, 0.001); // CAD: the angle tolerance replicad simplifies with, radians
-    return cast(builder.Shape()) as Shape3D;
+    return owned(builder.Shape()) as Shape3D;
   } finally {
     builder.delete();
     list.delete();
@@ -340,7 +555,6 @@ function limits(target: Shape3D, tool: Shape3D, size: number) {
   return { shareable, sharedBy, possible };
 }
 
-const CLEAR = 1e-6; // CAD: inches; a gap wider than the kernel's own looseness
 /** Do their boxes alone show a gap, or only a touch, between the two? With `touch` below 0 a touch is not enough. */
 const boxesApart = (a: Shape3D, b: Shape3D, touch = CLEAR) => { const [low, high] = boxIn(a), [from, to] = boxIn(b); return low.some((v, k) => v > to[k]! - touch || from[k]! > high[k]! - touch); };
 /** Is there surely a gap, or only a touch, between the two? */
@@ -548,7 +762,8 @@ function checked(prior: Shape3D | null, made: Shape3D, f: Feature, toolName = "t
   if (!(volume > 0) || !isValid(solid)) throw new Refusal(`the ${f.op} did not produce one valid solid. ${TRY[f.op]}`);
   if (!prior) return solid;
   const moved = volume - volumeIn(prior), removes = mode === "cut" || f.op === "hole" || f.op === "drill" || f.op === "shell";
-  if (removes ? !(moved < -NO_CUT_IN3) : (f.op === "fillet" || f.op === "chamfer") && !(Math.abs(moved) > NO_CUT_IN3)) {
+  // A tube rounded inside and out can lose as much as it gains, so a round that nets to nothing still counts when it made faces.
+  if (removes ? !(moved < -NO_CUT_IN3) : (f.op === "fillet" || f.op === "chamfer") && !(Math.abs(moved) > NO_CUT_IN3) && solid.faces.length === prior.faces.length) {
     throw new Refusal(`the ${f.op} ${removes ? "took nothing out of" : "changed nothing on"} the part. ${TRY[f.op]}`);
   }
   return solid;
@@ -702,6 +917,61 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, soun
   }
 }
 
+const THROUGH_ITSELF = "runs through itself";
+const endsOf = (path: PathStep[]): Pt[] => path.map((s) => ("line" in s ? s.line : s.arc.to));
+/** Which way each piece of a path heads where it starts and where it ends, in radians. */
+function headsOf(path: PathStep[]): [number, number][] {
+  const ends = endsOf(path), way = (a: Pt, b: Pt) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  return path.map((s, i) => { const a = ends[i - 1] ?? [0, 0], b = ends[i]!, along = way(a, b); if ("line" in s) return [along, along]; const bow = nearest(way(a, s.arc.via) - way(s.arc.via, b)); return [along + bow, along - bow]; });
+}
+/** An angle without its whole turns. */
+const nearest = (off: number) => off - 2 * Math.PI * Math.round(off / (2 * Math.PI)); // CAD: a whole turn
+
+/** Two pieces of a path that meet, moved to start at (0, 0), the second turned by this much about where they meet. */
+function pairOf(path: PathStep[], i: number, next: number, by: number): [PathStep, PathStep] {
+  const ends = endsOf(path), from = ends[i - 1] ?? [0, 0], c = ends[i]!;
+  return [[path[i]!, 0], [path[next]!, by]].map(([s, a]) => {
+    const by = a as number, put = (p: Pt): Pt => { const x = p[0] - c[0], y = p[1] - c[1]; return [c[0] - from[0] + x * Math.cos(by) - y * Math.sin(by), c[1] - from[1] + x * Math.sin(by) + y * Math.cos(by)]; }, step = s as PathStep;
+    return "line" in step ? { line: put(step.line) } : { arc: { via: put(step.arc.via), to: put(step.arc.to) } };
+  }) as [PathStep, PathStep];
+}
+
+/** Which two pieces of a path run through each other, in words, or nothing. Each is swept alone, so a corner that cannot be swept does not hide it. */
+function crossing(path: PathStep[], swept: (path: PathStep[]) => Shape3D): string {
+  const heads = headsOf(path), ends = endsOf(path), closed = Math.hypot(...ends.at(-1)!) <= CLEAR;
+  /** How far the path turns in all from the start of one piece to the end of another. Under a quarter turn it cannot come back on itself, and pieces that overlap there do so by their square ends alone. */
+  const turned = (i: number, j: number) => heads.slice(i, j + 1).reduce((sum, [from, to], k) => sum + Math.abs(to - from) + (k ? Math.abs(nearest(from - heads[i + k - 1]![1])) : 0), 0);
+  const alone = path.map((_, i) => { try { const [x, y] = ends[i - 1] ?? [0, 0]; return swept([pairOf(path, i, i, 0)[0]]).translate(x, y, 0) as Shape3D; } catch { return null; } }); // a bend too tight in itself says so elsewhere
+  /** Two that meet overlap a little there, so they are swept as one, with the turn between them taken out. Only a bend of over half a turn can come back on its neighbour. */
+  const meets = (i: number, j: number) => { try { swept(pairOf(path, i, j, heads[i]![1] - heads[j]![0])); return false; } catch (e) { return e instanceof Refusal && e.message.includes(THROUGH_ITSELF); } };
+  const shares = (a: Shape3D, b: Shape3D) => boxIn(a)[0].every((v, k) => v < boxIn(b)[1][k]! && boxIn(b)[0][k]! < boxIn(a)[1][k]!) && withTools("Common", a, [b], false).solids.reduce((sum, s) => sum + measureVolume(s), 0) > NO_CUT_IN3;
+  for (const [i, a] of alone.entries()) for (const [j, b] of alone.entries()) {
+    if (!a || !b || j <= i || turned(i, j) < Math.PI / 2 || (closed && i === 0 && j === path.length - 1)) continue;
+    if (j === i + 1 ? turned(i, j) > Math.PI && meets(i, j) : shares(a, b)) return `the sweep ${THROUGH_ITSELF}: piece ${i + 1} of the path crosses piece ${j + 1}. ${TRY.sweep}`;
+  }
+  return "";
+}
+
+const MOST_TRIED = 12; // CAD: a count of corners
+/**
+ * The corner that keeps a path from being swept, in words (roadmap step 2.46c). It is one where the two pieces that meet cannot be
+ * swept on their own, and can once the turn between them is taken out. Empty when no corner is to blame, as when the path crosses itself.
+ * shortcut: it looks at the first 12 corners, a quarter of a second each; look at more if longer paths are refused with no corner named.
+ */
+function cornerInTheWay(path: PathStep[], start: Pt, swept: (path: PathStep[]) => unknown): string {
+  const ends = endsOf(path), heads = headsOf(path);
+  const works = (pair: PathStep[]) => { try { swept(pair); return true; } catch { return false; } };
+  const closed = path.length > 1 && Math.hypot(...ends.at(-1)!) <= CLEAR; // back at its start, so the last piece meets the first
+  for (let i = 0, tried = 0; i < path.length - (closed ? 0 : 1) && tried < MOST_TRIED; i++) {
+    const next = (i + 1) % path.length, turn = nearest(heads[next]![0] - heads[i]![1]);
+    if (Math.abs(turn) < CLEAR) continue;
+    tried++;
+    const c = ends[i]!;
+    if (!works(pairOf(path, i, next, 0)) && works(pairOf(path, i, next, -turn))) return ` Corner ${i + 1} of the path, at ${place([c[0] + start[0], c[1] + start[1]])}, is in the way: it turns by ${degrees(turn)} degrees. Take that turn out, and its two pieces can be swept.`;
+  }
+  return "";
+}
+
 const ONE_LONG = 1e-12; // CAD: far over the rounding of a direction worked out, far under one typed
 /** A plane whose x and normal are one inch long and square, since distances are measured along them. One that is so already is left as it is, to the last digit. */
 function trued(p: PlaneSpec): PlaneSpec {
@@ -744,7 +1014,7 @@ function applyStep(prior: Shape3D | null, given: Feature, i: number, tool?: Shap
   };
   const sound = (t: Shape3D) => {
     checked(null, t, f);
-    if (crossesItself(t)) throw new Refusal(`the ${f.op} runs through itself. ${TRY[f.op]}`);
+    if (crossesItself(t)) throw new Refusal(`the ${f.op} ${THROUGH_ITSELF}. ${TRY[f.op]}`);
     return t;
   };
   try {
@@ -815,8 +1085,15 @@ function applyStep(prior: Shape3D | null, given: Feature, i: number, tool?: Shap
       case "sweep": {
         const path = fromStart(f.path, f.from);
         const { shape, volume } = once(JSON.stringify([path, f.profile]), plane(f.plane), f.from, () => {
-          const made = sweptAlone(path, f, sound);
-          return { shape: made, volume: volumeIn(made) };
+          try {
+            const made = sweptAlone(path, f, sound);
+            return { shape: made, volume: volumeIn(made) };
+          } catch (e) {
+            const why = e instanceof Refusal ? e.message : `the modeller could not make this shape. ${TRY.sweep}`;
+            const corner = /^corner \d/.test(why) ? "" : cornerInTheWay(path, f.from, (pair) => sweptAlone(pair, f, sound));
+            const crosses = corner || /^corner \d/.test(why) ? crossing(path, (piece) => sweptAlone(piece, { ...f, profile: { outer: f.profile.outer } }, sound)) : "";
+            throw crosses ? new Refusal(crosses) : corner ? new Refusal(why + corner) : e;
+          }
         });
         volumes.set(shape, volume);
         combine([shape], f.mode);
