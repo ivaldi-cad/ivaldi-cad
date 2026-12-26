@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "playwright";
+import { SCHEMA } from "@gerarden-cad/core";
+import { dxfIn } from "../../brep/src/index.ts";
 import { readSize } from "../src/next/size.ts";
-import { block, box, done, drag, errors, frames, middle, near, open, openFile, pane, person, plate, sides, size, SIZES, tidy, use, word } from "./next.page.ts";
+import { block, box, done, drag, errors, frames, middle, near, open, openFile, pane, person, plate, sides, size, SIZES, tidy, url, use, word } from "./next.page.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 const step = (p: Page, name: string) => p.locator(`.rule [data-step="${name}"]`);
@@ -118,7 +120,7 @@ test("the box beside the part: a gauge, a fraction and a minus sign, join and cu
   await p.keyboard.type("nothing");
   assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled(), "it cannot be kept");
   await p.keyboard.press("Enter");
-  await says(p, /"nothing" is not a size here/);
+  await says(p, /^"nothing" is not a named size or a setting\./);
   await size(p, "Thick").fill("1/2");
   await p.getByRole("button", { name: "Join" }).click();
   await says(p, /^Adds to Block, 1\/2 thick\.$/);
@@ -328,6 +330,7 @@ for (const view of SIZES) test(`the whole job at ${view.width} x ${view.height}:
   await p.getByRole("button", { name: /^Save as/ }).click();
   await p.waitForFunction(() => !document.querySelector(".doc small"));
   if (!await p.locator(".whole").count()) await use(p, "job");
+  await tile("Laser").getByLabel("Why", { exact: true }).fill("Files for the shop");
   await tile("Laser").getByRole("button", { name: "Make the shop files" }).click();
   await tile("Drawings").locator(".names li").first().waitFor({ timeout: 120_000 }); // the server starts a browser of its own to print the drawings
   const dxf = await tile("Laser").locator(".names li").allTextContents(), pdf = await tile("Drawings").locator(".names li").allTextContents();
@@ -713,7 +716,7 @@ test("an answer that never comes holds up nothing: not another design with a ske
   await p.clock.install();
   await b.type([["Width", "8"], ["Height", "4.5"], ["Width", "13"]]);
   await p.clock.runFor(10_000); // the page's clock runs on while the sizes are typed, so half of the 20 seconds is left for a slow computer
-  assert.equal(await word(p), "Click a line to see its sizes. Finish sketch goes back to the model.", "it still waits");
+  assert.equal(await word(p), "Click a line to see its sizes, or two points to size between them. Drag a point to move it. Finish sketch goes back to the model.", "it still waits");
   b.free();
   await p.clock.runFor(10_500);
   await says(p, /^Height 4-1\/2 was taken back\. The app could not get an answer from its server\. Try again\.$/); // 8 was typed again, so nobody waits for it
@@ -749,5 +752,22 @@ test("a refusal nobody has read outlives Finish: it goes when that size is typed
   await p.keyboard.press("Escape");
   await openFile(p, "Another", [plate("Shelf")]);
   await none();
+  await who.close();
+});
+
+test("a 6 x 4 rectangle opened from a DXF on the ground and pushed 1 in stands from 0 to 1 high, not under the ground", async () => {
+  const text = [0, "SECTION", 2, "HEADER", 9, "$INSUNITS", 70, 1, 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES", 0, "LWPOLYLINE", 8, 0, 90, 4, 70, 1, 10, 0, 20, 0, 10, 6, 20, 0, 10, 6, 20, 4, 10, 0, 20, 4, 0, "ENDSEC", 0, "EOF"].join("\n"); // CAD: a 6 x 4 closed polyline in inches
+  const { sketch } = dxfIn(new Uint8Array(Buffer.from(text, "latin1")), "outline.dxf", { name: "Outline", plane: "top" });
+  const who = await person(), p = await open(who), sent = asked(p);
+  await openFile(p, "From a DXF", [plate("Shelf", [10, 0, 0.1196]), sketch]);
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  await use(p, "extrude");
+  await size(p, "Thick").fill("1"); await p.keyboard.press("Enter");
+  await done(p, 3);
+  const made = sent.last.find((d) => d.kind === "extrude")!;
+  assert.deepEqual([made.sketch, made.distance, made.way], ["Outline", 1, "toward"]);
+  const { solids } = await (await p.request.post(`${url}api/solids`, { data: { design: { schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: sent.last } } })).json();
+  const { box: b } = solids.find((s: { name: string }) => s.name === made.name);
+  near(b[4], 0, 1e-6, "its bottom"); near(b[5], 1, 1e-6, "its top"); // CAD: a box is x0 x1 y0 y1 z0 z1
   await who.close();
 });

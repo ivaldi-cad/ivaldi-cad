@@ -43,7 +43,7 @@ const DESIGN = str("a design file (.json), as a full path");
 // either way (docs/phase6/end-to-end.md). The command line gets them as text.
 const PARAMS: Schema = {
   type: "object", additionalProperties: { oneOf: [{ type: "number" }, { type: "string" }, { type: "boolean" }, { type: "array" }, { type: "object" }] },
-  description: 'setting name to value, as { "size": "king", "foot_h": "26-1/2" }; lengths in inches as a number or a text; a list as a JSON array, as { "bays": [{ "w": 12.5 }, { "w": 18 }] }; yes or no as true or false',
+  description: 'setting name to value, as { "size": "king", "foot_h": "26-1/2" }; {} for none; lengths in inches as a number or a text; a list as a JSON array, as { "bays": [{ "w": 12.5 }, { "w": 18 }] }; yes or no as true or false',
 };
 const BY = str("who, by name");
 const WHY = str("the reason, in a few words");
@@ -101,6 +101,7 @@ function cuts(input: Input, key: string, flagName: string, keys: string[]): stri
 const HOLE = ["x", "y", "d"], SLOT = ["x", "y", "w", "h", "r"], NOTCH = ["edge", "at", "w", "depth"], CORNER = ["x", "y", "r"];
 // Step 2.8e: the settings of a sketch or a solid step by their names on the command line.
 const NAMES = { sketch: str("the sketch it is made from"), into: str("the part it changes"), name: str("its new name, with change") };
+const BY_NAME = "or a formula with named sizes, kept as typed";
 const AXIS: Schema = { enum: ["X", "Y", "Z"], description: "the four edges that run along this axis" };
 const NEW_PART = { op: { enum: ["new", "join", "cut", "intersect"], description: "a new part (unless given), or joined to, cut from or crossed with the part into names; intersect with add only" }, material: str("what a new part is made of") };
 /** The tool of one solid command, or of a flange: add, change or remove a step by its name. shapes: a sketch's own lists, and what they give the command. */
@@ -116,7 +117,7 @@ const RECT = ["x", "y", "wide", "high"], CIRCLE = ["x", "y", "size"], LONG = ["x
 /** A sketch's shapes as flags. The four lists together are the whole sketch, so an empty one says nothing. */
 const shapeFlags = (i: Input): string[] => ([["rects", "--rect", RECT], ["circles", "--circle", CIRCLE], ["slots", "--slot", LONG], ["polygons", "--polygon", POLYGON]] as const)
   .flatMap(([key, name, keys]) => ((i[key] as unknown[] | undefined)?.length ? cuts(i, key, name, [...keys]) : []));
-const OUT = str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place");
+const OUT = str("the .json file to write, as a full path in the designs folder (where ivaldi_new puts a design); leave it out for the usual place");
 /** What every drawn-step call starts with and ends with. */
 const drawnArgs = (command: string, i: Input, more: string[] = []): string[] =>
   [command, ...word(i, "design"), ...word(i, "action"), ...word(i, "name"), ...more, ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))];
@@ -134,8 +135,17 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "ivaldi_templates", command: "templates", internal: false,
-    inputSchema: obj({ template: str("one template, as bed.platform@1") }),
+    inputSchema: obj({ template: str("one template, as bed.platform@1; without it, every template with every setting, which is very long") }),
     argv: (i) => ["templates", ...word(i, "template")],
+  },
+  {
+    // Reads, checks and drafts. Load, built-in and approve are not here: a person does those at a terminal (step AI3).
+    name: "ivaldi_rules", command: "rules", internal: false,
+    inputSchema: obj({
+      action: { enum: ["on", "check", "draft", "drafts", "show", "history"], description: "on: whose rules are on; check: a rule file; draft: ask for one change; drafts: those not approved; show: a draft or a rule; history: every change" },
+      what: str("the file for check, TOE=3 or door.catch=off for draft, a draft's number or a rule for show, a rule for history"), by: BY, why: WHY,
+    }, ["action"]),
+    argv: (i) => ["rules", ...word(i, "action"), ...word(i, "what"), ...opt(i, "by"), ...opt(i, "why")],
   },
   {
     name: "ivaldi_precedents", command: "precedents", internal: false,
@@ -149,13 +159,13 @@ export const TOOLS: ToolDef[] = [
     name: "ivaldi_new", command: "new", internal: false,
     inputSchema: obj({
       template: str("as bed.picket@1"), params: PARAMS, customer: str(), job: str(), item: str(), by: BY, why: WHY,
-      version: str("default v1"), qty: { type: "integer", minimum: 1 }, source: str("where the sizes came from"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place"),
+      version: str("default v1"), qty: { type: "integer", minimum: 1 }, source: str("where the sizes came from"), out: OUT,
     }, ["template", "params", "customer", "job", "item", "by", "why"]),
     argv: (i) => ["new", ...word(i, "template"), ...params(i), ...["customer", "job", "item", "by", "why", "version", "qty", "source", "out"].flatMap((k) => opt(i, k))],
   },
   {
     name: "ivaldi_set", command: "set", internal: false,
-    inputSchema: obj({ design: DESIGN, params: PARAMS, materials: { type: "object", additionalProperties: { type: "string" }, description: "what each modelled solid is made of, as { \"Block\": \"aluminum\" }" }, by: BY, why: WHY, version: str("the new version's name"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place") },
+    inputSchema: obj({ design: DESIGN, params: PARAMS, materials: { type: "object", additionalProperties: { type: "string" }, description: "what each modelled solid is made of, as { \"Block\": \"aluminum\" }" }, by: BY, why: WHY, version: str("the new version's name"), out: OUT },
       ["design", "by", "why"]),
     argv: (i) => ["set", ...word(i, "design"), ...params(i), ...Object.entries((i.materials as Record<string, string> | undefined) ?? {}).flatMap(([k, v]) => ["--material", `${k}=${v}`]), ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))],
   },
@@ -165,7 +175,7 @@ export const TOOLS: ToolDef[] = [
       design: DESIGN, action: { enum: ["add", "remove", "list"] }, part: str("the part's role (slat.2) or full name; for add and remove"),
       move: { type: "array", items: length(), minItems: 3, maxItems: 3, description: "[x, y, z] in inches, for add" },
       why: WHY, by: BY, force: { type: "boolean", description: "write it even though a check that passed now fails" },
-      version: str("the new version's name"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place"),
+      version: str("the new version's name"), out: OUT,
     }, ["design", "action"]),
     argv: (i) => ["override", ...word(i, "design"), ...word(i, "action"), ...word(i, "part"),
       ...(i.move === undefined ? [] : ["--move", (i.move as unknown[]).map(String).join(",")]),
@@ -196,7 +206,7 @@ export const TOOLS: ToolDef[] = [
     height: length("the leg's outside height: inches as a number or a text, or a formula with named sizes, kept as typed"), angle: length("degrees from flat, 90 when left out"),
     way: { enum: ["up", "down"], description: "up, toward you as you look at the plate's plane, when left out" },
     from: length("how far it stops short of the start of its edge, going round the plate the way a clock does not"), to: length("how far it stops short of the end of its edge"), name: NAMES.name,
-  }),
+  }, { holes: rowsOf(HOLE, 0, "x along the original edge as for from, y up the outside leg, d across. [] clears holes"), slots: rowsOf(SLOT, 1, "same centre as a hole, w along the edge, h up the lip, optional corner radius r. [] clears slots") }, i => [...cuts(i, "holes", "--hole", HOLE), ...cuts(i, "slots", "--slot", SLOT)]),
   {
     name: "ivaldi_step", command: "step", internal: false,
     inputSchema: obj({
@@ -221,11 +231,13 @@ export const TOOLS: ToolDef[] = [
     polygons: rowsOf(POLYGON, 0, "even-sided shapes: the middle of each, 3 to 12 sides, and the size across the circle its corners stand on"),
   }, shapeFlags),
   solid("extrude", "the step's name, and the part's when it is a new one", { ...NAMES, distance: length("how far it is pushed: inches as a number or a text, or a formula with named sizes, kept as typed"), way: { enum: ["away", "toward", "both"] }, ...NEW_PART }),
-  solid("revolve", "the step's name, and the part's when it is a new one", { ...NAMES, axis: { enum: ["x", "y"], description: "the line it turns about: across or up through the sketch's zero point" }, angle: length("degrees, all the way round when left out"), ...NEW_PART }),
-  solid("hole", "the step's name", { ...NAMES, depth: length('inches, or "through"') }),
-  solid("fillet", "the step's name", { into: NAMES.into, edges: AXIS, r: length("the radius"), name: NAMES.name }),
-  solid("chamfer", "the step's name", { into: NAMES.into, edges: AXIS, d: length("how far along each face"), name: NAMES.name }),
-  solid("shell", "the step's name", { into: NAMES.into, open: { enum: ["top", "bottom", "front", "back", "left", "right"], description: "the face that is left open" }, thickness: length("the wall"), name: NAMES.name }),
+  solid("revolve", "the step's name, and the part's when it is a new one", { ...NAMES, axis: { enum: ["x", "y"], description: "the line it turns about: across or up through the sketch's zero point" }, angle: length(`degrees, all the way round when left out; ${BY_NAME}`), ...NEW_PART }),
+  solid("hole", "the step's name", { ...NAMES, depth: length(`inches, or "through"; ${BY_NAME}`),
+    counterbore: { ...listOf(length(), 2), description: `a wider top with a flat bottom on every hole, for a bolt head: [across, deep], each inches ${BY_NAME}; "none" takes it off` },
+    countersink: length('a wider top with sloped sides on every hole, for a flat head screw: how far across at the face, or "1,90" for one 1 in across that is not at 82 degrees; each may be a formula with named sizes; "none" takes it off') }), // CAD: an example, and the angle core COUNTERSINK has
+  solid("fillet", "the step's name", { into: NAMES.into, edges: AXIS, r: length(`the radius; ${BY_NAME}`), name: NAMES.name }),
+  solid("chamfer", "the step's name", { into: NAMES.into, edges: AXIS, d: length(`how far along each face; ${BY_NAME}`), name: NAMES.name }),
+  solid("shell", "the step's name", { into: NAMES.into, open: { enum: ["top", "bottom", "front", "back", "left", "right"], description: "the face that is left open" }, thickness: length(`the wall; ${BY_NAME}`), name: NAMES.name }),
   solid("combine", "the step's name", { op: { enum: ["join", "cut", "intersect"] }, into: str("the part that is kept"), tool: str("the part that is used up"), name: NAMES.name }),
   {
     name: "ivaldi_open", command: "open", internal: false,
@@ -326,7 +338,7 @@ export function description(t: ToolDef): string {
     `Command line: ${i.usage}`,
     `Example${i.examples.length > 1 ? "s" : ""} (command line): ${i.examples.join("   ")}`,
     "",
-    "The inputs are the command's options without the --. The answer is the command's plain words, with its --json object as the structured content. A refusal comes back as an error with the reason in plain words: fix what it names and call again.",
+    "The inputs are boxes, not a command line: what the command takes as name=value goes inside params, and --rect, --circle, --hole and the like are lists beside it (rects, circles, holes). The answer is the command's plain words, with its --json object as the structured content. A refusal comes back as an error with the reason in plain words: fix what it names and call again.",
   ].join("\n");
 }
 

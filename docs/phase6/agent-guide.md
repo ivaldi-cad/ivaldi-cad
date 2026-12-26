@@ -23,6 +23,7 @@ Answers
 Commands
   help        Lists the keys and the mouse on screen, or the commands on the command line. Type ivaldi help followed by a command to read about that command.
   templates   List the templates and their settings. See the kind, default and allowed values for each setting.
+  rules       Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history.
   precedents  What Gerarden has already built of a type: name, type, size, date, status and where its files are. Run it before designing anything new.
   new         Starts a new design. By command, choose a template. Ivaldi saves the first version as v1 unless you name it. On screen, the design starts empty.
   set         Change settings of a design and write the result as the next version, beside the old one.
@@ -36,10 +37,10 @@ Commands
   extrude     Pulls a closed shape into a solid, or pushes it in to cut. Pick a sketch and set the distance. Make a new part, add to a part or cut into it.
   revolve     Spins a shape around a line to make a round part. Pick a closed sketch, its up or across axis, and how far to turn.
   hole        Drills a round hole in a flat face. Pick a face and place the centre. Set the size across and how deep to drill. It drills solids. A plate gets its holes where the plate is drawn.
-  fillet      Rounds all the edges of a box that run one way. Pick the box, the direction (X, Y or Z) and the radius. One edge alone cannot be picked yet.
-  chamfer     Cuts off all the edges of a box that run one way, at an angle. Pick the box, the direction (X, Y or Z) and the distance. One edge alone cannot be picked yet.
-  shell       Hollows a solid and leaves a wall. Pick the box, which end is open and how thick the wall is.
-  combine     Joins two parts, or cuts one with the other. Choose which part to keep. The other part supplies the shape to add or cut away.
+  fillet      Rounds all the edges of a box that run one way. One edge by itself comes with a later step. Click an edge, or choose X, Y or Z, then pull or type the radius.
+  chamfer     Cuts off all the edges of a box that run one way, at an angle. One edge by itself comes with a later step. Click an edge, or choose X, Y or Z, then pull or type the distance.
+  shell       Hollows a box and leaves a wall. Click the side to leave open, then pull or type how thick the wall is.
+  combine     Joins two solids, cuts one with the other, or keeps what they share. Click the solid that is kept, then the one that is used up. Swap turns them round.
   open        Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
   bought      Move or turn a bought part, name it, or say what it weighs or is made of.
   check       Shows the checks on the design as it is now. Each one says pass, fail, does not apply or not checked, and what was measured. Not checked never means pass. On screen, shop rules have their own list. By command, Ivaldi builds the design and runs every check. N/A means does not apply. SKIP means not checked.
@@ -49,7 +50,7 @@ Commands
   render      Makes finished pictures of the piece. Four pictures for the customer to approve, all to the same scale. They take minutes.
   price       INTERNAL: cost, price and margin of a design from the dated rates file. Never send it to a customer.
   record      Record a design version, a shop correction, a customer change or a customer approval in the job record, with who and why.
-  compare     Shows what changed between two versions. Compare settings, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size and checks. See cut list lines added, removed or changed.
+  compare     Shows what changed between two versions. Compare settings, named sizes, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size and checks. See cut list lines added, removed or changed.
   history     Everything recorded for a job: each version, check, file set, correction and approval, with who, why and what changed.
 
 A design, start to finish
@@ -67,7 +68,7 @@ Plates and tubes by typing them
   ivaldi new blank@1 --customer "Test" --job "Stand" --item "Stand" --by Claude --why "From scratch" --out "Stand v1.json"   nothing built yet
   ivaldi member "Stand v1.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Claude --why "A side"   a mitred frame; writes Stand v2.json
   ivaldi plate "Stand v2.json" add "Top" stock="sheet 11ga" plane=top at=0,0,30 w=18 h=12 --hole 2,2,3/8 --by Claude --why "The top"
-  ivaldi flange "Stand v3.json" add "Lip" plate="Top" edge=bottom height=2 --by Claude --why "A lip at the front"   an edge bent up (the plate has no holes); the answer gives the flat, the fold lines and the weight
+  ivaldi flange "Stand v3.json" add "Lip" plate="Top" edge=bottom height=2 --by Claude --why "A lip at the front"   an edge bent up; the answer gives the flat, the fold lines and the weight
   ivaldi step "Stand v3.json" list                   the drawn steps; ivaldi step moves, turns off or takes out one
   ivaldi open "Stand v3.json" "caster.step" at=0,0,0 --by Claude --why "The caster we buy"   a supplier's STEP as a bought part, or a DXF as a sketch
 
@@ -112,6 +113,37 @@ Examples:
 ```text
 ivaldi templates
 ivaldi templates bed.platform@1 --json
+```
+
+## ivaldi rules
+
+Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history.
+
+```text
+ivaldi rules [check <file> | load <file> | built-in | draft TOE=3 | drafts | show <draft, number or rule> | approve <draft> | history [number or rule]] [--by "Name"] [--why "..."]
+```
+
+- ivaldi rules                                       whose rules are on
+- ivaldi rules check <file>                          what is wrong with a rule file and on which line, or what it would change
+- ivaldi rules load <file> --by --why                put a shop's file on (asks you to type its id)
+- ivaldi rules built-in --by --why                   go back to the built-in rules (asks you to type built-in)
+- ivaldi rules draft <NUMBER>=<value> --by --why     ask for a change of one number; =waiting when it is not known yet
+- ivaldi rules draft <rule>=on|off --by --why        ask for a rule to be turned on or off
+- ivaldi rules drafts                                the changes asked for and not approved
+- ivaldi rules show <draft number, NUMBER or rule>   a draft beside what is on now, or what a rule is now
+- ivaldi rules approve <draft number> --by           put a draft on (asks you to type the rule's code)
+- ivaldi rules history [NUMBER or rule]              every change: from, to, who, when, why
+- A draft does nothing until a person approves it. Only a person puts rules on: load, built-in and approve need someone typing at a terminal, and the AI connector has none of the three.
+- This does not stop an AI that can run commands on this computer as you. It can open a terminal or change the files itself, so give such an AI its own login if that matters.
+- While a shop's own rules are on, every answer of the ivaldi command ends with whose they are; with the built-in ones it says nothing more. The screen builds by the built-in rules until step AI3b, and the connector builds nothing until then.
+- Money never goes in a rule file.
+
+Examples:
+
+```text
+ivaldi rules
+ivaldi rules draft TOE=3 --by Dave --why "The floor is not level"
+ivaldi rules approve 1 --by Dave
 ```
 
 ## ivaldi precedents
@@ -254,11 +286,12 @@ ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h
 Folds an edge of the sheet up or down. The bend line marks where the fold starts.
 
 ```text
-ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] --by "Name" --why "..." [--version v3] [--out file.json]
+ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]
 ```
 
-- add needs plate= (a plain rectangular steel plate drawn earlier, with square corners and no holes, slots or notches), edge= and height=. An edge holds one flange.
+- add needs plate= (a rectangular steel plate drawn earlier, with square corners and any notches on free edges), edge= and height=. An edge holds one flange.
 - edge= is as you look at the plate on its plane, with its lower left corner at at=. up bends toward you as you look at that plane (up on top, to the front on front, to the right on side) and down away from you.
+- On a flange --hole and --slot use x along the edge from its original start (the direction of from=), y up the outside leg from the virtual sharp. Slot length runs along the edge. Each list replaces that kind of cut. Before removing the flange, clear its cuts. Use holes=none or slots=none on the command line. In the connector send an empty list for holes or slots.
 - height= is the outside size of the leg, from the plate's face on the outside of the bend to the leg's end. The plate's own w= and h= are its outside size with the edges bent square.
 - angle= is degrees from flat: 90 is square (unless given), less is short of it, more leans back over the plate, from 1 to 135.
 - from= and to= stop the flange short of the start and the end of its edge, going round the plate the way a clock does not: left to right along the bottom, up the right, right to left along the top, down the left. Left out or 0, it runs to the corner.
@@ -306,11 +339,11 @@ List the named sizes and what uses each, add or change one, or take one out.
 ivaldi size <design.json> list   or   ivaldi size <design.json> add|change|remove <name> [value=size] [note="..."] [name=new] --by "Name" --why "..." [--version v3] [--out file.json]
 ```
 
-- A named size can stand in any size of a plate or a member, how far a sketch is pulled, a flange and a template's settings. Change it and everything that uses it follows, in one new version. A sketch's own sizes take plain numbers.
+- A named size can stand in any size of a plate or a member, any solid step (how far, how deep, a radius, an angle, a wall), a flange and a template's settings. Change it and everything that uses it follows, in one new version. A sketch's own sizes take plain numbers.
 - <name> is letters, digits and underscores, starting with a letter. Capitals do not count, and no two named sizes may share one, nor may one have the name of a template setting.
 - value= is inches (12, 12-1/2 or 12.5, at most four decimals) or a formula with other named sizes and settings, such as value="deck / 2 - 1", which is kept as typed. add needs it. note= is a few words about it.
 - change takes only what you give it. name= renames it, and every formula that uses it follows.
-- remove is refused while anything uses it, and the answer names what does.
+- remove is refused while anything uses it, also a step that is turned off, and the answer names what does.
 - A value that a part, a solid or the template cannot be built with is refused: the answer names the part and why, and nothing is written.
 - When the solid modeller does not start, no solid can be tried, so the change is saved and the answer names every solid that is not checked.
 - It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
@@ -357,11 +390,10 @@ ivaldi extrude <design.json> add|change|remove <name> [sketch="..."] [distance=s
 
 - add needs sketch= and distance=. op=new (unless given) makes a new part; join adds to the part into= names, cut takes out of it.
 - op=intersect, with add only, keeps what the new shape and the part into= names share. It makes two steps: the new shape, and the Combine that crosses them.
-- way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch, the other way round for one opened from a DXF, which does not say which side is out.
-- change keeps the way it goes, unless it turns a part or a join into a cut or a cut into one of those: then the way is as for a new one, and the answer says so.
-- distance= is inches or a formula with the design's named sizes, which is kept as typed so the part follows the size.
+- way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch or ivaldi open. A sketch opened from a DXF before December 25 2026 keeps its old way: a new part goes away from you and a cut toward you.
+- change keeps the way it goes, and half each way stays half each way. Only turning a part or a join into a cut, or a cut into one of those, makes the way as for a new one, and the answer says so when it changed.
 - material= is what a new part is made of, from the list on screen: steel (unless given), aluminum, pine, black walnut, red oak, white oak, sugar maple, stainless steel or brass. Brass has no known weight yet, and the answer says so.
-- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.
+- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.
 - The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.
 - The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.
 - change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.
@@ -386,7 +418,7 @@ ivaldi revolve <design.json> add|change|remove <name> [sketch="..."] [axis=x|y] 
 - angle= is how far it turns in degrees, more than 0 and at most 360 (all the way round unless given).
 - op= and into= are as for ivaldi extrude: a new part, or joined to, cut from or crossed with one that is there.
 - material= is what a new part is made of, from the list on screen: steel (unless given), aluminum, pine, black walnut, red oak, white oak, sugar maple, stainless steel or brass. Brass has no known weight yet, and the answer says so.
-- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.
+- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.
 - The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.
 - The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.
 - change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.
@@ -403,14 +435,15 @@ ivaldi revolve "Knob v2.json" add "Knob" sketch="Half outline" axis=y --by Dave 
 Drills a round hole in a flat face. Pick a face and place the centre. Set the size across and how deep to drill. It drills solids. A plate gets its holes where the plate is drawn.
 
 ```text
-ivaldi hole <design.json> add|change|remove <name> [sketch="..."] [into="..."] [depth=through|size] --by "Name" --why "..." [--version v3] [--out file.json]
+ivaldi hole <design.json> add|change|remove <name> [sketch="..."] [into="..."] [depth=through|size] [counterbore=across,deep|none] [countersink=across[,degrees]|none] --by "Name" --why "..." [--version v3] [--out file.json]
 ```
 
 - add needs sketch=, whose circles give the middle and size of each hole, and into=, the part to drill.
 - depth= is through (unless given) or inches from the sketch's plane, going away from you as the plane is seen: down on top, to the back on front, to the left on side. So put the sketch on the face to drill, such as at=0,0,1 for a block 1 inch high.
-- A counterbore or a countersink is not a setting yet. A wider hole of its own depth, from a second circle at the same middle, makes a counterbore.
+- counterbore=1,1/4 gives every hole of the step a wider top with a flat bottom, 1 in across and 1/4 deep, for a bolt head. countersink=1 gives it one with sloped sides, 1 in across at the face, for a flat head screw: 82 degrees unless you give another from 60 to 120, as countersink=1,90. A hole takes one of the two, and none takes it off.
+- Draw the sketch on the face the screw goes in at: the wider top starts there. A top is refused when the sketch is off that face, which a new thickness can do, when the top runs over an edge, and when it runs into the one beside it.
 - A row or a mirror of holes made on screen is kept when the hole is changed; neither can be typed yet.
-- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.
+- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.
 - The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.
 - The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.
 - change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.
@@ -424,7 +457,7 @@ ivaldi hole "Foot v4.json" add "Bolt hole" sketch="Bolt" into="Block" --by Dave 
 
 ## ivaldi fillet
 
-Rounds all the edges of a box that run one way. Pick the box, the direction (X, Y or Z) and the radius. One edge alone cannot be picked yet.
+Rounds all the edges of a box that run one way. One edge by itself comes with a later step. Click an edge, or choose X, Y or Z, then pull or type the radius.
 
 ```text
 ivaldi fillet <design.json> add|change|remove <name> [into="..."] [edges=X|Y|Z] [r=size] --by "Name" --why "..." [--version v3] [--out file.json]
@@ -432,7 +465,7 @@ ivaldi fillet <design.json> add|change|remove <name> [into="..."] [edges=X|Y|Z] 
 
 - add needs into= (the part), edges= (the four edges that run along X, Y or Z) and r= (the radius).
 - It works on a plain box that nothing has rounded, beveled, cut or drilled yet. For more than one of these on one part, make the box twice, round one and bevel the other, keep what the two share with ivaldi combine op=intersect, and drill it last.
-- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.
+- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.
 - The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.
 - The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.
 - change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.
@@ -446,7 +479,7 @@ ivaldi fillet "Foot v3.json" add "Round corners" into="Block" edges=Z r=1/2 --by
 
 ## ivaldi chamfer
 
-Cuts off all the edges of a box that run one way, at an angle. Pick the box, the direction (X, Y or Z) and the distance. One edge alone cannot be picked yet.
+Cuts off all the edges of a box that run one way, at an angle. One edge by itself comes with a later step. Click an edge, or choose X, Y or Z, then pull or type the distance.
 
 ```text
 ivaldi chamfer <design.json> add|change|remove <name> [into="..."] [edges=X|Y|Z] [d=size] --by "Name" --why "..." [--version v3] [--out file.json]
@@ -454,7 +487,7 @@ ivaldi chamfer <design.json> add|change|remove <name> [into="..."] [edges=X|Y|Z]
 
 - add needs into= (the part), edges= (the four edges that run along X, Y or Z) and d= (how far along each face the corner is cut off, at 45 degrees).
 - It works on a plain box that nothing has rounded, beveled, cut or drilled yet. For more than one of these on one part, make the box twice, round one and bevel the other, keep what the two share with ivaldi combine op=intersect, and drill it last.
-- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.
+- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.
 - The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.
 - The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.
 - change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.
@@ -468,7 +501,7 @@ ivaldi chamfer "Foot v3.json" add "Bevel" into="Block" edges=X d=1/8 --by Dave -
 
 ## ivaldi shell
 
-Hollows a solid and leaves a wall. Pick the box, which end is open and how thick the wall is.
+Hollows a box and leaves a wall. Click the side to leave open, then pull or type how thick the wall is.
 
 ```text
 ivaldi shell <design.json> add|change|remove <name> [into="..."] [open=top|bottom|front|back|left|right] [thickness=size] --by "Name" --why "..." [--version v3] [--out file.json]
@@ -476,7 +509,7 @@ ivaldi shell <design.json> add|change|remove <name> [into="..."] [open=top|botto
 
 - add needs into= (the part), open= (the face that is left open) and thickness= (the wall). The outside keeps its size.
 - It works on a plain box made with Extrude that no other step has changed: hollow it first, then drill it or cut it.
-- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.
+- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.
 - The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.
 - The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.
 - change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.
@@ -490,7 +523,7 @@ ivaldi shell "Tray v3.json" add "Hollow" into="Block" open=top thickness=1/8 --b
 
 ## ivaldi combine
 
-Joins two parts, or cuts one with the other. Choose which part to keep. The other part supplies the shape to add or cut away.
+Joins two solids, cuts one with the other, or keeps what they share. Click the solid that is kept, then the one that is used up. Swap turns them round.
 
 ```text
 ivaldi combine <design.json> add|change|remove <name> [op=join|cut|intersect] [into="..."] [tool="..."] --by "Name" --why "..." [--version v3] [--out file.json]
@@ -498,7 +531,7 @@ ivaldi combine <design.json> add|change|remove <name> [op=join|cut|intersect] [i
 
 - add needs op=, into= (the part that is kept, under its own name) and tool= (the part that is used up). join makes the two one, cut takes the tool's shape out, intersect keeps only what they share.
 - Two parts that are joined must be the same material.
-- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.
+- Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.
 - The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.
 - The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.
 - change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.
@@ -678,7 +711,7 @@ ivaldi record correction "Bed King 80x85 v1 r2.json" --by Brandon --why "Footboa
 
 ## ivaldi compare
 
-Shows what changed between two versions. Compare settings, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size and checks. See cut list lines added, removed or changed.
+Shows what changed between two versions. Compare settings, named sizes, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size and checks. See cut list lines added, removed or changed.
 
 ```text
 ivaldi compare <a.json> <b.json>
@@ -686,6 +719,7 @@ ivaldi compare <a.json> <b.json>
 
 - a is before, b is after. Both are built and checked. It reads only: nothing is written or recorded.
 - Cut-list lines are matched by what they are, how they are cut and where they go: a line whose length or quantity moved is changed; the others are added or removed.
+- A named size is told as added, changed, renamed or taken out. One that may be a new size instead of a new name is told as taken out and added.
 
 Example:
 

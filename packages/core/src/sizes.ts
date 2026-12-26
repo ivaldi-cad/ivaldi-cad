@@ -101,15 +101,14 @@ export interface Resolved {
   values: Record<string, number>;
   /** For each named size, where it is used (a size's own formula reads "size top_w"; a box reads "Plate w"). */
   usedBy: Record<string, string[]>;
+  /** Why a switched off flange could not be switched on: its sizes are counted as used, and one that is no good refuses nothing. */
+  off: string[];
 }
 
 type Visit = (v: unknown, where: string) => unknown;
 
-/**
- * Every size box of the drawn steps, in one place: a later kind adds its fields here. A switched off flange's boxes are
- * not worked out, so they are visited only with `offToo` (a rename reaches them, for when it is switched on again).
- */
-function mapDrawn(steps: readonly DrawnStep[], f: Visit, offToo = false): DrawnStep[] {
+/** Every size box of the drawn steps, also of one that is switched off, in one place: a later kind adds its fields here. */
+function mapDrawn(steps: readonly DrawnStep[], f: Visit): DrawnStep[] {
   return steps.map((s) => {
     const o = { ...(s as unknown as Record<string, unknown>) };
     const nm = String(o.name);
@@ -135,9 +134,32 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit, offToo = false): DrawnS
       list("shape", ["x", "y", "r"]);
     }
     else if (o.kind === "extrude") one(o, "distance", nm);
-    else if (o.kind === "flange" && (offToo || o.off !== true)) for (const k of ["height", "angle", "from", "to"]) one(o, k, nm);
+    else if (o.kind === "revolve") one(o, "angle", nm);
+    else if (o.kind === "hole") {
+      if (o.depth !== "through") one(o, "depth", nm); // the word for all the way, not a name
+      for (const top of ["counterbore", "countersink"]) {
+        if (typeof o[top] !== "object" || !o[top]) continue;
+        const c = { ...o[top] } as Record<string, unknown>;
+        for (const k of ["d", "depth", "angle"]) one(c, k, `${nm} ${top}`);
+        o[top] = c;
+      }
+    }
+    else if (o.kind === "fillet") one(o, "r", nm);
+    else if (o.kind === "chamfer") one(o, "d", nm);
+    else if (o.kind === "shell") one(o, "thickness", nm);
+    else if (o.kind === "flange") {
+      for (const k of ["height", "angle", "from", "to"]) one(o, k, nm);
+      list("holes", ["x", "y", "d"]);
+      list("slots", ["x", "y", "w", "h", "r"]);
+    }
     return o as unknown as DrawnStep;
   });
+}
+
+const usesItself = (name: string) => new Refusal(`${name} uses itself in its own formula, so it has no value.`);
+/** Refuses a value for a named size that has the size's own name in it: no change of another size can put that right. */
+export function notItself(name: string, value: unknown): void {
+  if (typeof value === "string" && formulaNames(value).some((n) => n.toLowerCase() === name.toLowerCase())) throw usesItself(name);
 }
 
 /** Checks the named sizes list and works every size box out. Throws a Refusal in plain words. */
@@ -166,6 +188,7 @@ export function resolveSizes(design: Design): Resolved {
     const at = stack.indexOf(s.name);
     if (at >= 0) {
       const loop = stack.slice(at);
+      if (loop.length === 1) throw usesItself(s.name);
       const says = loop.map((n, j) => `${n} uses ${loop[(j + 1) % loop.length]}`);
       throw new Refusal(`${loop.length === 2 ? `${says[0]}, and ${says[1]}, so neither` : `${says.slice(0, -1).join(", ")}, and ${says.at(-1)}, so none of them`} has a value.`);
     }
@@ -187,11 +210,18 @@ export function resolveSizes(design: Design): Resolved {
   };
   for (const s of sizes) valueOf(s);
   let changed = false;
-  const numbers = design.drawn && Array.isArray(design.drawn) ? mapDrawn(design.drawn, (v, where) => {
+  const off: string[] = [];
+  const numbers = design.drawn && Array.isArray(design.drawn) ? design.drawn.flatMap((step) => mapDrawn([step], (v, where) => {
     if (typeof v !== "string") return v;
-    changed = true;
-    return work(v, where);
-  }) : undefined;
+    if (step.kind !== "flange" || step.off !== true) { changed = true; return work(v, where); }
+    // A switched off flange keeps what was typed, and holds its sizes for when it is switched on again.
+    for (const n of formulaNames(v)) {
+      const users = usedBy[byName.get(n.toLowerCase())?.name ?? ""];
+      if (users && !users.includes(where)) users.push(where);
+    }
+    try { work(v, where); } catch (e) { if (!(e instanceof Refusal)) throw e; off.push(e.message); }
+    return v;
+  })) : undefined;
   // A template setting typed as a formula: text made only of named sizes, numbers and operators. Any other text (a
   // choice such as "queen") stays as it is. shortcut: a plain number typed as text stays text, the app sends numbers.
   let params = design.params;
@@ -202,21 +232,21 @@ export function resolveSizes(design: Design): Resolved {
     if (params === design.params) params = { ...params };
     params[k] = work(v, `setting ${k}`);
   }
-  return { design: changed || params !== design.params ? { ...design, params, ...(numbers ? { drawn: numbers } : {}) } : design, values, usedBy };
+  return { design: changed || params !== design.params ? { ...design, params, ...(numbers ? { drawn: numbers } : {}) } : design, values, usedBy, off };
 }
 
-/** Rewrites every formula that names `from`, in the sizes, the template's settings and the drawn size boxes. */
-function rewrite(design: Design, from: string, to: string): Design {
-  const re = new RegExp(String.raw`(?<![A-Za-z0-9_])${from}(?![A-Za-z0-9_])`, "gi");
-  const fix = (v: unknown) => (typeof v === "string" ? v.replace(re, () => to) : v);
+/** Gives named sizes other names, [old, new], in the sizes and in every formula of the template's settings and the drawn size boxes. */
+export function withNames(design: Design, names: readonly (readonly [string, string])[]): Design {
+  const to = new Map(names.map(([from, name]) => [from.toLowerCase(), name]));
+  const fix = (v: unknown) => (typeof v === "string" ? v.replace(/[A-Za-z0-9_]+/g, (n) => to.get(n.toLowerCase()) ?? n) : v);
   // A setting is a formula only when every name in it is a size (resolveSizes); any other text is a choice, left as typed.
   const sizeNames = new Set(design.sizes?.map((s) => s.name.toLowerCase()));
   const setting = (v: unknown) => (typeof v === "string" && formulaNames(v).every((n) => sizeNames.has(n.toLowerCase())) ? fix(v) : v);
   return {
     ...design,
     params: Object.fromEntries(Object.entries(design.params).map(([k, v]) => [k, setting(v)])),
-    sizes: design.sizes?.map((s) => (s.name.toLowerCase() === from.toLowerCase() ? { ...s, name: to } : { ...s, value: fix(s.value) as string | number })),
-    ...(Array.isArray(design.drawn) ? { drawn: mapDrawn(design.drawn, fix, true) } : {}),
+    sizes: design.sizes?.map((s) => ({ ...s, name: to.get(s.name.toLowerCase()) ?? s.name, value: fix(s.value) as string | number })),
+    ...(Array.isArray(design.drawn) ? { drawn: mapDrawn(design.drawn, fix) } : {}),
   };
 }
 
@@ -225,9 +255,51 @@ export function renameSize(design: Design, from: string, to: string): Design {
   resolveSizes(design); // the names are checked before one goes into a pattern
   const found = design.sizes?.find((s) => s.name.toLowerCase() === from.toLowerCase());
   if (!found) throw new Refusal(`There is no named size "${from}".`);
-  const out = rewrite(design, found.name, to);
+  if (to.toLowerCase() === "through") throw new Refusal(`"through" is the word for a hole that goes all the way, so it cannot be the new name of a size.`); // a depth of that name would turn into it
+  const out = withNames(design, [[found.name, to]]);
   resolveSizes(out); // refuses a bad or repeated name before anything is kept
   return out;
+}
+
+/** Every box that can hold a formula, by where it is. */
+function boxes(design: Design): [string, unknown][] {
+  const out: [string, unknown][] = [];
+  const add = (v: unknown, where: string) => { out.push([where, v]); return v; };
+  for (const s of design.sizes ?? []) add(s.value, `size ${s.name}`);
+  for (const [k, v] of Object.entries(design.params)) add(v, `setting ${k}`);
+  if (Array.isArray(design.drawn)) mapDrawn(design.drawn, add);
+  const seen = new Map<string, number>(); // x, y and z of one place have one label
+  return out.map(([where, v]) => { const n = seen.get(where) ?? 0; seen.set(where, n + 1); return [`${where} #${n}`, v]; });
+}
+
+/**
+ * The named sizes that were certainly renamed from design a to design b, as [old, new]. A new size goes at the end of the
+ * list and a rename keeps its place, so a gone one and a new one belong together only between the same neighbours. Then
+ * the value must be the same, and the boxes that are in both must use the new name exactly where they used the old one,
+ * at least one of them, and a size that kept its name after them must hold in the same two ways: the last ones of a list
+ * can be new. Anything else can as well be another size. What nobody can see: every size made again by hand, moved over
+ * and deleted, until the file is the one a rename gives.
+ */
+export function renamedSizes(a: Design, b: Design): [string, string][] {
+  const was = a.sizes ?? [], now = b.sizes ?? [], key = (s: NamedSize) => s.name.toLowerCase();
+  const inA = new Map(was.map((s) => [key(s), s.name])), inB = new Set(now.map(key));
+  const letters = now.flatMap((s): [string, string][] => { const old = inA.get(key(s)); return old !== undefined && old !== s.name ? [[old, s.name]] : []; });
+  const stayed = (list: NamedSize[], other: { has(k: string): boolean }) => list.map(key).filter((k) => other.has(k)).join();
+  if (stayed(was, inB) !== stayed(now, inA)) return letters;
+  const between = (list: NamedSize[], other: { has(k: string): boolean }) => list.reduce<NamedSize[][]>((runs, s) => { if (other.has(key(s))) runs.push([]); else runs.at(-1)!.push(s); return runs; }, [[]]);
+  const gone = between(was, inB), came = between(now, inA);
+  const pairs = gone.flatMap((run, i) => (run.length === came[i]!.length ? run.map((from, j) => ({ from, to: came[i]![j]! })) : []));
+  if (!pairs.length) return letters;
+  const told = withNames(a, [...letters, ...pairs.map(({ from, to }) => [from.name, to.name] as const)]);
+  const names = (v: unknown, k: string) => typeof v === "string" && formulaNames(v).some((n) => n.toLowerCase() === k);
+  const old = boxes(a), then = new Map(boxes(b)), both = boxes(told).flatMap(([where, v], i) => (then.has(where) ? [{ was: old[i]![1], told: v, now: then.get(where) }] : []));
+  /** The value is the same, and what uses the one is what uses the other. */
+  const isOne = (from: NamedSize, to: NamedSize) => {
+    const users = both.filter((x) => names(x.was, key(from)) || names(x.now, key(to)));
+    return told.sizes![was.indexOf(from)]!.value === to.value && users.length > 0 && users.every((x) => x.told === x.now);
+  };
+  const lastSure = was.findLastIndex((s) => inB.has(key(s)) && isOne(s, now.find((x) => key(x) === key(s))!));
+  return [...letters, ...pairs.filter(({ from, to }) => was.indexOf(from) < lastSure && isOne(from, to)).map(({ from, to }): [string, string] => [from.name, to.name])];
 }
 
 /** Deletes a named size nothing uses; refuses one in use, listing what uses it. */
@@ -239,12 +311,12 @@ export function deleteSize(design: Design, name: string): Design {
   return { ...design, sizes: design.sizes!.filter((s) => s !== found) };
 }
 
-/** What the Sizes table shows: one row per named size. `error` says why there are no values when the list cannot be worked out. */
-export function sizeRows(design: Design): { rows: { name: string; value: number | string; note?: string; comes?: number; usedBy: string[] }[]; error?: string } {
+/** What the Sizes table shows: one row per named size. `error` says why there are no values when the list cannot be worked out, `off` is as in Resolved. */
+export function sizeRows(design: Design): { rows: { name: string; value: number | string; note?: string; comes?: number; usedBy: string[] }[]; error?: string; off?: string[] } {
   const list = design.sizes ?? [];
   try {
     const r = resolveSizes(design);
-    return { rows: list.map((s) => ({ ...s, comes: r.values[s.name]!, usedBy: r.usedBy[s.name]! })) };
+    return { rows: list.map((s) => ({ ...s, comes: r.values[s.name]!, usedBy: r.usedBy[s.name]! })), ...(r.off.length ? { off: r.off } : {}) };
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     return { rows: list.map((s) => ({ ...s, usedBy: [] })), error: e.message };

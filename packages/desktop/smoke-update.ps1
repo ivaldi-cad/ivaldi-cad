@@ -21,9 +21,11 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 # Whoever has this file open has the turn: two browsers drawing in 3D at once are too much for one runner.
 $turn = Join-Path $env:PUBLIC "ivaldi-screen-turn"
+# The shop files the new users make are handed over here, for shop-set.mjs to compare on Linux.
+$sets = Join-Path $env:PUBLIC "ivaldi-shop-sets"
 
 if (-not $ExpectedSid) {
-    $files = @((Join-Path $PSScriptRoot "smoke-update.mjs"))
+    $files = @("smoke-update.mjs", "shop-designs.mjs" | ForEach-Object { Join-Path $PSScriptRoot $_ })
     $setups = Join-Path $env:RUNNER_TEMP "setups"
     New-Item -ItemType Directory -Path $setups | Out-Null
     foreach ($setup in @{ before = $Before; newer = "out/desktop/ivaldi-cad-windows-x64-setup.exe"; test = "out/desktop/ivaldi-cad-test-windows-x64-setup.exe"; broken = "out/desktop/broken.exe" }.GetEnumerator()) {
@@ -33,6 +35,8 @@ if (-not $ExpectedSid) {
     }
     New-Item -ItemType File -Path $turn | Out-Null
     Invoke-Acl @($turn, "/grant", "*S-1-5-32-545:M")
+    New-Item -ItemType Directory -Path $sets | Out-Null
+    Invoke-Acl @($sets, "/grant", "*S-1-5-32-545:(OI)(CI)M")
     $address = Get-BlockedAddress
     "update", "beside" | ForEach-Object -ThrottleLimit 2 -Parallel {
         $part = $_
@@ -44,6 +48,7 @@ if (-not $ExpectedSid) {
         catch { "FAILED, part ${part}: $($_.Exception.Message) $($_.ScriptStackTrace)" }
     } | Tee-Object -Variable said
     Assert-True (@([regex]::Matches(($said -join "`n"), "(?m)^PASSED\r?$")).Count -eq 2) "The two parts did not both pass"
+    Copy-Item -LiteralPath $sets -Destination "out/shop-sets" -Recurse
     return
 }
 
@@ -94,6 +99,10 @@ function Invoke-Screen([string]$Phase, [string[]]$More = @()) {
     try { & $node (Join-Path $PSScriptRoot "smoke-update.mjs") $Phase $Blocked (Get-Target $real.Shortcut) $port $real.Data @More } finally { $held.Dispose() }
     Say "Screen check '$Phase' done."
     Assert-True ($LASTEXITCODE -eq 0) "The installed app failed its '$Phase' check"
+}
+function Save-Sets {
+    $to = New-Item -ItemType Directory -Path (Join-Path $sets $Part)
+    Copy-Item -LiteralPath (Join-Path $real.Data "shop"),(Join-Path $real.Data "journal") -Destination $to.FullName -Recurse
 }
 function Assert-Kept([string]$After) {
     Assert-True ((Get-Saved $mine) -ceq $script:saved) "$After changed the saved files"
@@ -238,6 +247,9 @@ if ($Part -eq "beside") {
     foreach ($path in $real.Shortcut,$real.Back,$real.Registered) { Assert-True (Test-Path -LiteralPath $path) "Taking out the test copy took $path" }
     Assert-Kept "Taking out the test copy"
     Invoke-Screen "check"
+    # Last, because the version from before cannot open these two.
+    Invoke-Screen "shop"
+    Save-Sets
     "PASSED"
     return
 }
@@ -306,6 +318,7 @@ $newer = Get-Version $real.App
 Assert-True ($newer -eq $half) "The update opens $newer"
 Assert-Kept "The update"
 Invoke-Screen "more"
+Save-Sets
 # A design as a still newer version would save it. Neither version here can open it, and both must say so and leave it.
 $bed = Join-Path $real.Data "designs\Installer test\Smoke\Sample bed v1.json"
 $text = [IO.File]::ReadAllText($bed).Replace("gerarden-cad/design@1", "gerarden-cad/design@2").Replace('"Sample bed"', '"Newer bed"')

@@ -68,7 +68,7 @@ export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | D
  */
 export interface DrawnCombine { kind: "combine"; name: string; into: string; tool: string; op: "join" | "cut" | "intersect"; off?: boolean }
 /** A bend added to an earlier plate. The developed flat is derived at build time. */
-export interface DrawnFlange extends Flange { kind: "flange"; name: string; plate: string; off?: boolean }
+export interface DrawnFlange extends Flange { holes?: DrawnHole[]; slots?: DrawnSlot[]; kind: "flange"; name: string; plate: string; off?: boolean }
 const publishedBends = loadBendTable(bends);
 /**
  * A sketch pushed into a solid (WORKLIST C1, docs/superpowers/specs/2026-12-13-extrude-design.md section 3): `distance` inches
@@ -89,7 +89,13 @@ export interface DrawnHoleStep {
   mirror?: HoleMirror;
   /** One through circle on a box. Count includes the seed, step is in world inches in the sketch plane. */
   copies?: { row: { n: number; step: Vec3 } };
+  /** A wider top on every hole of the step, one of the two, d across at the sketch's plane and going in from there (step 2.8g). */
+  counterbore?: { d: number; depth: number };
+  /** angle is that of the whole cone, in degrees: COUNTERSINK's own when left out. */
+  countersink?: { d: number; angle?: number };
 }
+/** The inch flat head screw's countersink, and the narrowest and widest cutter there is a use for. */
+export const COUNTERSINK = { angle: 82, least: 60, most: 120 } as const; // CAD: degrees
 /** Dress the straight edges parallel to a world axis on an earlier modelled box. */
 interface DrawnBoxEdges { name: string; into: string; edges: { straightAxis: "X" | "Y" | "Z" }; off?: boolean }
 export interface DrawnFillet extends DrawnBoxEdges { kind: "fillet"; r: number }
@@ -124,11 +130,11 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
 const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "material", "off"] as const;
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "material", "off"] as const;
-const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off", "copies", "mirror"] as const;
+const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off", "copies", "mirror", "counterbore", "countersink"] as const;
 const COMBINE_KEYS = ["kind", "name", "into", "tool", "op", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
 const SHELL_KEYS = ["kind", "name", "into", "open", "thickness", "off"] as const;
-const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "off"] as const;
+const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "holes", "slots", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
 const NOTCH_KEYS = ["edge", "at", "w", "depth"] as const, CORNER_KEYS = ["x", "y", "r"] as const;
@@ -252,28 +258,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN, lips?: read
     if ((c as number) > EPS && (r as number) > EPS) throw new Refusal(`${what}: a plate's corners are round or chamfered, not both; set the corner radius or the chamfer to 0.`);
     if (d.toward !== undefined && typeof d.toward !== "boolean") throw new Refusal(`${what}: "toward" is yes or no (true or false).`);
     plateLooks(what, s, d);
-    const holes = d.holes ?? [];
-    const slots = d.slots ?? [];
-    if (!Array.isArray(holes)) throw new Refusal(`${what}: "holes" must be a list.`);
-    if (!Array.isArray(slots)) throw new Refusal(`${what}: "slots" must be a list.`);
-    const on = (x0: number, x1: number, y0: number, y1: number) => x0 >= -EPS && y0 >= -EPS && x1 <= w + EPS && y1 <= h + EPS;
-    (holes as Record<string, unknown>[]).forEach((o, k) => {
-      if (!isObject(o)) throw new Refusal(`${what}: hole ${k + 1} must be an object (its x, y and d).`);
-      knownKeys(what, `hole ${k + 1}`, o, HOLE_KEYS, HOLE_SAID);
-      if (!num(o.x) || !num(o.y) || !num(o.d) || (o.d as number) <= 0) throw new Refusal(`${what}: hole ${k + 1} needs x, y and a size d above 0.`);
-      if ((o.d as number) < SMALLEST - EPS) throw new Refusal(`${what}: hole ${k + 1} is ${decimal(o.d as number)} across, too small to cut; a hole must be at least 1/16.`);
-      const [x, y, rr] = [o.x as number, o.y as number, (o.d as number) / 2];
-      if (!on(x - rr, x + rr, y - rr, y + rr)) throw new Refusal(`${what}: hole ${k + 1} at ${decimal(x)}, ${decimal(y)} runs off the plate.`);
-    });
-    (slots as Record<string, unknown>[]).forEach((o, k) => {
-      if (!isObject(o)) throw new Refusal(`${what}: slot ${k + 1} must be an object (its x, y, w, h and r).`);
-      knownKeys(what, `slot ${k + 1}`, o, SLOT_KEYS, SLOT_SAID);
-      if (![o.x, o.y, o.w, o.h, o.r].every(num) || (o.w as number) <= 0 || (o.h as number) <= 0) throw new Refusal(`${what}: slot ${k + 1} needs x, y, w, h and r, its sizes above 0.`);
-      const [x, y, sw, sh, sr] = [o.x, o.y, o.w, o.h, o.r] as number[];
-      if (sw! < SMALLEST - EPS || sh! < SMALLEST - EPS) throw new Refusal(`${what}: slot ${k + 1} is ${decimal(sw!)} x ${decimal(sh!)}, too small to cut; a slot must be at least 1/16 each way.`);
-      if (sr! < 0 || sr! > Math.min(sw!, sh!) / 2 + EPS) throw new Refusal(`${what}: slot ${k + 1}'s corner radius must be from 0 to half its smaller side.`);
-      if (!on(x! - sw! / 2, x! + sw! / 2, y! - sh! / 2, y! + sh! / 2)) throw new Refusal(`${what}: slot ${k + 1} at ${decimal(x!)}, ${decimal(y!)} runs off the plate.`);
-    });
+    const { holes, slots } = checkCuts(what, d, (x0, x1, y0, y1) => x0 >= -EPS && y0 >= -EPS && x1 <= w + EPS && y1 <= h + EPS);
     // A free outline: its corners checked, and nothing that shapes a rectangle with it.
     if (d.shape !== undefined) {
       if ((r as number) > EPS || (c as number) > EPS || (Array.isArray(d.notches) && d.notches.length > 0)) throw new Refusal(`${what}: a plate drawn corner by corner is rounded at each corner; it takes no corner radius, chamfer or notches of its own.`);
@@ -321,16 +306,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN, lips?: read
         if (!cutoutInside(poly, o.x, o.y, o.w / 2, o.h / 2, o.r)) throw new Refusal(`${what}: slot ${k + 1} at ${decimal(o.x)}, ${decimal(o.y)} runs off the plate's edge.`);
       });
     }
-    // Cutouts may not run into each other: holes as circles, slots by their boxes.
-    const hs = holes as DrawnHole[], ss = slots as DrawnSlot[];
-    for (let a = 0; a < hs.length; a++) for (let b = a + 1; b < hs.length; b++) {
-      if (Math.hypot(hs[a]!.x - hs[b]!.x, hs[a]!.y - hs[b]!.y) < (hs[a]!.d + hs[b]!.d) / 2 - EPS) throw new Refusal(`${what}: holes ${a + 1} and ${b + 1} overlap.`);
-    }
-    const boxHit = (o: DrawnSlot, x: number, y: number, rx: number, ry: number) => Math.abs(o.x - x) < o.w / 2 + rx - EPS && Math.abs(o.y - y) < o.h / 2 + ry - EPS;
-    hs.forEach((o, a) => ss.forEach((sl, b) => { if (boxHit(sl, o.x, o.y, o.d / 2, o.d / 2)) throw new Refusal(`${what}: hole ${a + 1} and slot ${b + 1} overlap.`); }));
-    for (let a = 0; a < ss.length; a++) for (let b = a + 1; b < ss.length; b++) {
-      if (boxHit(ss[a]!, ss[b]!.x, ss[b]!.y, ss[b]!.w / 2, ss[b]!.h / 2)) throw new Refusal(`${what}: slots ${a + 1} and ${b + 1} overlap.`);
-    }
+    checkOverlap(what, holes, slots);
   });
   checkMaterials(list as DrawnStep[]);
   return list as DrawnStep[];
@@ -517,6 +493,7 @@ function checkHoleStep(what: string, d: Record<string, unknown>, before: readonl
   if (d.depth !== "through" && !(typeof d.depth === "number" && d.depth > 0 && d.depth <= FARTHEST)) {
     throw new Refusal(`${what}: "depth" must be more than 0 and at most ${FARTHEST} in, or "through".`);
   }
+  checkHoleTop(what, d);
   const target = before.find((s) => s.name === d.into);
   if (!target || (target.kind !== "extrude" && target.kind !== "revolve") || (target.op ?? "new") !== "new") {
     throw new Refusal(`${what}: choose an earlier new extrude or revolve for the part to drill ("into" is ${d.into === undefined ? "missing" : JSON.stringify(d.into)}).`);
@@ -525,6 +502,26 @@ function checkHoleStep(what: string, d: Record<string, unknown>, before: readonl
   if (d.copies !== undefined) {
     const { x, y } = planeFrame(sketch.plane, sketch.at, 0);
     checkDrillRow(what, d.copies, circles.length, d.depth, cross3(x, y));
+  }
+}
+
+/** The wider top of a Hole step, as far as the step alone says. The modeller has the solved circles, so it holds the top against the hole and the part. */
+function checkHoleTop(what: string, { counterbore, countersink, depth }: Record<string, unknown>): void {
+  if (counterbore !== undefined && countersink !== undefined) throw new Refusal(`${what}: a hole takes a counterbore or a countersink, not both.`);
+  const size = (word: string, v: unknown) => { if (typeof v !== "number" || !(v > 0 && v <= FARTHEST)) throw new Refusal(`${what}: the ${word} must be more than 0 and at most ${FARTHEST} in.`); };
+  if (counterbore !== undefined) {
+    if (!isObject(counterbore)) throw new Refusal(`${what}: a counterbore needs "d", how far across it is, and "depth", how deep, in inches.`);
+    knownKeys(what, "a counterbore", counterbore, ["d", "depth"]);
+    size("counterbore's size across", counterbore.d);
+    size("counterbore's depth", counterbore.depth);
+    if (typeof depth === "number" && (counterbore.depth as number) >= depth) throw new Refusal(`${what}: the counterbore is ${decimal(counterbore.depth as number)} deep and the hole ${decimal(depth)}, so nothing is left of the hole under it. Make the hole deeper, or the counterbore less deep.`);
+  }
+  if (countersink !== undefined) {
+    if (!isObject(countersink)) throw new Refusal(`${what}: a countersink needs "d", how far across it is in inches, and may have "angle", in degrees.`);
+    knownKeys(what, "a countersink", countersink, ["d", "angle"]);
+    size("countersink's size across", countersink.d);
+    const { angle = COUNTERSINK.angle } = countersink;
+    if (typeof angle !== "number" || !(angle >= COUNTERSINK.least && angle <= COUNTERSINK.most)) throw new Refusal(`${what}: the countersink's angle must be from ${COUNTERSINK.least} to ${COUNTERSINK.most} degrees, all the way across the cone. ${COUNTERSINK.angle} is for an inch flat head screw.`);
   }
 }
 
@@ -642,14 +639,60 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
     }
     const base = formPlatePart(d, id, role);
     const group = flanges.get(d.name);
-    return [group ? flangePart(base, group.map(flangeSpec), publishedBends) : base];
+    return [group ? flangePart(base, group.map(flangeSpec), publishedBends, undefined, [], bendNotches(d)) : base];
   });
 }
 
-const flangeSpec = ({ edge, height, angle, way, from, to }: Flange): Flange => ({ edge, height, angle, way, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
+// A notched rectangle is also stored as an outline. Only pass its original notches when all corners are square.
+const bendNotches = (d: DrawnPlate) => !d.r && !d.chamfer && !d.shape ? d.notches : undefined;
+const flangeSpec = ({ name, edge, height, angle, way, from, to, holes, slots }: DrawnFlange) => ({
+  edge, height, angle, way, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }),
+  ...(holes?.length || slots?.length ? { name } : {}), ...(holes?.length ? { holes } : {}), ...(slots?.length ? { slots } : {}),
+});
+
+/** Shared size and key checks. Lip bounds come from the actual bend and its reliefs. */
+function checkCuts(what: string, d: Record<string, unknown>, on?: (x0: number, x1: number, y0: number, y1: number) => boolean) {
+  const holes = d.holes ?? [];
+  const slots = d.slots ?? [];
+  if (!Array.isArray(holes)) throw new Refusal(`${what}: "holes" must be a list.`);
+  if (!Array.isArray(slots)) throw new Refusal(`${what}: "slots" must be a list.`);
+  (holes as Record<string, unknown>[]).forEach((o, k) => {
+    if (!isObject(o)) throw new Refusal(`${what}: hole ${k + 1} must be an object (its x, y and d).`);
+    knownKeys(what, `hole ${k + 1}`, o, HOLE_KEYS, HOLE_SAID);
+    if (!num(o.x) || !num(o.y) || !num(o.d) || (o.d as number) <= 0) throw new Refusal(`${what}: hole ${k + 1} needs x, y and a size d above 0.`);
+    if ((o.d as number) < SMALLEST - EPS) throw new Refusal(`${what}: hole ${k + 1} is ${decimal(o.d as number)} across, too small to cut; a hole must be at least 1/16.`);
+    const [x, y, rr] = [o.x as number, o.y as number, (o.d as number) / 2];
+    if (on && !on(x - rr, x + rr, y - rr, y + rr)) throw new Refusal(`${what}: hole ${k + 1} at ${decimal(x)}, ${decimal(y)} runs off the plate.`);
+  });
+  (slots as Record<string, unknown>[]).forEach((o, k) => {
+    if (!isObject(o)) throw new Refusal(`${what}: slot ${k + 1} must be an object (its x, y, w, h and r).`);
+    knownKeys(what, `slot ${k + 1}`, o, SLOT_KEYS, SLOT_SAID);
+    if (![o.x, o.y, o.w, o.h, o.r].every(num) || (o.w as number) <= 0 || (o.h as number) <= 0) throw new Refusal(`${what}: slot ${k + 1} needs x, y, w, h and r, its sizes above 0.`);
+    const [x, y, sw, sh, sr] = [o.x, o.y, o.w, o.h, o.r] as number[];
+    if (sw! < SMALLEST - EPS || sh! < SMALLEST - EPS) throw new Refusal(`${what}: slot ${k + 1} is ${decimal(sw!)} x ${decimal(sh!)}, too small to cut; a slot must be at least 1/16 each way.`);
+    if (sr! < 0 || sr! > Math.min(sw!, sh!) / 2 + EPS) throw new Refusal(`${what}: slot ${k + 1}'s corner radius must be from 0 to half its smaller side.`);
+    if (on && !on(x! - sw! / 2, x! + sw! / 2, y! - sh! / 2, y! + sh! / 2)) throw new Refusal(`${what}: slot ${k + 1} at ${decimal(x!)}, ${decimal(y!)} runs off the plate.`);
+  });
+  return { holes, slots };
+}
+
+function checkOverlap(what: string, holes: unknown[], slots: unknown[]) {
+  // Cutouts may not run into each other: holes as circles, slots by their boxes.
+  const hs = holes as DrawnHole[], ss = slots as DrawnSlot[];
+  for (let a = 0; a < hs.length; a++) for (let b = a + 1; b < hs.length; b++) {
+    if (Math.hypot(hs[a]!.x - hs[b]!.x, hs[a]!.y - hs[b]!.y) < (hs[a]!.d + hs[b]!.d) / 2 - EPS) throw new Refusal(`${what}: holes ${a + 1} and ${b + 1} overlap.`);
+  }
+  const boxHit = (o: DrawnSlot, x: number, y: number, rx: number, ry: number) => Math.abs(o.x - x) < o.w / 2 + rx - EPS && Math.abs(o.y - y) < o.h / 2 + ry - EPS;
+  hs.forEach((o, a) => ss.forEach((sl, b) => { if (boxHit(sl, o.x, o.y, o.d / 2, o.d / 2)) throw new Refusal(`${what}: hole ${a + 1} and slot ${b + 1} overlap.`); }));
+  for (let a = 0; a < ss.length; a++) for (let b = a + 1; b < ss.length; b++) {
+    if (boxHit(ss[a]!, ss[b]!.x, ss[b]!.y, ss[b]!.w / 2, ss[b]!.h / 2)) throw new Refusal(`${what}: slots ${a + 1} and ${b + 1} overlap.`);
+  }
+}
 
 function checkFlange(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], after: readonly unknown[], rules: RuleSet): void {
   knownKeys(what, "a flange", d, FLANGE_KEYS);
+  const { holes, slots } = checkCuts(what, d);
+  checkOverlap(what, holes, slots);
   const target = before.find((s) => s.name === d.plate);
   if (target?.kind !== "plate" || target.off || isFromSketch(target)) {
     throw new Refusal(`${what}: a flange needs an earlier active plate drawn as a plain rectangle. Its plate is ${d.plate === undefined ? "missing" : JSON.stringify(d.plate)}.`);
@@ -661,7 +704,7 @@ function checkFlange(what: string, d: Record<string, unknown>, before: readonly 
   if (sameEdge) throw new Refusal(`${what}: the ${sameEdge.edge} edge already has the flange "${sameEdge.name}".`);
   // The plate's lips further down the list count for the flat's size, so no change is offered that the whole design refuses.
   const later = after.filter((s): s is DrawnFlange => isObject(s) && s.kind === "flange" && !s.off && s.plate === target.name);
-  flangePart(formPlatePart(target, target.name, target.name), [...prior, d as unknown as DrawnFlange].map(flangeSpec), publishedBends, rules, later.map(flangeSpec));
+  flangePart(formPlatePart(target, target.name, target.name), [...prior, d as unknown as DrawnFlange].map(flangeSpec), publishedBends, rules, later.map(flangeSpec), bendNotches(target));
 }
 
 function formPlatePart(d: DrawnPlate, id: string, role: string): SheetPart {

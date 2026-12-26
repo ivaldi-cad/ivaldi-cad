@@ -11,7 +11,7 @@
 // as zero, and a rate marked placeholder marks every total it reaches.
 import fs from "node:fs";
 import path from "node:path";
-import { FINISH_WORDS, activeBought, activeSolids, buildDesign, fraction, planSticks, sawnLength, solidsNotInText, stickLength, stock, v, weight, type Design, type Part } from "@gerarden-cad/core";
+import { FINISH_WORDS, activeBought, activeSolids, buildDesign, feet, fraction, planSticks, sawnLength, solidsNotInText, stickLength, stock, v, weight, type Design, type Part } from "@gerarden-cad/core";
 
 export interface Rate { value: number; unit: string; date: string; source: string; placeholder: boolean }
 export interface Rates { about?: string; rates: Record<string, Rate> }
@@ -99,7 +99,7 @@ export function priceDesign(design: Design, rates: Rates = loadRates(), notPrice
       const strap = s.kind === "strap";
       const stick = stickLength(s);
       const n = planSticks(cuts, stick).length;
-      const words = strap ? `${n} x ${fraction(stick)}" strap blank${n === 1 ? "" : "s"}` : `${n} x ${stick / 12}' stick${n === 1 ? "" : "s"}`;
+      const words = strap ? `${n} x ${fraction(stick)}" strap blank${n === 1 ? "" : "s"}` : `${n} x ${feet(stick)}' stick${n === 1 ? "" : "s"}`;
       add(`steel ${id}`, `${label}, ${words}`, [id], (n * stick) / 12, "ft", true, n);
     } else if (s.kind === "sheet") {
       // Laser parts by their own weight plus the sheet they leave behind.

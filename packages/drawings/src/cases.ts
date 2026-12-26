@@ -141,8 +141,9 @@ function frontSheet(lines: ViewLines, rels: Rel[]): ViewSheet {
     const y = (VIEW_AREA.y0 + VIEW_AREA.y1) / 2 - (h + above - below) / 2 - s * b.v0; // CAD: midpoints
     return { n, P: { ...P0, y }, fits: h + above + below <= H && w + 2 * Math.max(l, r) <= W };
   };
-  // At the next scale where the sizes round the view take more room than the sheet has, first those with room for them as laid out.
-  for (const { n, P } of SCALES.filter((k) => k >= usual).map(at1).sort((p, q) => Number(q.fits) - Number(p.fits))) {
+  // At the next scale where the sizes round the view take more room than the sheet has, first those with room for them as laid
+  // out; the smallest of all only where no other has a clear place for every size.
+  for (const { n, P } of SCALES.filter((k) => k >= usual).map(at1).sort((p, q) => Number(p.n === SCALES.at(-1)) - Number(q.n === SCALES.at(-1)) || Number(q.fits) - Number(p.fits))) {
     const sheet = clearNumbers({ views: [{ lines, place: P }], dims: rels.map((r) => toDim(P, r)), scale: `1:${n}` }, VIEW_AREA);
     if (sheet) return sheet;
   }
@@ -291,7 +292,8 @@ export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet
   const side = whole(c.built, "right", bodies), back = whole(c.built, "back", bodies);
   const W = VIEW_AREA.x1 - VIEW_AREA.x0, H = VIEW_AREA.y1 - VIEW_AREA.y0;
   const s = ptPerInch(n);
-  const m = SCALES.filter((k) => k >= n).find((k) => (side.box.u1 - side.box.u0) * s + (back.box.u1 - back.box.u0) * ptPerInch(k) <= 0.9 * W && (back.box.v1 - back.box.v0) * ptPerInch(k) <= 0.75 * H);
+  // The back at the smallest scale of all only once the side is next to it: before that both go down a scale.
+  const m = SCALES.filter((k) => k >= n && (k !== SCALES.at(-1) || n >= SCALES.at(-2)!)).find((k) => (side.box.u1 - side.box.u0) * s + (back.box.u1 - back.box.u0) * ptPerInch(k) <= 0.9 * W && (back.box.v1 - back.box.v0) * ptPerInch(k) <= 0.75 * H);
   const smaller = () => {
     const next = SCALES.find((k) => k > n);
     if (!next) throw noScale("The side and back views do");

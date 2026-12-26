@@ -21,7 +21,7 @@ const argumentsOf: Record<string, Pick<CommandInfo, "options" | "repeat" | "flag
   override: { options: ["--move", "--why", "--by", "--version", "--out"], flags: ["--force"] },
   plate: { options: ["--by", "--why", "--version", "--out"], repeat: ["--hole", "--slot", "--notch", "--corner"] },
   member: { options: ["--by", "--why", "--version", "--out"] },
-  flange: { options: ["--by", "--why", "--version", "--out"] },
+  flange: { options: ["--by", "--why", "--version", "--out"], repeat: ["--hole", "--slot"] },
   step: { options: ["--by", "--why", "--version", "--out"] },
   size: { options: ["--by", "--why", "--version", "--out"] },
   sketch: { options: ["--by", "--why", "--version", "--out"], repeat: ["--rect", "--circle", "--slot", "--polygon"] },
@@ -29,6 +29,7 @@ const argumentsOf: Record<string, Pick<CommandInfo, "options" | "repeat" | "flag
   open: { options: ["--by", "--why", "--version", "--out"] },
   bought: { options: ["--by", "--why", "--version", "--out"] },
   record: { options: ["--by", "--why", "--set"] },
+  rules: { options: ["--by", "--why"] },
 };
 
 export const COMMANDS: Record<string, CommandInfo> = Object.fromEntries(
@@ -70,7 +71,7 @@ export function guide(): string {
     '  ivaldi new blank@1 --customer "Test" --job "Stand" --item "Stand" --by Claude --why "From scratch" --out "Stand v1.json"   nothing built yet',
     '  ivaldi member "Stand v1.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Claude --why "A side"   a mitred frame; writes Stand v2.json', // CAD: an example line
     '  ivaldi plate "Stand v2.json" add "Top" stock="sheet 11ga" plane=top at=0,0,30 w=18 h=12 --hole 2,2,3/8 --by Claude --why "The top"', // CAD: an example line
-    '  ivaldi flange "Stand v3.json" add "Lip" plate="Top" edge=bottom height=2 --by Claude --why "A lip at the front"   an edge bent up (the plate has no holes); the answer gives the flat, the fold lines and the weight', // CAD: an example line
+    '  ivaldi flange "Stand v3.json" add "Lip" plate="Top" edge=bottom height=2 --by Claude --why "A lip at the front"   an edge bent up; the answer gives the flat, the fold lines and the weight', // CAD: an example line
     '  ivaldi step "Stand v3.json" list                   the drawn steps; ivaldi step moves, turns off or takes out one',
     '  ivaldi open "Stand v3.json" "caster.step" at=0,0,0 --by Claude --why "The caster we buy"   a supplier\'s STEP as a bought part, or a DXF as a sketch',
     "",

@@ -9,15 +9,16 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkRange, checkSavedShells, cutList, drawnAsTyped, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, madeText, weightCovers, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkRange, checkSavedShells, cutList, drawnAsTyped, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
-import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
+import { fails, isSolid, runChecks, stepChecks, verdict, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
-  backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
+  apart, backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
 import type { StepInfo } from "@gerarden-cad/core";
 import { stepWords } from "@gerarden-cad/core/words/steps";
+import { beforeWords, cameFrom, entryMark, inLibrary, recordSource } from "@gerarden-cad/server/src/library.ts";
 import { lookOver, onlyIfBuilt, solidsLeftOut, stuckLines, stuckText } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
@@ -27,6 +28,12 @@ export { describeTemplate, describeTemplates, type ParamInfo, type TemplateInfo 
 import { indexFile, loadPrecedents, search, shown, agentRoot, type Query } from "./precedents.ts";
 import { drawnCommand } from "./drawn-commands.ts";
 import { openCommand } from "./open-commands.ts";
+import { atTerminal, rulesCommand, type Person } from "./rules-commands.ts";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { GERARDEN } from "@gerarden-cad/core/rules/gerarden";
+import type { RuleSet } from "@gerarden-cad/core/rules/load";
+import { withRules } from "@gerarden-cad/core/rules/scope";
+import { rulesOn, toTell } from "@gerarden-cad/core/rules/store";
 import { solidCommand } from "./solid-commands.ts";
 // The render package itself loads only when a render runs (render()).
 import type { Device, Preset, RenderResult, Vec3, View } from "@gerarden-cad/render";
@@ -56,30 +63,57 @@ export interface RunOptions {
   onWait?: (note: string, view: string) => void;
   /** Told when a view has its turn and Blender starts. */
   onStart?: (view: string) => void;
+  /**
+   * This program ends after this one answer, so it may build by a shop's own rules (step AI3). Only main() says so. A program
+   * that goes on running (the connector, the app's server) could change sets half way through its work: until it holds the set
+   * it began with (step AI3b), run() builds nothing there while a shop's own rules are on.
+   */
+  oneAnswer?: boolean;
+  /** The person at the terminal, for the rules commands that need one. Only main() gives it: the connector has none. */
+  person?: Person | undefined;
+}
+/** A command line that reads no design: it still answers when a shop's rules are on or cannot be read. */
+const needsNoRules = (command: string, rest: string[]) => ["help", "rules"].includes(command) || !Object.hasOwn(COMMANDS, command)
+  || (command === "record" && rest[0] === "backup") || (["history", "precedents"].includes(command) && !rest.some((a) => /\.json$/i.test(a)));
+/** The rules one command line answers for. It refuses when it cannot say, and never falls back to the built-in ones. */
+function rulesFor([command = "help", ...rest]: string[], oneAnswer?: boolean): RuleSet {
+  if (needsNoRules(command, rest)) return GERARDEN;
+  const set = rulesOn(dataDir());
+  if (set !== GERARDEN && !oneAnswer) throw new Refusal(`${set.name}'s own rules are on (${set.id}@${set.version}), and this program cannot hold them yet, so nothing was built or checked. Run ivaldi ${command} in a terminal window: it uses them.`);
+  return set;
 }
 
 /** Runs one command line (without "ivaldi"), and never throws. */
 export async function run(argv: string[], opts: RunOptions = {}): Promise<Result> {
   const args = argv.filter((a) => a !== "--json");
   const command = args[0] ?? "help";
+  let set: RuleSet;
+  try { set = rulesFor(args, opts.oneAnswer); } catch (err) { return notDone(command, err, opts); }
+  const r = await withRules(set, () => answer(command, args, opts));
+  // Every answer made while a shop's own rules are on says whose they are; one that says nothing is by the built-in rules.
+  return set === GERARDEN ? r : { ...r, json: { ...r.json, rules: `${set.id}@${set.version}` }, text: `${r.text.trimEnd()}\nRules on: ${set.name} (${set.id}@${set.version}).` };
+}
+async function answer(command: string, args: string[], opts: RunOptions): Promise<Result> {
   try {
     if (SIZED_FIRST.has(command)) await sizedFirst(args.slice(1));
     const a = await dispatch(command, args.slice(1), opts);
     return { exit: a.exit ?? 0, json: { ok: true, command, ...a.json }, text: a.text };
-  } catch (err) {
-    if (err instanceof Refusal || (err as Error)?.name === "Refusal") {
-      const msg = (err as Error).message;
-      return { exit: 2, json: { ok: false, command, refusal: msg }, text: msg };
-    }
-    const msg = (err as Error)?.message ?? String(err);
-    // Stopped by its caller (Ctrl+C, a client that cancelled or went away): not a fault, so not one for Dave.
-    if (opts.signal?.aborted) {
-      const why = opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason ?? "its caller left");
-      const said = /^The render was stopped/.test(msg) ? msg : `The ${command} was stopped: ${why}.`;
-      return { exit: 1, json: { ok: false, command, stopped: said }, text: said };
-    }
-    return { exit: 1, json: { ok: false, command, error: msg }, text: `Something went wrong (not a refusal, so tell Dave): ${msg}` };
+  } catch (err) { return notDone(command, err, opts); }
+}
+/** What a refusal, a stop or a fault says. */
+function notDone(command: string, err: unknown, opts: RunOptions): Result {
+  if (err instanceof Refusal || (err as Error)?.name === "Refusal") {
+    const msg = (err as Error).message;
+    return { exit: 2, json: { ok: false, command, refusal: msg }, text: msg };
   }
+  const msg = (err as Error)?.message ?? String(err);
+  // Stopped by its caller (Ctrl+C, a client that cancelled or went away): not a fault, so not one for Dave.
+  if (opts.signal?.aborted) {
+    const why = opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason ?? "its caller left");
+    const said = /^The render was stopped/.test(msg) ? msg : `The ${command} was stopped: ${why}.`;
+    return { exit: 1, json: { ok: false, command, stopped: said }, text: said };
+  }
+  return { exit: 1, json: { ok: false, command, error: msg }, text: `Something went wrong (not a refusal, so tell Dave): ${msg}` };
 }
 
 /** Commands that build, cut, price, draw or make files from a design file: a plate made from a loose sketch stops them. */
@@ -145,7 +179,7 @@ const STOPS: Partial<Record<NodeJS.Signals, string>> = {
 
 /** The command line: prints the answer and returns the exit code. */
 export async function main(argv: string[]): Promise<number> {
-  const opts: RunOptions = {};
+  const opts: RunOptions = { oneAnswer: true, person: atTerminal() };
   const ends: [NodeJS.Signals, () => void][] = [];
   if (argv.filter((a) => a !== "--json")[0] === "render") {
     // A person at the command line sees a render wait, as it waits (on standard
@@ -188,6 +222,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "parts": return parts(a);
     case "price": return price(a);
     case "record": return recordCmd(a);
+    case "rules": return rulesCommand(a, { data: dataDir(), person: opts.person });
     case "history": return historyCmd(a);
     case "precedents": return precedents(a);
     case "compare": return compare(a);
@@ -259,8 +294,10 @@ function splitPiece(arg: string): { file: string; qty?: number; tag?: string } {
   return { file: m[1]!, ...(m[2] ? { qty: Number(m[2]) } : {}), ...(m[3] ? { tag: m[3] } : {}) };
 }
 
+/** Where every job's designs live: the one place the connector writes a design. */
+export const designsFolder = () => path.join(dataDir(), "designs");
 /** Where a job's designs live in the data folder: designs/<customer>/<job>. */
-export const designFolder = (d: Pick<Design, "customer" | "job">) => path.join(dataDir(), "designs", stored(d.customer), stored(d.job));
+export const designFolder = (d: Pick<Design, "customer" | "job">) => path.join(designsFolder(), stored(d.customer), stored(d.job));
 const stored = (s: string, ending = "") => storedName(s, ending, process.platform === "win32");
 const fileName = (d: Design) => stored(`${d.item} ${d.version}`, ".json");
 
@@ -271,18 +308,35 @@ function realOf(file: string): string {
   while (!fs.existsSync(at)) { const up = path.dirname(at); if (up === at) break; rest.unshift(path.basename(at)); at = up; }
   return path.join(fs.realpathSync.native(at), ...rest);
 }
-const inside = (file: string, root: string) => { const r = realOf(root); return file.toLowerCase().startsWith((r.endsWith(path.sep) ? r : r + path.sep).toLowerCase()); };
+/** Whether this disk takes a folder's name in other letters for the same folder. The disk is asked: a Mac, Windows or Linux may each be set either way. */
+function folds(folder: string): boolean {
+  let at = folder;
+  while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+  const other = at.replace(/[a-z]/gi, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
+  const [a, b] = [at, other].map((f) => fs.statSync(f, { throwIfNoEntry: false }));
+  return other !== at && !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+}
+/** Whether a file or folder is a folder or somewhere in it, each by its real place. */
+export function inside(file: string, root: string): boolean {
+  const r = realOf(root), as = folds(r) ? (s: string) => s.toLowerCase() : (s: string) => s;
+  const ended = (s: string) => as(s.endsWith(path.sep) ? s : s + path.sep);
+  return ended(realOf(file)).startsWith(ended(r));
+}
+/** The folder of the data folder a file is in that Ivaldi keeps for itself: one wrong file there stops the rules, the library or the job record. */
+export const keptFolder = (file: string): string | undefined => ["rules", "library", "journal", "files"].map((f) => path.join(dataDir(), f)).find((f) => inside(file, f));
 
 /**
  * A design is written only as a .json file inside the data folder or the
  * folder the command runs in (QA 2026-12-09, H1): never a script, never
- * outside, whatever --out or the connector's "out" says.
+ * outside, whatever --out says, and in no folder Ivaldi keeps for itself. The
+ * connector is held to less: the designs folder (packages/mcp).
  */
 function allowedOut(file: string): void {
   if (!/\.json$/i.test(file)) throw new Refusal(`"${file}": a design is written as a .json file. Give --out a name ending in .json.`);
-  const real = realOf(file);
+  const kept = keptFolder(file);
+  if (kept) throw new Refusal(`"${file}" is in "${kept}", a folder Ivaldi keeps for itself, so no design is written there. Give --out a file in another folder, or leave --out out.`);
   const roots = [dataDir(), process.cwd()];
-  if (!roots.some((r) => inside(real, r))) {
+  if (!roots.some((r) => inside(file, r))) {
     throw new Refusal(`"${file}" is outside the folders a design may be written in: the data folder (${dataDir()}) or the folder this runs in (${process.cwd()}). Give --out a file inside one of them, or leave --out out.`);
   }
 }
@@ -292,16 +346,6 @@ function versionFree(design: Design): void {
   const job = jobName(design), h = hashOf(design);
   const had = versions(job, design.item).find((e) => e.version === design.version && (e.data as { sha256?: string }).sha256 !== h);
   if (had) throw new Refusal(`${design.item} ${design.version} is already in the job record for "${job}" (${had.at}, by ${had.by}) as a different design. Give the new one its own version with --version, or leave --version out for the next free one.`);
-}
-
-/**
- * The version a change comes from is recorded with it, so it must be free too: another design already recorded under
- * that version is refused before any file is written (QA 2026-12-12, BUG-10: a refused save used to leave its new file).
- */
-function fromFree(old: Design): void {
-  const job = jobName(old), h = hashOf(old);
-  const had = versions(job, old.item).find((e) => e.version === old.version && (e.data as { sha256?: string }).sha256 !== h);
-  if (had) throw new Refusal(`${old.item} ${old.version} is already in the job record for "${job}" (${had.at}, by ${had.by}) as a different design, so this one cannot be recorded as the version the change came from. Nothing was written. Open the latest ${old.item} and change that, or give this design its own item name.`);
 }
 
 /**
@@ -318,7 +362,7 @@ function countUp(old: Design, folder: string): { there: string[]; free: string }
   const taken = new Set(versions(jobName(old), old.item).map((e) => e.version));
   const there: string[] = [];
   let free = nextVersion(old.version);
-  while (taken.has(free) || fs.existsSync(path.join(folder, fileName({ ...old, version: free })))) { there.push(free); free = nextVersion(free); }
+  while (taken.has(free) || fs.existsSync(path.join(folder, fileName({ ...old, version: free }))) || inLibrary(folder, old.item, free)) { there.push(free); free = nextVersion(free); }
   return { there, free };
 }
 
@@ -326,13 +370,16 @@ function countUp(old: Design, folder: string): { there: string[]; free: string }
  * The newest version, when its file already holds this very design: the same Save again, after its answer was lost or its
  * job record could not be written, is that version and not a second copy (E22). Someone who wants the same twice gets one.
  * An older one counts too while its check is not in the record: that is the Save that was cut short, pressed again.
+ * One that came from another design is that one's save, however alike the two came out (step L2b).
  */
-function savedAlready(draft: Design, folder: string, first: boolean): string | undefined {
+function savedAlready(old: Design, draft: Design, folder: string, first: boolean): string | undefined {
   const there = first ? [draft.version] : countUp(draft, folder).there;
   const checks = new Set(readJournal(jobName(draft)).entries.filter((e) => e.kind === "check" && e.item === draft.item).map((e) => e.version));
   return there.findLast((version, i) => {
     if (i < there.length - 1 && checks.has(version)) return false;
-    try { return hashOf(JSON.parse(fs.readFileSync(path.join(folder, fileName({ ...draft, version })), "utf8"))) === hashOf({ ...draft, version }); } catch { return false; } // no such file, or not a design
+    const next = { ...draft, version };
+    try { if (hashOf(JSON.parse(fs.readFileSync(path.join(folder, fileName(next)), "utf8"))) !== hashOf(next)) return false; } catch { return false; } // no such file, or not a design
+    return first || cameFrom(next, old) !== false;
   });
 }
 
@@ -484,14 +531,22 @@ async function checked(design: Design) {
   const b = buildAround(checkKept(design));
   const stuck = await stuckIn(design); // the solid modeller looks first: the checks are plain arithmetic, and read what it found (step 2.8c)
   const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(b.steps)]; // a turned-off or broken step is named (D6)
-  const bad = failed(checks), left = solidsNotChecked(solidsWith(b.parts));
+  const { bad, notCovered } = fails(checks), left = solidsNotChecked(solidsWith(b.parts));
   // With a solid the checks do not cover, a design that fails nothing is incomplete, never a pass (PLAN.md 2.8a).
-  return { b, checks, bad, left, stuck, result: bad.length ? "fail" as const : left.names.length ? "incomplete" as const : "pass" as const };
+  return { b, checks, bad, ...(notCovered ? { notCovered } : {}), left, stuck, result: bad.length ? "fail" as const : notCovered?.length || left.names.length ? "incomplete" as const : "pass" as const };
 }
 type Left = ReturnType<typeof solidsNotChecked>;
-const checkJSON = (c: { result: string; bad: Check[]; left: Left }) => ({ result: c.result, failed: c.bad, ...(c.left.names.length ? { notChecked: c.left.names, whyNotChecked: c.left.why } : {}) });
-const checkSummary = ({ checks, bad, left: { names, why } }: { checks: Check[]; bad: Check[]; left: Left }) => {
+const checkJSON = (c: { result: string; bad: Check[]; notCovered?: Check[]; left: Left }) => ({ result: c.result, failed: c.bad, ...(c.notCovered ? { notCovered: c.notCovered } : {}), ...(c.left.names.length ? { notChecked: c.left.names, whyNotChecked: c.left.why } : {}) });
+/** The checks a shop's own rules could not answer, by name. */
+const notCoveredText = (cs: Check[] = []) => (cs.length ? `NOT COVERED: ${cs.map((c) => `${c.rule} ${c.name}`).join(", ")}` : "");
+const checkSummary = ({ checks, bad, notCovered, left: { names, why } }: { checks: Check[]; bad: Check[]; notCovered?: Check[]; left: Left }) => {
   const left = names.length ? solidsNotCheckedNamed(names, why) : "";
+  if (notCovered) {
+    const n = (s: string) => checks.filter((c) => verdict(c) === s).length, counts = `(${n("pass")} PASS, ${n("not covered")} NOT COVERED)`;
+    const waits = [notCoveredText(notCovered), left].filter(Boolean).join("; ");
+    if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name}`).join(", ")}${waits && `; ${waits}`} ${counts}`;
+    return waits ? `NOT ALL CHECKED: ${waits}; the rest has no failures ${counts}` : `PASS: nothing fails ${counts}`;
+  }
   if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}${left && `; ${left}`}`;
   const n = (s: string) => checks.filter((c) => c.state === s).length;
   if (left) return `NOT ALL CHECKED: ${left}; the rest has no failures (${n("PASS")} PASS, ${n("N/A")} N/A)`;
@@ -504,11 +559,7 @@ const notWeighed = (ps: Part[]) => solidsWith(ps).filter((s) => s.weightLb === n
 /** The whole weight as data: null while any solid's is not known, never a sum that leaves it out, with which and why. */
 const weightData = (ps: Part[]) => { const none = notWeighed(ps); return none.length ? { weightLb: null, notWeighed: none } : { weightLb: totalWeight(ps) }; };
 const partCount = (ps: Part[]) => ps.length + countSolids(solidsWith(ps));
-/** What a total covers: "steel and wood only", and the solids by whatever they are made of when there are any, and the bought parts whose file is here. */
-const covers = (ps: Part[]) => {
-  const solids = solidsWith(ps), more = [...(solids.some((s) => !s.bought) ? ["solids"] : []), ...(solids.some((s) => s.bought) ? ["parts from a supplier's file"] : [])];
-  return more.length ? `${["steel", "wood", ...more.slice(0, -1)].join(", ")} and ${more.at(-1)} only` : WEIGHT_COVERS;
-};
+const covers = (ps: Part[]) => weightCovers(solidsWith(ps));
 const coversNote = (ps: Part[]) => WEIGHT_NOTE.replace(WEIGHT_COVERS, covers(ps));
 const lbText = (ps: Part[]) => `${weightText(totalWeight(ps), solidsWith(ps))} (${covers(ps)})`;
 
@@ -581,7 +632,7 @@ async function newDesign(a: Args): Promise<Answer> {
   });
   const lb = totalWeight(c.b.parts);
   return {
-    exit: c.bad.length || !backup.ok ? 1 : 0,
+    exit: c.bad.length || c.notCovered?.length || !backup.ok ? 1 : 0,
     json: { file, design, parts: partCount(c.b.parts), weightLb: lb, weightNote: WEIGHT_NOTE, check: checkJSON(c), job: jobName(design), backup },
     text: [`Wrote ${file}`, `  ${label(design)} (${template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
       `  Recorded in the job record for "${jobName(design)}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
@@ -695,8 +746,9 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const c = await checked(draft); // a change the template refuses writes nothing
   const first = where.first === true, job = jobName(old);
   // From looking for the version to the end of the record, one save at a time for a job, in this program or another, and nothing waits (E22).
+  let twins = "";
   const { again, version, next, out, arcs, known, backup } = oneAtATime(job, (mine) => {
-    const again = where.out || where.version ? undefined : savedAlready(draft, where.folder, first);
+    const again = where.out || where.version ? undefined : savedAlready(old, draft, where.folder, first);
     const version = again ?? (first ? old.version : where.version || freeVersion(old, where.folder));
     if (!first && version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
     if (first && !again) {
@@ -706,8 +758,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     }
     const next: Design = { ...draft, version };
     const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
-    if (!first) fromFree(old);
-    const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
+    const sourceWho = { by: w.by, why: beforeWords(version) };
     // What the job record would refuse is refused here, before the design is written.
     const check = preflightVersionRecords(first ? next : old, next, w, sourceWho);
     const arcs = arcsMoved(old, next); // before the write: a fault here must leave nothing written
@@ -715,10 +766,10 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
       writeNew(out, next, mine, () => { const kept = first ? "" : recordFound(old, next, where.folder, w.by); where.onWrite?.(); return kept; });
     }
     // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
-    const kept = (kind: Entry["kind"], d: Design) => readJournal(job).entries.some((e) => e.kind === kind && e.item === d.item && (e.data as { sha256?: string }).sha256 === hashOf(d));
+    const kept = (kind: Entry["kind"], d: Design) => readJournal(job).entries.some((e) => e.kind === kind && e.item === d.item && entryMark(e) === hashOf(d));
     const known = !!again && kept("design", next);
     const backup = recordWritten(out, next, () => {
-      if (!first && !kept("design", old)) recordDesign(old, sourceWho);
+      if (!first && (!known || cameFrom(next, old))) twins = recordSource(old, version, w.by); // nothing is said of a source the record does not know
       if (!known) recordDesign(next, w, undefined, first ? undefined : old);
       if (!again || !kept("check", next)) record(check);
     });
@@ -728,14 +779,15 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const show = (x: unknown) => (typeof x === "number" ? fraction(x) : typeof x === "string" ? x : JSON.stringify(x));
   const said = designChanges(old, next).filter((x) => x.path.startsWith("params.")).map((x) => {
     const at = x.path.slice("params.".length);
-    return `${at} ${"from" in x ? show(x.from) : /[.[]/.test(at) ? "(none)" : "(default)"} -> ${"to" in x ? show(x.to) : "(removed)"}`;
+    const [from, to] = apart(x.from, x.to, show);
+    return `${at} ${"from" in x ? from : /[.[]/.test(at) ? "(none)" : "(default)"} -> ${"to" in x ? to : "(removed)"}`;
   });
   const drawnLine = drawnSaid.filter(Boolean);
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
-    exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
-    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), design: next, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
-    text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`),
+    exit: c.bad.length || c.notCovered?.length || c.stuck.length || !backup.ok ? 1 : 0,
+    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), ...(twins ? { sameVersion: twins } : {}), design: next, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
+    text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`), ...(twins ? [`  ${twins}`] : []),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
       known ? `  Already in the job record for "${job}".` : `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
@@ -747,10 +799,11 @@ async function check(a: Args): Promise<Answer> {
   const c = await checked(d);
   // The kernel, only for a design with a solid: it knows when a Combine did not work and its tool is still there.
   const w = Math.max(...c.checks.map((x) => x.rule.length));
-  const lines = c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
+  const own = activeRules() !== GERARDEN;
+  const lines = own ? c.checks.map((x) => `  ${verdict(x).toUpperCase().padEnd("NOT COVERED".length)}  ${x.rule.padEnd(w)}  ${x.name}: ${verdict(x) === "not covered" ? x.measured.replace(/^not covered: /, "") : `measured ${x.measured}`}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`) : c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
   return {
     exit: c.result === "pass" ? 0 : 1,
-    json: { design: ident(d), parts: partCount(c.b.parts), ...weightData(c.b.parts), ...stuckJSON(c.stuck), checks: c.checks, ...checkJSON(c) },
+    json: { design: ident(d), parts: partCount(c.b.parts), ...weightData(c.b.parts), ...stuckJSON(c.stuck), checks: own ? c.checks.map((x) => ({ ...x, verdict: verdict(x) })) : c.checks, ...checkJSON(c) },
     text: [`${label(d)} (${d.template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. ${checkSummary(c)}.`, ...notFinished(c.stuck), ...lines].join("\n"),
   };
 }
@@ -775,7 +828,7 @@ async function cutlistCmd(a: Args): Promise<Answer> {
   section("Drawer boxes (Brandon orders W x D x H)", ["BOX", "WHERE"], cl.drawerBoxes.map((x) => [x.line, x.where]));
   section("Hardware", ["QTY", "ITEM", "ORDERED BY", "WHERE"], cl.hardware.map((x) => [String(x.qty), x.item, x.orderedBy, x.where]));
   const solids = (cl.solids ?? []).filter((s) => !s.bought), others = ps.some((p) => !isWeighed(p));
-  section("Modelled solids", ["PART", "SIZE", "MATERIAL", "WEIGHT", "HOW IT IS MADE"], solids.map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]));
+  section("Modelled solids", ["PART", "SIZE", "MATERIAL", "WEIGHT", "HOW IT IS MADE"], solids.map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, madeText(s.made)]));
   out.push("", `${weightLine(cl.weightLb, cl.solids)}, ${covers(ps)}${solids.length === (cl.solids ?? []).length ? " (bought items are not weighed)" : others ? " (other bought items are not weighed)" : ""}`);
   return { exit: stuck.length ? 1 : 0, json: { design: ident(d), ...stuckJSON(stuck), cutList: { ...cl, ...weightData(ps) }, weightNote: coversNote(ps) }, text: out.join("\n") };
 }
@@ -833,7 +886,7 @@ function summary(e: Entry): string {
   switch (e.kind) {
     case "design": return "changes" in d ? listed || "no change" : "first version";
     case "check": {
-      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[], d.whyNotChecked as Record<string, string> | undefined) : "";
+      const left = [notCoveredText(d.notCovered as Check[] | undefined), d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[], d.whyNotChecked as Record<string, string> | undefined) : ""].filter(Boolean).join("; ");
       return d.result === "fail" ? `FAIL: ${d.refusal ?? (d.failed as Check[]).map((c) => `${c.rule} ${c.name}`).join(", ")}${left && `; ${left}`}`
         : `${String(d.result).toUpperCase()}, ${d.parts} parts${left && `, ${left}`}`;
     }
@@ -898,8 +951,14 @@ function historyCmd(a: Args): Answer {
 interface Tool { code: number; out: string; err: string }
 /** The most a tool may print before it is stopped, as for the command line's own run of it. */
 const TOOL_OUTPUT = 256 * 2 ** 20;
+/** How a tool is started: while a shop's own rules are held it reads the same set first, so its files are made by them. */
+function started(script: string, args: string[], env: NodeJS.ProcessEnv): { args: string[]; env: NodeJS.ProcessEnv } {
+  const set = activeRules(), all = [path.join(ROOT, "tools", script), ...args];
+  return set === GERARDEN ? { args: all, env } : { args: ["--import", import.meta.resolve("@gerarden-cad/core/rules/told"), ...all], env: { ...env, ...toTell(dataDir(), set) } };
+}
 function tool(script: string, args: string[]): Tool {
-  const r = spawnSync(process.execPath, [path.join(ROOT, "tools", script), ...args], { encoding: "utf8", env: process.env, maxBuffer: TOOL_OUTPUT });
+  const start = started(script, args, process.env);
+  const r = spawnSync(process.execPath, start.args, { encoding: "utf8", env: start.env, maxBuffer: TOOL_OUTPUT });
   if (r.error) throw r.error;
   return toolSaid(script, { code: r.status ?? 1, out: r.stdout, err: r.stderr });
 }
@@ -909,7 +968,7 @@ function tool(script: string, args: string[]): Tool {
  */
 function toolAsync(script: string, args: string[], env = process.env): Promise<Tool> {
   return new Promise((ok, no) => {
-    const p = spawn(process.execPath, [path.join(ROOT, "tools", script), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const start = started(script, args, env), p = spawn(process.execPath, start.args, { env: start.env, stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [], err: Buffer[] = [];
     let n = 0, over = false;
     const take = (into: Buffer[]) => (c: Buffer) => {
@@ -1340,29 +1399,29 @@ async function override(a: Args): Promise<Answer> {
   }
   const why = broken.length ? `${w.why} (forced past a failed check${broken.length === 1 ? "" : "s"}: ${names})` : w.why;
   const job = jobName(old);
+  let twins = "";
   const { version, out, arcs, backup, made } = oneAtATime(job, (mine) => {
     const version = a.opt["--version"]?.trim() || freeVersion(old, path.dirname(path.resolve(a.opt["--out"] ?? file)));
     if (version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
     const made: Design = { ...draft, version };
     const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(made)));
-    fromFree(old);
+    // What the job record would refuse is refused here, before the design is written.
+    const check = preflightVersionRecords(old, made, { by: w.by, why }, { by: w.by, why: beforeWords(version) });
     const arcs = arcsMoved(old, made);
     writeNew(out, made, mine, () => recordFound(old, made, path.dirname(out), w.by));
     const backup = recordWritten(out, made, () => {
-      if (!versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {
-        recordDesign(old, { by: w.by, why: `The version before ${version}, recorded when it was changed` });
-      }
+      twins = recordSource(old, version, w.by);
       recordDesign(made, { by: w.by, why }, undefined, old);
-      recordCheck(made, w.by);
+      record(check);
     });
     return { version, out, arcs, backup, made };
   });
   const name = partFor(c.b.parts, edit.part)?.name ?? target?.name ?? edit.part;
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
-    exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
-    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), design: made, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
-    text: [`Wrote ${out}`, `  ${label(made)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`),
+    exit: c.bad.length || c.notCovered?.length || c.stuck.length || !backup.ok ? 1 : 0,
+    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), ...(twins ? { sameVersion: twins } : {}), design: made, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
+    text: [`Wrote ${out}`, `  ${label(made)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`), ...(twins ? [`  ${twins}`] : []),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
       ...(broken.length ? [`  FORCED past a failed check: ${names}. It is in the job record.`] : []),
       `  Recorded in the job record for "${job}", by ${w.by}: ${why}`, `  ${backupText(backup)}`].join("\n"),

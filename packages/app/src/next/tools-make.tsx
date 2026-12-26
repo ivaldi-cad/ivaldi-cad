@@ -1,20 +1,17 @@
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
-import { needs, toolWords } from "@gerarden-cad/core/words/tools";
+import { needs } from "@gerarden-cad/core/words/tools";
 import type { Ctx } from "../state.tsx";
 import { HELD } from "../editing.ts";
-import { drawWith, edit, finish, fixSizes, startExtrude, startFrame, startHole, startMember, startPlate } from "./draw.tsx";
+import { drawWith, edit, finish, fixSizes, repeatPicked, startChamfer, startCombine, startExtrude, startFillet, startFrame, startHole, startMember, startPlate, startRevolve, startShell, toggleLocks } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
 import type { Shape } from "./shapes.ts";
-import type { OldPlace } from "./switch.ts";
 import { button, pickedStep, type Action } from "./tools-shared.tsx";
 
-const sketcher = (word?: string): { old: OldPlace } => ({ old: { tab: "sketch", word } });
 /** A tool that draws one kind of shape, in the sketch that is open or in a new one. */
 const draws = (shape: Shape) => ({ run: (c: Ctx, s: Screen) => drawWith(c, s, shape), on: (_: Ctx, s: Screen) => (s.doing?.kind === "sketch" || s.doing?.kind === "plane") && s.doing.shape === shape });
 const inSketch = (_: Ctx, s: Screen) => (s.doing?.kind === "sketch" ? undefined : needs.sketch);
 /** What a tool needs before it can start, asked of the design's own steps. */
 const steps = (c: Ctx) => (c.drawn as DrawnStep[]).filter((d) => !d.off);
-const flat = (c: Ctx) => (steps(c).some((d) => d.kind === "sketch") ? undefined : needs.closed);
 const solid = (c: Ctx) => (steps(c).some((d) => (d.kind === "extrude" || d.kind === "revolve") && (d.op ?? "new") === "new") ? undefined : needs.solid);
 const two = (c: Ctx) => (c.modelled.combineChoices.length > 1 ? undefined : needs.two);
 const folded = (c: Ctx) => (steps(c).some((d) => d.kind === "flange") ? undefined : needs.fold);
@@ -24,11 +21,11 @@ export const actions: Action[] = [
   { id: "line", icon: "line", group: "Sketch", ...draws("line") },
   { id: "rect", icon: "rect", group: "Sketch", ...draws("rect") },
   { id: "circle", icon: "circle", group: "Sketch", ...draws("circle") },
-  { id: "arc", icon: "arc", group: "Sketch", ...sketcher(toolWords.arc.name) },
-  { id: "slot", icon: "slot", group: "Sketch", ...sketcher(toolWords.slot.name) },
+  { id: "arc", icon: "arc", group: "Sketch", ...draws("arc") },
+  { id: "slot", icon: "slot", group: "Sketch", ...draws("slot") },
   { id: "polygon", icon: "polygon", group: "Sketch" },
-  { id: "size", icon: "size", group: "Sketch", run: (c, s) => (s.doing?.kind === "sketch" ? s.setDoing({ ...s.doing, shape: null, fresh: false }) : pickedStep(c, s) ? edit(c, s, pickedStep(c, s)!.name) : s.say(needs.size)), on: (_, s) => s.doing?.kind === "sketch" && !s.doing.shape && !s.doing.fresh },
-  { id: "locks", icon: "locks", group: "Sketch", ...sketcher("Add lock") },
+  { id: "size", icon: "size", group: "Sketch", run: (c, s) => (s.doing?.kind === "sketch" ? s.setDoing({ ...s.doing, shape: null, fresh: false, locks: false }) : pickedStep(c, s) ? edit(c, s, pickedStep(c, s)!.name) : s.say(needs.size)), on: (_, s) => s.doing?.kind === "sketch" && !s.doing.shape && !s.doing.fresh && !s.doing.locks },
+  { id: "locks", icon: "locks", group: "Sketch", run: (_, s) => toggleLocks(s), on: (_, s) => s.doing?.kind === "sketch" && !!s.doing.locks, held: inSketch },
   { id: "lock", icon: "lock", group: "Sketch", run: (c, s) => void fixSizes(c, s), held: inSketch },
   { id: "trim", icon: "trim", group: "Sketch" },
   { id: "offset", icon: "offset", group: "Sketch" },
@@ -37,18 +34,18 @@ export const actions: Action[] = [
   { id: "finish", icon: "finish", group: "Sketch", run: (c, s) => void finish(c, s), held: inSketch },
 
   { id: "extrude", icon: "extrude", group: "Solid", run: startExtrude, on: (c) => c.preview?.kind === "extrude" },
-  { id: "revolve", icon: "revolve", group: "Solid", ...button("[data-revolve]"), held: flat },
+  { id: "revolve", icon: "revolve", group: "Solid", run: startRevolve, on: (c) => c.preview?.kind === "revolve" },
   { id: "loft", icon: "loft", group: "Solid" },
   { id: "hole", icon: "hole", group: "Solid", run: startHole, on: (c, s) => s.doing?.kind === "spot" || c.preview?.kind === "hole" || c.plateEd?.aim === "hole" },
   { id: "frame", icon: "frame", group: "Solid", run: startFrame, on: (c) => !!c.frameEd, held: (c) => (c.memberEd ? needs.finish : c.drawHeld ? HELD : undefined) },
   { id: "member", icon: "member", group: "Solid", run: startMember, on: (c) => !!c.memberEd, held: (c) => (c.drawHeld ? HELD : undefined) },
   { id: "pull", icon: "pull", group: "Solid" },
-  { id: "fillet", icon: "fillet", group: "Solid", ...button("[data-fillet]"), held: solid },
-  { id: "chamfer", icon: "chamfer", group: "Solid", ...button("[data-chamfer]"), held: solid },
-  { id: "shell", icon: "shell", group: "Solid", ...button("[data-shell]"), held: solid },
-  { id: "combine", icon: "combine", group: "Solid", ...button("[data-combine]"), held: two },
-  { id: "pattern", icon: "pattern", group: "Solid" },
-  { id: "mirror", icon: "mirror", group: "Solid" },
+  { id: "fillet", icon: "fillet", group: "Solid", run: startFillet, on: (c) => c.preview?.kind === "fillet", held: solid },
+  { id: "chamfer", icon: "chamfer", group: "Solid", run: startChamfer, on: (c) => c.preview?.kind === "chamfer", held: solid },
+  { id: "shell", icon: "shell", group: "Solid", run: startShell, on: (c) => c.preview?.kind === "shell", held: solid },
+  { id: "combine", icon: "combine", group: "Solid", run: startCombine, on: (c) => c.preview?.kind === "combine", held: two },
+  { id: "pattern", icon: "pattern", group: "Solid", run: (c, s) => repeatPicked(c, s, "row"), on: (c) => c.preview?.kind === "hole" && !!c.preview.copies },
+  { id: "mirror", icon: "mirror", group: "Solid", run: (c, s) => repeatPicked(c, s, "mirror"), on: (c) => c.preview?.kind === "hole" && !!c.preview.mirror },
   { id: "move", icon: "move", group: "Solid" },
 
   { id: "plate", icon: "plate", group: "Sheet metal", run: startPlate, on: (c) => !!c.plateEd, held: (c) => (c.drawHeld ? HELD : undefined) },

@@ -4,11 +4,12 @@ import type { VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { activeRules } from "@gerarden-cad/core/rules/active";
 import { CHECK_IDS } from "@gerarden-cad/core/rules/schema";
-import { solidsNotCheckedNamed, solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
+import { madeText, solidsNotCheckedNamed, solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
 import type { Check } from "@gerarden-cad/geom";
-import { properties } from "../properties.ts";
+import { firstFew, foldedNote, hasFlanged, partFacts, SLIDE_PLATES, STRAPS, totalCovers } from "../part-facts.ts";
 import type { Ctx } from "../state.tsx";
 import { failingFirst } from "../words.ts";
+import { About, useInSight } from "./part.tsx";
 import type { Screen } from "./screen.ts";
 
 /** The weights, sizes and counts on the screen are of the piece as last built (E48): a newer one, or a solid of it, is on its way, or the builder has stopped and none will come. Undefined when not. */
@@ -69,12 +70,12 @@ function Tally({ c, rows }: { c: Ctx; rows: Check[] }) {
 const lights = (c: Ctx, ids: string[]) => ({ onMouseEnter: () => c.hover(ids), onMouseLeave: () => c.hover([]), onFocus: () => c.hover(ids), onBlur: () => c.hover([]) });
 
 function Rows({ c, rules, only }: { c: Ctx; rules: boolean; only?: Check[] }) {
-  const rows = only ?? rowsOf(c, rules), named = new Map(c.solids.map((p) => [p.name, p.id])), said = useGrace(c, pending(c));
+  const rows = only ?? rowsOf(c, rules), folded = !only && hasFlanged(c.model?.parts ?? []), named = new Map(c.solids.map((p) => [p.name, p.id])), said = useGrace(c, pending(c));
   const word = (r: Check) => (said && r.state === "PASS" ? ["none", said] : STATES[r.state]);
   return (
     <ul class="rules">{rows.map((r) => (
       <li class="line" tabIndex={0} {...lights(c, (r.parts ?? []).flatMap((n) => named.get(n) ?? []))}>
-        <div><b>{r.name}</b><span>{r.measured}{r.state === "FAIL" && r.expected ? `. It should be ${r.expected}` : ""}</span>{failed(r) && !!r.parts?.length && <span>{r.parts.join("; ")}</span>}</div>
+        <div><b>{r.name}</b><span>{r.measured}{r.state === "FAIL" && r.expected ? `. It should be ${r.expected}` : ""}</span>{(r.state === "PASS" || r.state === "SKIP") && r.expected && <span>Expected: {r.expected}</span>}{foldedNote(r.rule, folded) && <span>{foldedNote(r.rule, folded)}</span>}{failed(r) && !!r.parts?.length && <span>{r.parts.join("; ")}</span>}</div>
         <span class={`st ${word(r)[0]}`} title={r.rule}>{word(r)[1]}</span>
       </li>))}</ul>
   );
@@ -99,12 +100,12 @@ export const hasRules = (c: Ctx) => spokenFor(c).length > 0 || c.unchecked.lengt
 
 export const Cut = counted(CutTable);
 function CutTable({ c }: { c: Ctx }) {
-  const { cut } = c;
+  const { cut } = c, ref = useInSight<HTMLTableElement>(c);
   if (!cut || !c.model) return <p>The cut list comes with the design.</p>;
   interface Line { ids: string[]; qty: number; what: string; size: string; where: string }
   const steel = (l: (typeof cut)["steel"]): Line[] => l.map((x) => ({ ids: x.ids, qty: x.qty, what: x.member, size: `${x.lengthText}, ${x.cut}`, where: x.where }));
   const groups: [string, Line[]][] = [
-    ["Steel, for the saw", steel(cut.steel)], ["Straps", steel(cut.straps)], ["Slide plates", steel(cut.slidePlates)],
+    ["Steel, for the saw", steel(cut.steel)], [STRAPS, steel(cut.straps)], [SLIDE_PLATES, steel(cut.slidePlates)],
     ["Laser", cut.laser.map((x) => ({ ids: x.ids, qty: x.qty, what: x.material, size: `${x.sizeText}${x.holes ? `, ${x.holes} hole${x.holes === 1 ? "" : "s"}` : ""}`, where: x.where }))],
     ["Mesh, cut by hand", cut.mesh.map((x) => ({ ids: x.ids, qty: x.qty, what: x.sheet, size: x.sizeText, where: x.where }))],
     ["Wood", cut.wood.map((x) => ({ ids: x.ids, qty: x.qty, what: x.part, size: x.sizeText, where: x.where }))],
@@ -114,13 +115,19 @@ function CutTable({ c }: { c: Ctx }) {
   const shown = groups.filter(([, lines]) => lines.length);
   const made = cut.solids?.filter((p) => !p.bought) ?? []; // a bought one is on the hardware line, to buy
   if (!shown.length && !made.length) return <p>No parts yet.</p>;
+  // A line may stand for several parts alike: pressed, it picks the first, unless one of them is picked already.
+  const row = (ids: string[], what: string, size: string, more: string, right: string | number | undefined) => {
+    const on = !!c.selected && ids.includes(c.selected), pick = () => { if (!on && ids.length) c.setSelected(ids[0]!); };
+    return <><tr class={on ? "on" : undefined} {...lights(c, ids)} onClick={pick}><td><button class="show" aria-pressed={on} onClick={pick}><b>{what}</b> <span class="mono">{size}</span><small title={more}>{firstFew(more)}</small></button></td><td class="r mono">{right}</td></tr>
+      {on && <tr><td colSpan={2}><About c={c} busy={pending(c)} /></td></tr>}</>;
+  };
   return (
-    <table class="cut">
+    <table class="cut" ref={ref}>
       {shown.map(([title, lines]) => <tbody><tr><th colSpan={2} scope="rowgroup">{title}</th></tr>
-        {lines.map((l) => <tr class={c.selected && l.ids.includes(c.selected) ? "on" : undefined} tabIndex={0} {...lights(c, l.ids)}><td><b>{l.what}</b> <span class="mono">{l.size}</span><small>{l.where}</small></td><td class="r mono">{l.qty}</td></tr>)}</tbody>)}
-      {made.length > 0 && <tbody><tr><th colSpan={2} scope="rowgroup">Modelled solids, not in the shop files yet</th></tr>
-        {made.map((p) => <tr class={p.id === c.selected ? "on" : undefined} tabIndex={0} {...lights(c, [p.id])}><td><b>{p.name}</b> <span class="mono">{p.sizeText}</span><small>{p.material}. Made: {p.made}</small></td><td class="r mono">{p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb`}</td></tr>)}</tbody>}
-      <tfoot><tr><th>Total weight</th><td class="r mono">{weightText(cut.weightLb, cut.solids, false)}</td></tr></tfoot>
+        {lines.map((l) => row(l.ids, l.what, l.size, l.where, l.qty))}</tbody>)}
+      {made.length > 0 && <tbody><tr><th colSpan={2} scope="rowgroup">Modelled solids</th></tr>
+        {made.map((p) => row([p.id], p.name, p.sizeText, `${p.material}. Made: ${pending(c) ?? madeText(p.made)}`, p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb`))}</tbody>}
+      <tfoot><tr><th>Total weight{totalCovers(c.model.parts, cut.solids)}</th><td class="r mono">{weightText(cut.weightLb, cut.solids, false)}</td></tr></tfoot>
     </table>
   );
 }
@@ -128,12 +135,13 @@ function CutTable({ c }: { c: Ctx }) {
 export { Settings as Sizes } from "./settings.tsx";
 
 export const Parts = counted(PartList);
-function PartList({ c }: { c: Ctx }) {
+function PartList({ c, s }: { c: Ctx; s: Screen }) {
+  const ref = useInSight<HTMLUListElement>(c);
   if (!c.model?.parts.length && !c.solidRows.length) return <p>No parts yet.</p>;
   const line = (id: string, name: string, words: string, weight: string) => (
-    <li class={id === c.selected ? "line on" : "line"} {...lights(c, [id])}><button class="show" onClick={() => c.setSelected(id)}><b>{name}</b><span>{words}</span></button><span class="st mono">{weight}</span></li>);
-  return <ul class="rules">
-    {c.solidRows.map((p) => line(p.id, p.name, `${p.sizeText}, ${p.material}`, p.weightLb === null ? "not weighed" : `${p.weightLb.toFixed(2)} lb`))}
-    {c.model?.parts.map((p) => { const facts = new Map(properties(p)); return line(p.id, p.name, [facts.get("Stock"), facts.get("Length") ?? facts.get("Size")].filter(Boolean).join(", "), facts.get("Weight") ?? ""); })}
+    <li class={id === c.selected ? "line on" : "line"} {...lights(c, [id])}><button class="show" aria-pressed={id === c.selected} onClick={() => c.setSelected(id)}><b>{name}</b><span>{words}</span></button><span class="st mono">{weight}</span>{id === c.selected && <About c={c} s={s} busy={pending(c)} />}</li>);
+  return <ul class="rules" ref={ref}>
+    {c.solidRows.map((p) => line(p.id, p.name, [p.sizeText, p.material, p.volume !== null && `${p.volume.toFixed(2)} cu in`].filter(Boolean).join(", "), p.weightLb === null ? "not weighed" : `${p.weightLb.toFixed(2)} lb`))}
+    {c.model?.parts.map((p) => { const facts = new Map(partFacts(p)); return line(p.id, p.name, [facts.get("Stock"), facts.get("Length") ?? facts.get("Size")].filter(Boolean).join(", "), p.shape === "item" ? "not weighed" : facts.get("Weight")!); })}
   </ul>;
 }

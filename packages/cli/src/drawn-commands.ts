@@ -21,7 +21,7 @@ const VERBS: Record<string, string[]> = {
   plate: ["add", "change", "remove"], member: ["add", "change", "remove", "frame"], flange: ["add", "change", "remove"], step: ["list", "earlier", "later", "off", "on", "remove"],
   size: ["list", "add", "change", "remove"],
 };
-const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
+export const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
 /** Words added to core's refusal, saying what to type. */
 const HINTS: [RegExp, string][] = [
   [/runs off the plate|runs into|\d overlap\.$/, // core's words for the cut-outs of a plate, not the modeller's for two solids
@@ -118,7 +118,17 @@ function rows(flag: string, typed: string[]): Fields[] {
 function edit(file: string, step: Fields, words: [string, string][], many: Record<string, string[]>, adding: boolean): void {
   const name = String(step.name); // as it is called now: name= gives it another
   if (step.kind === "flange") {
-    try { return flangeStep(step, words, adding); } catch (e) { throw e instanceof Refusal ? refused(about(name, e.message)) : e; }
+    try {
+      const fields = words.filter(([key, text]) => {
+        if (key !== "holes" && key !== "slots") return true;
+        if (text !== "none") throw new Refusal(`${key}= only takes none. Give the cuts with --hole or --slot.`);
+        delete step[key];
+        return false;
+      });
+      flangeStep(step, fields, adding);
+      for (const flag of ["--hole", "--slot"]) if (many[flag]) step[ROWS[flag]!.key] = rows(flag, many[flag]);
+      return;
+    } catch (e) { throw e instanceof Refusal ? refused(about(name, e.message)) : e; }
   }
   for (const [key, text] of words) {
     const list = Object.entries(ROWS).find(([, r]) => r.key === key || (key === "corners" && r.key === "shape"));
@@ -206,9 +216,6 @@ export function kept(file: string): Design {
   return checkKept(raw);
 }
 
-/** The design with every step on: a switched off flange is not worked out, and still holds the sizes it names (E16). */
-const allOn = (d: Design): Design => ({ ...d, drawn: (d.drawn ?? []).map((s) => ({ ...s, off: false })) });
-
 /** A new name for a size is no setting of the template, also not one left at its default: that setting could never be typed again. */
 function notASetting(d: Design, name: string): void {
   if (describeTemplate(d.template).params.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new Refusal(`"${name}" is a setting of the template already, so it cannot be a named size too.`);
@@ -233,7 +240,7 @@ function resized(old: Design, action: string, typed: string, words: [string, str
     throw new Refusal(`There is no named size "${typed}". ${sizes.length ? `The named sizes, nearest first: ${sizes.toSorted((a, b) => far(a) - far(b)).map((s) => s.name).join(", ")}.` : "There are none in this design yet."}`);
   }
   if (action === "change" && !words.length) throw new Refusal("Say what to change, as name=value, such as value=24."); // CAD: an example line
-  if (action === "remove") return { ...old, sizes: deleteSize(allOn(old), found.name).sizes! };
+  if (action === "remove") return deleteSize(old, found.name);
   const { name = found.name, ...rest } = given;
   const changed = { ...old, sizes: sizes.map((s) => (s === found ? { ...s, ...rest } : s)) };
   if (name === found.name) return changed;
@@ -361,6 +368,10 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
         next = follow(next, found.name, changed.name);
       }
     } else if (action === "remove") {
+      if (found.kind === "flange" && (found.holes?.length || found.slots?.length)) {
+        const key = found.holes?.length ? "hole" : "slot";
+        throw new Refusal(`"${found.name}" still carries ${key} 1. Clear its cuts first with ${key}s=none.`);
+      }
       next = without(list, found, file);
     } else if (action === "earlier" || action === "later") {
       const to = action === "earlier" ? i - 1 : i + 1;
@@ -408,12 +419,12 @@ function listSteps(d: Design): Answer {
 
 /** Every named size in order: what was typed, what it comes to and what uses it. */
 function listSizes(d: Design): Answer {
-  const { rows, error } = sizeRows(allOn(d));
+  const { rows, error, off = [] } = sizeRows(d), wrong = error ?? off[0];
   const wide = Math.max(0, ...rows.map((s) => s.name.length));
   const lines = rows.map((s) => {
     const comes = typeof s.value === "number" ? s.value : s.comes; // one that cannot be worked out says only what was typed
     return [`  ${s.name.padEnd(wide)} `, ...(typeof s.value === "string" ? [s.value] : []), ...(comes === undefined ? [] : [`${typeof s.value === "string" ? "= " : ""}${fractionWithDecimal(comes)}`]),
       ...(error ? [] : [s.usedBy.length ? ` used by ${s.usedBy.join(", ")}` : " not used"]), ...(s.note ? [`(${s.note})`] : [])].join(" ");
   });
-  return { json: { sizes: rows, ...(error ? { error } : {}) }, text: [...lines, ...(error ? [error] : [])].join("\n") || "There are no named sizes in this design." };
+  return { json: { sizes: rows, ...(wrong ? { error: wrong } : {}) }, text: [...lines, ...(wrong ? [wrong] : [])].join("\n") || "There are no named sizes in this design." };
 }

@@ -50,6 +50,8 @@ export function fraction(inches: number): string {
 }
 
 export const IN_PER_FT = 12; // CAD: inches to the foot
+/** Inches as feet, to 3 places, the one way every list, check and quote writes them: 288 -> "24", 250 -> "20.833". */
+export const feet = (inches: number): string => String(Math.round(inches / IN_PER_FT * 1e3) / 1e3); // CAD: 3 places
 
 /** Model decimal, up to 4 places, no trailing zeros: 80.64140 -> "80.6414". */
 export function decimal(inches: number): string {

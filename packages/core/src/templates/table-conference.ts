@@ -25,12 +25,13 @@ import { FINISH_WORDS, placement, type Box, type ItemBody, type EndCut, type Fin
 import { isButcherBlock, slabRefusal, stock, TOP_WOODS as ALL_TOPS } from "../stock.ts";
 import { band } from "../band.ts";
 import { v } from "../constants.ts";
+import { asSize } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
 import { checkOutline, type Outline, type Seg } from "../outlines.ts";
 import {
   ARCHWAY_10, ARCHWAY_8, BRACKET_ARM, BRACKET_ARM_V0, BRACKET_BASE, BRACKET_BASE_AT, FOOT_HEX, OUTER_PLATE, OUTER_PLATE_AT, PEDESTAL,
 } from "../outlines-conference.ts";
-import { AX, boxFrame, neg } from "./geom.ts";
+import { AX, boxFrame, by, DRAWN, neg, outside, spanOf, together, told, withNotes, type Note } from "./geom.ts";
 import { FINISHES as HOUSE_FINISHES } from "./bed-picket.ts";
 
 export const ID = "table.conference@1";
@@ -146,12 +147,14 @@ const outlineOf = (id: string, source: string, raw: { w: number; h: number; oute
 
 export function build(params: Record<string, unknown>): Build {
   const P = readParams(params);
+  // The pedestals stand on bought feet, so no rule can lift them: a shop that wants more is told, not given a table its own check fails.
+  if (PED_Z < v("SHEET_OFF_FLOOR") - 1e-9) throw new Refusal(`The conference table's pedestals stand ${asSize(PED_Z)}" off the floor on their hex feet, and the shop's rule keeps a sheet part ${asSize(v("SHEET_OFF_FLOOR"))}" up (SHEET_OFF_FLOOR, R67), so this table cannot be built by it.`); // CAD: how close two sizes must be to be one
   const L = P.top_l, sub = P.sub_l, W = P.top_w, SUB_W = P.sub_w;
   const custom = L !== SIZES[P.size].L || W !== W_STD || sub !== SIZES[P.size].sub || SUB_W !== 26;
   const ARCH = P.size === "8ft" ? ARCHWAY_8 : ARCHWAY_10;
   const archSrc = P.size === "8ft" ? "Standard 8ft Conference Table and Pool Table Archway v2 (Fusion)" : "Standard 10ft and 12ft Conference Table Archway v2 (Fusion)";
   const parts: Part[] = [];
-  const notes: string[] = [];
+  const notes: Note[] = [];
   const steel = { finish: P.finish, ...(P.color ? { color: P.color } : {}), orderedBy: "Kyle or Tone" as const };
   let n = 0;
   const id = () => `p${++n}`;
@@ -357,12 +360,23 @@ export function build(params: Record<string, unknown>): Build {
   const archLen = dimensionSize(ARCH.w);
   const steelNote = P.color ? `${P.color} powder coat` : P.finish;
   const base = P.size.replace("ft", " ft");
-  notes.push(custom
-    ? `Custom conference table on the standard ${base} base: top ${dimensionSize(L)} x ${dimensionSize(W)} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, 31 high. Steel: ${steelNote}.`
-    : `${base} standard conference table: top ${dimensionSize(L)} x ${W} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, 31 high. Steel: ${steelNote}.`);
-  notes.push(`Twin 1/4 archways ${archLen} long, ${dimensionSize(ARCH_GAP)} from each pedestal's inside face; pedestals 36 x 27 x 4 plate shells on threaded hex feet.`);
-  notes.push(`Subframe ${dimensionSize(sub)} x ${dimensionSize(SUB_W)} x 2${custom ? ", centred under the top" : ""}: 2x1x1/8 channel, tall, legs out, 45/45; 2x1 tube stringers and cross pieces (Codey's print).`);
-  notes.push(`Mounting plates: 2x 1/4 x 4 x ${dimensionSize(plateLen)} across the subframe over each pedestal, between the channel webs and flush with its bottom, ${P.plate_holes === "round" ? "2 round 1/2 holes each (as this job was drawn)" : "2 slots 3/4 x 1-1/4 each, along the plate"}; the stringers notch 4 x 1/4 over them; the cross pieces stand tight beside them on the table's centre side. Locate them from the pedestal spacing, not a jig (tables.md).`);
+  // Every size between parts is that of the finished table (step 2.44i). A part's own is as cut, and the top's with its border as set: the border is not built yet.
+  const high = () => told([outside(parts, /./)[2]], (s) => `${s} high`, `height ${DRAWN}`);
+  notes.push(() => custom
+    ? `Custom conference table on the standard ${base} base: top ${dimensionSize(L)} x ${dimensionSize(W)} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, ${high()}. Steel: ${steelNote}.`
+    : `${base} standard conference table: top ${dimensionSize(L)} x ${W} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, ${high()}. Steel: ${steelNote}.`);
+  notes.push(() => {
+    const inner = [1, 2].map((k) => spanOf(parts, new RegExp(`^pedestal\\.${k}\\.face\\.inner$`))), arch = spanOf(parts, /^archway\./);
+    const gaps = together(parts, /^(archway\.|pedestal\.\d\.(face\.inner$|bracket\.))/) ? [arch[0] - inner[0]![1], inner[1]![0] - arch[1]] : [0];
+    const deep = [1, 2].map((k) => { const [x0, x1] = spanOf(parts, new RegExp(`^pedestal\\.${k}\\.face\\.`)); return together(parts, new RegExp(`^pedestal\\.${k}\\.(face|wrap|top|foot)\\.`)) ? x1 - x0 : 0; });
+    return `Twin 1/4 archways ${archLen} long, ${told(gaps)} from each pedestal's inside face; pedestals 36 x 27 ${told(deep, (s) => `x ${s} plate shells`, `plate shells, their depth ${DRAWN},`)} on threaded hex feet.`;
+  });
+  const subframe = () => { const [x0, x1, y0, y1, z0, z1] = spanOf(parts, CHANNELS); return together(parts, CHANNELS) ? by([x1 - x0, y1 - y0, z1 - z0].map((x) => told([x]))) : DRAWN; };
+  notes.push(() => `Subframe ${subframe()}${custom && together(parts, /^(subframe\.channel\.|top\.slab$)/) ? ", centred under the top" : ""}: 2x1x1/8 channel, tall, legs out, 45/45; 2x1 tube stringers and cross pieces (Codey's print).`);
+  notes.push(() => {
+    const there = together(parts, /^(subframe\.|pedestal\.\d\.top\.)/);
+    return `Mounting plates: 2x 1/4 x 4 x ${dimensionSize(plateLen)} across the subframe${there ? " over each pedestal, between the channel webs and flush with its bottom" : `, placed ${DRAWN}`}, ${P.plate_holes === "round" ? "2 round 1/2 holes each (as this job was drawn)" : "2 slots 3/4 x 1-1/4 each, along the plate"}; the stringers notch 4 x 1/4 over them${there ? "; the cross pieces stand tight beside them on the table's centre side. Locate them from the pedestal spacing, not a jig (tables.md)" : ""}.`;
+  });
   notes.push("Not built yet, waiting on Kyle: the 1.5 steel border round the top (its section), the archway spacers, bolt sizes, and the tapped hole size for the feet.");
   // ---- the customer's notes for the approval set, in their words (no gauges, cuts or rule codes)
   const steelWords = P.color ? `${P.color} ${FINISH_WORDS[P.finish]}` : FINISH_WORDS[P.finish];
@@ -382,5 +396,8 @@ export function build(params: Record<string, unknown>): Build {
       `Finish: ${steelWords}, or another colour?`,
     ],
   };
-  return { parts, notes, customer };
+  return withNotes({ parts, customer }, notes);
 }
+
+/** The channels round the subframe. */
+export const CHANNELS = /^subframe\.channel\./;

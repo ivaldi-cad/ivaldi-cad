@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { brief, runsOf, shardFiles, tally } from "./test-run.mjs";
+import { NO_PAGE, brief, isQuiet, runsOf, shardFiles, tally } from "./test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 // A .env in the repo (see .env.example) sets this computer's own paths; real environment variables win.
@@ -20,6 +20,8 @@ try { process.loadEnvFile(path.join(ROOT, ".env")); } catch (e) { if (e.code !==
 // a time (IVALDI_TEST_CONCURRENCY changes it), one full run at a time on this computer, and
 // each run's temporary files kept in one folder that is removed when the run ends.
 const CONCURRENCY = Math.max(1, Number.parseInt(process.env.IVALDI_TEST_CONCURRENCY ?? "", 10) || 3);
+// GitHub's jobs run the quiet files (tools/test-run.mjs isQuiet) more at once than the rest, which go one at a time there.
+const QUIET = Math.max(1, Number.parseInt(process.env.IVALDI_QUIET_CONCURRENCY ?? "", 10) || CONCURRENCY);
 const LOCK = path.join(os.tmpdir(), "ivaldi-cad-test-run.lock");
 const LOCK_STALE_MS = 45 * 60 * 1000; // a full run takes minutes; a lock this old was left by a run that died
 const WAIT_LIMIT_MS = 30 * 60 * 1000;
@@ -129,13 +131,17 @@ if (fs.existsSync(path.join(ROOT, "packages"))) walk(path.join(ROOT, "packages")
 // tree reads the neutral fixtures/, so nothing is skipped for want of private data.
 const noPrivate = [];
 
+const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+// IVALDI_ONLY: these test files and no others, a JSON list: the part of the suite a pull request runs before the merge line (tools/changed.mjs, step GP3c).
+if (process.env.IVALDI_ONLY) files.splice(0, files.length, ...JSON.parse(process.env.IVALDI_ONLY));
+
 // IVALDI_SHARD="2/3": run job 2 of 3, so CI can run the suite as parallel jobs (the type check runs in the last
 // job only). Files are weighted by how long each took on a runner (tools/test-weights.json) and dealt out so every
 // job takes about as long as the others (tools/test-run.mjs shardFiles).
 const shard = (process.env.IVALDI_SHARD ?? "1/1").split("/").map(Number);
 if (shard[1] > 1) {
   const weights = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8"));
-  files.splice(0, files.length, ...shardFiles(files, shard[0], shard[1], weights));
+  files.splice(0, files.length, ...shardFiles(files, shard[0], shard[1], weights, undefined, QUIET > CONCURRENCY ? (f) => isQuiet(f, read(f)) : undefined));
 }
 
 // IVALDI_BACKUP=off: no test run ever writes to the company Drive. TEMP, TMP and TMPDIR
@@ -165,16 +171,17 @@ const BRIEF = process.env.IVALDI_TEST_BRIEF === "1";
 const FULL_LOG = path.join(os.tmpdir(), "ivaldi-test-full.log");
 if (BRIEF) { fs.writeFileSync(FULL_LOG, ""); console.log(`Brief output; the full log is ${FULL_LOG}`); }
 // IVALDI_FINISHED (GitHub's test jobs): a file that gets the name of every test file node finished (tools/finished.mjs).
-// The tests do not get it: a runner that one of them starts would write there too. Each part of the run starts its own list.
+// The tests do not get it, nor IVALDI_ONLY: a runner that one of them starts would use them too. Each part of the run starts its own list.
 const FINISHED = process.env.IVALDI_FINISHED, partList = path.join(runTmp, "finished.txt");
 if (FINISHED) fs.writeFileSync(FINISHED, "");
 const reporters = ["--test-reporter=spec", "--test-reporter-destination=stdout",
   ...(FINISHED ? [`--test-reporter=${pathToFileURL(path.join(ROOT, "tools/finished.mjs")).href}`, `--test-reporter-destination=${partList}`] : [])];
 const out = [];
 let status = 0;
-for (const run of runsOf(files, (f) => fs.readFileSync(path.join(ROOT, f), "utf8"))) {
-  const r = await runNode(["--test", ...reporters, `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
-    ...process.env, IVALDI_BACKUP: "off", IVALDI_FINISHED: undefined, TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE,
+for (const run of runsOf(files, read)) {
+  const r = await runNode(["--test", ...reporters, `--test-timeout=${run.limit}`, `--test-concurrency=${run.quiet ? QUIET : CONCURRENCY}`, ...run.files], {
+    ...process.env, IVALDI_BACKUP: "off", IVALDI_FINISHED: undefined, IVALDI_ONLY: undefined, TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE,
+    ...(run.quiet && { PLAYWRIGHT_BROWSERS_PATH: NO_PAGE }),
   }, !BRIEF);
   if (BRIEF) { process.stdout.write(brief(r.stdout)); fs.appendFileSync(FULL_LOG, r.stdout); }
   out.push(r.stdout);

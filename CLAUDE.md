@@ -36,7 +36,7 @@ Superpowers sets the process: a written design, a plan, tests before code, a rev
 
 Ivaldi is built on Dave's shared Linux server, not on his old laptop. One browser drawing the 3D view takes half of it.
 
-- A draft pull request runs only the light tests: mark it ready to run all of them, GitHub's 6 test jobs, about 14 minutes. Never run `npm test` on the server.
+- The whole suite runs once: in the merge line, on the exact commit that lands (step GP3c). A draft pull request runs the types and the light tests. A ready one runs those and the heavy tests that import a changed file directly, name it, or open the screen of a changed style sheet, one job; the run's page names what it left to the line. A change to the test runner, a workflow, the lockfile or anything it cannot place runs everything, and so does the label `full`: put it on a risky change. The green of the part stays on the page until that full run ends. Never run `npm test` on the server.
 - On the server, run only the test files for the code you changed. Put `heavy` in front of anything that opens a browser or builds the app: `heavy node --test <file>`. It runs one heavy job at a time and stops a job after 20 minutes: do not work around it.
 - A reviewer reads the change and GitHub's result for that same commit, and opens a browser here only to settle one named doubt.
 - No more than two helpers at a time, each on its own test files. The Superpowers plugin's parallel-agent and subagent skills follow this too.

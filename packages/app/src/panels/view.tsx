@@ -1,13 +1,12 @@
 import { useState } from "preact/hooks";
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import { Icon } from "../icons.tsx";
-import { properties } from "../properties.ts";
 import { type View } from "../viewer.ts";
 import { Search } from "../search.tsx";
 import { Keys, Splash, ViewCube } from "../panels/chrome.tsx";
 import { store } from "../store.ts";
 import { FlatView } from "./flat.tsx";
-import { readout } from "./tools.tsx";
+import { readout, tipWords } from "../view-words.ts";
 import type { Ctx } from "../state.tsx";
 
 export function View({ c }: { c: Ctx }) {
@@ -34,7 +33,7 @@ export function View({ c }: { c: Ctx }) {
         <div class="view" ref={host}>
           <span class={news ? "said on" : "said"} role="status" data-news>{news}</span>
           {modelled.parts.length > 0 && <div class="solid-readout" data-modelled>{modelled.parts.map((p) => <div key={p.name}>{p.name}: {p.volume.toFixed(2)} cu in, {p.unbuilt ? `not weighed: ${p.unbuilt}` : p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb ${p.material}`}</div>)}</div>}
-          {readout(c)}
+          {readout(c) && <span class="readout">{readout(c)}</span>}
           {!preview && modelled.error && <p class="note" role="alert">{modelled.error}</p>}
           <div class="views">
             <ViewCube viewer={viewer} />
@@ -49,7 +48,7 @@ export function View({ c }: { c: Ctx }) {
           {!model && !error && !buildError && !workerErr && !(listed && designs.length === 0) && <Splash listed={listed} />}
           {building && model && <div class="building" role="status">Building the piece...</div>}
           {tipPart && !measuring && !menu && <div class="tip" role="tooltip" style={{ left: `${tip!.x + 14}px`, top: `${tip!.y + 14}px` }}>
-            <b>{tipPart.name}</b><span>{tipPart.assembly}; {properties(tipPart).filter(([k]) => /Size|Length|Stock/.test(k)).map(([k, v]) => `${k.toLowerCase()} ${v}`).join("; ")}</span>
+            <b>{tipPart.name}</b><span>{tipWords(tipPart)}</span>
           </div>}
           {finding && <Search onClose={() => setFinding(false)} />}
           {keys && <Keys letters={letters} onLetters={(on) => { setLetters(on); store("ivaldi.letterKeys", on ? "on" : "off"); }} />}

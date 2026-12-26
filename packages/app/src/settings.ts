@@ -2,7 +2,7 @@
 // piece B2). A panel only shows these and calls them, so the two screens can never make two different designs. Below that, for
 // the new screen: what was typed and not taken, kept until it is put right.
 import { type Design, Refusal } from "@gerarden-cad/core/design";
-import { deleteSize, renameSize, sizeRows, type NamedSize } from "@gerarden-cad/core/sizes";
+import { deleteSize, notItself, renameSize, sizeRows, type NamedSize } from "@gerarden-cad/core/sizes";
 import { editableInches, fractionWithDecimal, LIST_HINT, PrecisionRefusal, typedList, typedSize } from "@gerarden-cad/core/units";
 import { canonicalDesign } from "./rescue.ts";
 import { plainNames } from "./words.ts";
@@ -107,7 +107,10 @@ function same(from: Design, to: Design): Design {
   to.sizes?.forEach((s, i) => { const w = whoIs(from.sizes![i]!); who.set(s, w); if (w.names.at(-1) !== s.name) w.names = [...w.names.filter((n) => n !== s.name), s.name]; });
   return to;
 }
-export const withSize = (design: Design, name: string, patch: Partial<NamedSize>): Design => same(design, { ...design, sizes: (design.sizes ?? []).map((s) => (s.name === name ? { ...s, ...patch } : s)) });
+export function withSize(design: Design, name: string, patch: Partial<NamedSize>): Design {
+  notItself(name, patch.value);
+  return same(design, { ...design, sizes: (design.sizes ?? []).map((s) => (s.name === name ? { ...s, ...patch } : s)) });
+}
 export function withNewSize(design: Design): Design {
   const sizes = design.sizes ?? [];
   let n = sizes.length + 1;

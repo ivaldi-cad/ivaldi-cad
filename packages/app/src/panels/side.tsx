@@ -5,6 +5,7 @@ import { sketchesOf, type DrawnStep } from "@gerarden-cad/core/drawn";
 import { type Drawn } from "@gerarden-cad/core/drawn";
 import { newSketch } from "@gerarden-cad/core/sketch-tools";
 import { withWhy } from "@gerarden-cad/core/solids";
+import { hasFlanged } from "../part-facts.ts";
 import { properties } from "../properties.ts";
 import { SizesTable, type BadSizes } from "../sizes.tsx";
 import { HeldText, Params } from "../params.tsx";
@@ -195,7 +196,7 @@ export function Side({ c }: { c: Ctx }) {
             </tbody></table>
           )}
           {c.cut && tab === "cut" && <Cut cut={c.cut} hover={hover} selected={selected} />}
-          {model && tab === "checks" && <Checks checks={c.checks} solids={withWhy(c.unchecked, Object.fromEntries(c.notChecked))} hasFlangedPlate={model.parts.some((p) => p.shape === "sheet" && !!p.sheetMetal)} />}
+          {model && tab === "checks" && <Checks checks={c.checks} solids={withWhy(c.unchecked, Object.fromEntries(c.notChecked))} hasFlangedPlate={hasFlanged(model.parts)} />}
         </aside>
   );
 }

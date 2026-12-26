@@ -9,11 +9,12 @@
 import { sectionRects, stock } from "@gerarden-cad/core/stock";
 import { cross, type Face as PartFace, type LinearPart, type Part, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";
 import { foldedSteel } from "@gerarden-cad/core/sheet";
-import { boxPoly, clipAll, dot, place, plane, planesOf, sub, type Plane, type Poly } from "./convex.ts";
+import { boxPoly, clipAll, dot, place, placer, plane, planesOf, sub, type Plane, type Poly } from "./convex.ts";
 import { sheetLoops, triangulate, type P2 } from "./outline.ts";
 
 export type Solid = Exclude<Part, { shape: "item" }>;
-export interface Piece { poly: Poly; planes: Plane[] }
+/** What a piece of a sheet has without its faces being made: corners, its own, each once; flats, the sheet's two flat faces, the same for all its pieces. */
+export interface Piece { readonly poly: Poly; readonly planes: Plane[]; readonly corners?: Vec3[]; flats?: Plane[] }
 export interface Mesh { id: string; positions: number[]; indices: number[] }
 
 export const isSolid = (p: Part): p is Solid => p.shape !== "item";
@@ -95,13 +96,25 @@ export function endPlanes(p: LinearPart): Plane[] {
   return out;
 }
 
-/** A convex face swept along a vector square to it, as one piece placed in the world. The face may wind either way. */
-function prism(face: readonly Vec3[], along: Vec3, at: Placement): Piece {
+/**
+ * A convex face swept along a vector square to it, as one piece placed in the world. The face may wind either way. A curved table is
+ * 8,000 of these and most are only asked where they are, so the faces are made for one that is really cut (step 2.11).
+ */
+function prism(face: readonly Vec3[], along: Vec3, at: Placement, corners = [...face, ...face.map((p) => add(p, along))].map(placer(at))): Piece {
+  let poly: Poly | undefined, planes: Plane[] | undefined;
+  return {
+    corners,
+    get poly() { return poly ??= place(swept(face, along), at); },
+    get planes() { return planes ??= planesOf(this.poly); },
+  };
+}
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+function swept(face: readonly Vec3[], along: Vec3): Poly {
   const length = Math.hypot(...along), u: Vec3 = [along[0] / length, along[1] / length, along[2] / length];
   // Counter-clockwise seen from the far end: its area then points the way it is swept.
   const base = face.reduce((sum, p, i) => sum + dot(cross(p, face[(i + 1) % face.length]!), u), 0) > 0 ? face : [...face].reverse();
-  const far = base.map((p): Vec3 => [p[0] + along[0], p[1] + along[1], p[2] + along[2]]);
-  const poly: Poly = { faces: [
+  const far = base.map((p) => add(p, along));
+  return { faces: [
     { n: [-u[0], -u[1], -u[2]], pts: [base[0]!, ...base.slice(1).reverse()] },
     { n: u, pts: far },
     ...base.map((a, i) => {
@@ -109,21 +122,22 @@ function prism(face: readonly Vec3[], along: Vec3, at: Placement): Piece {
       return { n: [n[0] / l, n[1] / l, n[2] / l] as Vec3, pts: [a, base[j]!, far[j]!, far[i]!] };
     }),
   ] };
-  const w = place(poly, at);
-  return { poly: w, planes: planesOf(w) };
 }
 
 /** An outline less its holes, t thick, as triangular prisms: its exact shape, each piece convex. */
 function triPrisms(outer: readonly P2[], holes: readonly (readonly P2[])[], t: number, at: Placement): Piece[] {
-  const flat = [...outer, ...holes.flat()];
+  const flat = [...outer, ...holes.flat()].map(([x, y]): Vec3 => [x, y, 0]), along: Vec3 = [0, 0, t], inPlace = placer(at);
+  const near = flat.map(inPlace), far = flat.map((p) => inPlace(add(p, along))); // each point once, for all its triangles
   const tris = triangulate(outer, holes);
   const out: Piece[] = [];
   for (let i = 0; i < tris.length; i += 3) {
-    const [a, b, c] = [flat[tris[i]!]!, flat[tris[i + 1]!]!, flat[tris[i + 2]!]!];
+    const [ia, ib, ic] = [tris[i]!, tris[i + 1]!, tris[i + 2]!], [a, b, c] = [flat[ia]!, flat[ib]!, flat[ic]!];
     // Skip slivers: three points in a line hold no steel.
     if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) < 1e-12) continue;
-    out.push(prism([[a[0], a[1], 0], [b[0], b[1], 0], [c[0], c[1], 0]], [0, 0, t], at));
+    out.push(prism([a, b, c], along, at, [near[ia]!, near[ib]!, near[ic]!, far[ia]!, far[ib]!, far[ic]!]));
   }
+  const flats = out[0]?.planes.slice(0, 2); // CAD: the first two faces of swept()
+  if (flats) for (const p of out) p.flats = flats;
   return out;
 }
 

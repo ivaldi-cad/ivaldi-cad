@@ -32,8 +32,9 @@ before(async () => {
 });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
-const ask = (o: unknown, headers: Record<string, string> = {}) =>
-  fetch(`${base}/api/shop`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(o) });
+/** As the page asks: with the fingerprint the list gives for the file, unless the test says another. */
+const ask = (o: { saved?: string | undefined; print?: string | undefined; [k: string]: unknown }, headers: Record<string, string> = {}) =>
+  fetch(`${base}/api/shop`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ print: designs().find((d) => d.saved === o.saved)?.print, ...o }) });
 
 test("Shop writes the developed blank from a saved and reopened flange design", async () => {
   const from = { schema: SCHEMA, template: "blank@1", customer: "Test", job: "Tray Control", item: "Tray", version: "v1", qty: 1, params: {}, overrides: [] };
@@ -288,6 +289,60 @@ test("Shop is refused for anything but a saved version, without who and why, and
   const nobody = await ask({ saved: saved.saved, by: "", why: "y" });
   assert.equal(nobody.status, 400);
   assert.match(((await nobody.json()) as { refusal: string }).refusal, /who/);
+});
+
+const dish = (w: number, job = "Changed") => ({ schema: SCHEMA, template: "blank@1", customer: "Synthetic", job, item: "Shelf", version: "v1", qty: 1, params: {}, overrides: [], drawn: [{ kind: "plate", name: "Shelf", stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w, h: 8 }] });
+const keep = (design: ReturnType<typeof dish>) => { const file = path.join(data, "designs", design.customer, design.job, "Shelf v1.json"); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(design)); return path.relative(data, file).split(path.sep).join("/"); };
+const CHANGED = "This file has changed since you opened it. Open it again, then make the files.";
+
+test("shop files are made only of the file the page has open: changed since, or with no fingerprint, it is refused and nothing is written", { timeout: 240000 }, async () => {
+  const saved = keep(dish(24)), opened = designs().find((d) => d.saved === saved)!.print, was = fs.readdirSync(data, { recursive: true }).length;
+  assert.match(opened ?? "", /^[0-9a-f]{64}$/);
+  const none = await ask({ saved, print: undefined, by: "Test", why: "No fingerprint" });
+  assert.deepEqual([none.status, await none.json()], [400, { ok: false, refusal: CHANGED, changed: true }]);
+  keep(dish(33));
+  const late = await ask({ saved, print: opened, by: "Test", why: "Of the first" });
+  assert.deepEqual([late.status, await late.json()], [400, { ok: false, refusal: CHANGED, changed: true }]);
+  fs.rmSync(path.join(data, saved));
+  assert.equal(((await (await ask({ saved, print: opened, by: "Test", why: "Gone" })).json()) as { refusal: string }).refusal, CHANGED);
+  keep(dish(33));
+  assert.equal(fs.readdirSync(data, { recursive: true }).length, was, "no run, no job record");
+  // Changed while they are being made: they are of the one that was looked at.
+  const made = ask({ saved, by: "Test", why: "Of the second", ask: "second" });
+  while (((await (await fetch(`${base}/api/shop-run?ask=second`)).json()) as { state: string }).state === "none") await new Promise((r) => setTimeout(r, 5));
+  keep(dish(41));
+  const o = (await (await made).json()) as { ok: boolean; files: string[]; refusal?: string };
+  assert.ok(o.ok, o.refusal);
+  assert.deepEqual(o.files.filter((f) => /\.dxf$/.test(f)).map((f) => /\d+ x \d+/.exec(f)![0]), ["33 x 8"]);
+});
+
+test("a save never writes over a saved file that was changed on the disk", async () => {
+  const save = async (from: object, w: number, first = false) => { const r = await fetch(`${base}/api/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, drawn: dish(w, "Kept").drawn, first, params: {}, by: "Test", why: "Changed" }) }); return { status: r.status, ...await r.json() } as { status: number; version?: string; refusal?: string; sameVersion?: string }; };
+  const { drawn: _, ...blank } = dish(24, "Kept");
+  assert.equal((await save(blank, 24, true)).version, "v1");
+  const file = path.join(data, keep(dish(33, "Kept"))), was = fs.readFileSync(file, "utf8");
+  assert.equal((await save(dish(24, "Kept"), 26)).version, "v2", "what the page had goes on as the next version");
+  // The changed file is opened: its v1 is not the v1 of the job record. Both are kept, the answer says so, and what comes from it is the next free version (step L2b).
+  const other = await save(dish(33, "Kept"), 35);
+  assert.equal(other.version, "v3", other.refusal);
+  assert.match(other.sameVersion ?? "", /^The job record has 2 different designs called Shelf v1: .* All are kept\. v3 comes from /);
+  assert.equal(fs.readFileSync(file, "utf8"), was);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ["Shelf v1.json", "Shelf v2.json", "Shelf v3.json"]);
+});
+
+test("a run whose answer never reached the page can be asked for again by the page's own number, and one nobody knows says so", { timeout: 240000 }, async () => {
+  const of = async (id: string) => await (await fetch(`${base}/api/shop-run?ask=${id}`)).json() as { ok: boolean; up: number; state: string; answer?: { ok: boolean; dir?: string } };
+  assert.equal((await of("never")).state, "none");
+  assert.ok((await of("never")).up > 0);
+  const gone = new AbortController(), saved = keep(dish(24, "Lost"));
+  const left = fetch(`${base}/api/shop`, { method: "POST", signal: gone.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, print: designs().find((d) => d.saved === saved)!.print, by: "Test", why: "Lost", ask: "lost-1" }) });
+  while ((await of("lost-1")).state === "none") await new Promise((r) => setTimeout(r, 5));
+  gone.abort();
+  await assert.rejects(left);
+  let run = await of("lost-1");
+  assert.equal(run.state, "going");
+  while (run.state === "going") { await new Promise((r) => setTimeout(r, 100)); run = await of("lost-1"); }
+  assert.deepEqual([run.state, run.answer?.ok, run.answer?.dir], ["done", true, "shop/Synthetic Lost - Run 1"]);
 });
 
 test("one set of shop files at a time: a second asked for meanwhile is refused in plain words, and the server answers everything else while the first is made (security review finding 6)", async () => {

@@ -221,9 +221,9 @@ export function build(params: Record<string, unknown>): Build {
       [x0, x0 + FRAME, ys, ye, RZ, RZ + FRAME], "y", AX.z, [SQ, SQ], "Side rail L + R (7ga std side rail plate welded on both ends)");
     const zc = RZ + FRAME / 2;
     for (const [end, y0] of [["head", FRAME], ["foot", ye]] as const) {
-      sheet(`side-plate.${side}.${end}`, RAILS, `7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side ${side} ${end}`, "Std Bed Plate Side Rail",
+      sheet(`side-plate.${side}.${end}`, RAILS, `7ga Std Bed Plate - Side Rail ${decimal(sw)}x${decimal(sh)} (4 holes ${asSize(v("BED_PLATE_HOLE_D"))}) - Side ${side} ${end}`, "Std Bed Plate Side Rail",
         [x0, x0 + sw, y0, y0 + T7, zc - sh / 2, zc + sh / 2], AX.x, AX.z, sw, sh, sideHoles, sideNotches,
-        "STD side rail plate (shop file), 4 x 5/16 holes");
+        `STD side rail plate (shop file), 4 x ${asSize(v("BED_PLATE_HOLE_D"))} holes`);
     }
     // True 1x1x1/8 angle (DECISIONS Q13): corner on the rail's inside face at the flange top, flange toward the bed
     // centre, leg down. Local x runs along Y; local y (flange) points inward; local z (leg) points down.
@@ -246,11 +246,11 @@ export function build(params: Record<string, unknown>): Build {
     [W / 2 - 1, W / 2 + 1, ys, ye, RZ, RZ + 1], "y", AX.x, [SQ, SQ], "Center spine, laid flat (2\" wide), 7ga std spine plate welded on both ends");
   const pw = v("BED_PLATE_SPINE_W"), ph = v("BED_PLATE_SPINE_H");
   for (const [end, y0] of [["head", FRAME], ["foot", ye]] as const) {
-    sheet(`spine-plate.${end}`, SPINE, `7ga Std Bed Plate - Center Spine 4.5x1 (2 holes 5/16) - ${end}`, "Std Bed Plate Center Spine",
+    sheet(`spine-plate.${end}`, SPINE, `7ga Std Bed Plate - Center Spine ${decimal(v("BED_PLATE_SPINE_W"))}x${decimal(v("BED_PLATE_SPINE_H"))} (2 holes ${asSize(v("BED_PLATE_HOLE_D"))}) - ${end}`, "Std Bed Plate Center Spine",
       [W / 2 - pw / 2, W / 2 + pw / 2, y0, y0 + T7, RZ, RZ + ph], AX.x, AX.z, pw, ph,
       [-1.75, 1.75].map((dx) => ({ x: pw / 2 + dx, y: ph / 2, d: HD })),
       [-1, 1].flatMap((dx) => [0, ph].map((y) => ({ x: pw / 2 + dx, y, r: NR }))),
-      "STD center spine plate (shop file), 2 x 5/16 holes");
+      `STD center spine plate (shop file), 2 x ${asSize(v("BED_PLATE_HOLE_D"))} holes`);
   }
 
   // ---- pine slats, loose on the ledgers, flush with the rail tops
@@ -280,14 +280,7 @@ export function build(params: Record<string, unknown>): Build {
   item("bolts", "bolt 1/4-20x3/4 + lock washer", 4 * 4 + 2 * 2, "16 rail plates to posts + 4 spine plates to bottom rails");
   item("leg-plugs", "leg plug 2x2", 4, "posts");
 
-  notes.push(() => {
-    const floor = floorOf(parts), rails = boxesOf(parts, /^side-rail\./), [from, to] = [4, 5].map((k) => alike(rails.map((b) => b[k]! - floor))); // CAD: a box's ends, by index
-    return `Side rails 2x2 x ${dimensionSize(railLen)} at ${[from, to].includes(DRAWN) || !inPlace(rails, 2, boxesOf(parts, POSTS)) ? `the heights ${DRAWN}` : `${from}-${to}"`} (${told([clearUnder(parts)], (s) => `${s}" clear under the bed`, `clear height ${DRAWN}`)})`;
-  });
-  notes.push(() => {
-    const { between, resting, level } = slatsIn(parts);
-    return `${P.slats} pine slats 3x1 x ${dimensionSize(slatLen)}, ${between && resting ? `loose on 1x1x1/8 angle ledgers inside the rails${level ? ", flush with the rail tops" : ""}` : `placed ${DRAWN}`}`;
-  });
+  notes.push(...railNotes(parts, railLen, P.slats, slatLen));
   notes.push(`Mattress: ${SIZES[P.size].mattress}. Finish: ${finish}. Slats stay raw pine. Bolts raw.`);
 
   return withNotes({ parts }, notes);
@@ -295,7 +288,20 @@ export function build(params: Record<string, unknown>): Build {
 
 // ---- how the shop's notes and the customer's lines measure the finished bed (steps 2.44g and 2.44h)
 
-const POSTS = /^(head|foot)board\.post\.[LR]$/;
+/** The uprights a bed stands on: a picket bed's posts, a platform bed's legs. */
+const POSTS = /^(head|foot)board\.(post|leg)\.[LR]$/;
+
+/** The shop's notes of the side rails and the slats, the same on every bed. `lie`: what else a bed asks of its slats. */
+export const railNotes = (parts: readonly Part[], railLen: number, slats: number, slatLen: number, lie: (parts: readonly Part[]) => boolean = () => true): Note[] => [
+  () => {
+    const floor = floorOf(parts), rails = boxesOf(parts, /^side-rail\./), [from, to] = [4, 5].map((k) => alike(rails.map((b) => b[k]! - floor))); // CAD: a box's ends, by index
+    return `Side rails 2x2 x ${dimensionSize(railLen)} at ${[from, to].includes(DRAWN) || !inPlace(rails, 2, boxesOf(parts, POSTS)) ? `the heights ${DRAWN}` : `${from}-${to}"`} (${told([clearUnder(parts)], (s) => `${s}" clear under the bed`, `clear height ${DRAWN}`)})`;
+  },
+  () => {
+    const { between, resting, level } = slatsIn(parts);
+    return `${slats} pine slats 3x1 x ${dimensionSize(slatLen)}, ${between && resting && lie(parts) ? `loose on 1x1x1/8 angle ledgers inside the rails${level ? ", flush with the rail tops" : ""}` : `placed ${DRAWN}`}`;
+  },
+];
 
 /** Between the posts and the pickets of a board, left to right. */
 function gapsOf(parts: readonly Part[], board: string): number[] {
@@ -304,13 +310,13 @@ function gapsOf(parts: readonly Part[], board: string): number[] {
 }
 
 /** The lowest thing under the bed, above the floor. The posts and the side rail plates at them stand beside it, as does a leg drawn to the floor, and what has left the bed. */
-function clearUnder(parts: readonly Part[]): number {
+export function clearUnder(parts: readonly Part[]): number {
   const floor = floorOf(parts), posts = boxesOf(parts, POSTS), low = (role: RegExp) => boxesOf(parts, role).filter((b) => inPlace([b], 2, posts)).map((b) => b[4] - floor); // CAD: a box's ends, by index
-  return Math.min(...low(/^(?!(head|foot)board\.post\.|side-plate\.|drawn\.)/), ...low(/^drawn\./).filter((z) => z > EPS));
+  return Math.min(...low(/^(?!(head|foot)board\.(post|leg)\.|side-plate\.|drawn\.)/), ...low(/^drawn\./).filter((z) => z > EPS));
 }
 
 /** Whether every slat is between the side rails, over the ledgers at them; rests on those; and is level with the rails' tops. */
-function slatsIn(parts: readonly Part[]): { between: boolean; resting: boolean; level: boolean } {
+export function slatsIn(parts: readonly Part[]): { between: boolean; resting: boolean; level: boolean } {
   const slats = boxesOf(parts, /^slat\./), sides = ["L", "R"].map((s) => [boxOf(parts, `side-rail.${s}`)!, boxOf(parts, `ledger.${s}`)!] as const), [l, r] = [sides[0]![0], sides[1]![0]];
   const every = (test: (s: Box, rail: Box, ledger: Box) => boolean) => slats.every((s) => sides.every(([rail, ledger]) => test(s, rail, ledger)));
   return {

@@ -2,7 +2,6 @@
 // until the @gerarden-cad packages are linked: a ZIP or an installer cannot carry those links, so they are made here.
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import util from "node:util"; // whole: an old Node has no parseEnv, and has to get as far as the message that says so
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -34,6 +33,7 @@ function linkPackages() {
   }
 }
 
+let done = () => {};
 try {
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || (major === 22 && minor < 18)) throw new Error("Install Node.js 22.18 or newer from nodejs.org.");
@@ -61,9 +61,10 @@ try {
         throw new Error(`Port ${process.env.PORT} is the real Ivaldi CAD's. Put another one in ${path.resolve(".env")}, for example PORT=5180.`);
       }
     }
-    process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${pathToFileURL(path.join(import.meta.dirname, "edge.mjs"))}`.trim();
     process.title = installed.name;
   }
+  const { sayWhileStarting } = await import("./still-starting.mjs");
+  done = sayWhileStarting();
   const { main } = await import("./launch.mjs"); // this also reads .env, so IVALDI_DATA is only known after it
   if (packaged && !process.env.IVALDI_DATA?.trim()) {
     // Made before the start: a folder that is not there yet cannot prove a second double-click is the same Ivaldi CAD.
@@ -71,7 +72,8 @@ try {
     fs.mkdirSync(process.env.IVALDI_DATA, { recursive: true });
   }
   const started = await main({ rebuild: !packaged });
+  done();
   if (installed?.port) console.log("This is the TEST COPY. Its designs and settings are its own: nothing here changes the real Ivaldi CAD.");
   // Setup reads this: a version that never started is not one to go back to.
   if (installed && started) try { fs.writeFileSync(path.join(ROOT, ".ivaldi-started"), ""); } catch { /* Setup then keeps the version before it. */ }
-} catch (e) { console.error(`Ivaldi CAD could not start: ${e.message}`); process.exitCode = 1; }
+} catch (e) { done(); console.error(`Ivaldi CAD could not start: ${e.message}`); process.exitCode = 1; }

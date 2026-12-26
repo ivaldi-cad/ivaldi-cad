@@ -3,7 +3,9 @@
 // followed at all, so turning a big piece costs nothing here.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { isSolid } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
+import { BoxTool, CombineBox } from "./boxes.tsx";
 import { flat, nameOf, nearer, onFace, PLANES, planeSpan, putPlate, startSketch, usersOf } from "./draw.tsx";
 import { behind } from "./lists.tsx";
 import { Line, path } from "./marks.tsx";
@@ -28,14 +30,14 @@ function ring(e: KeyboardEvent, take: () => void) {
   else return;
   e.preventDefault(); e.stopPropagation();
 }
-/** The part whose faces the keys step through: the picked one, else the last one made. */
-const faced = (c: Ctx, parts: { id: string }[]) => (parts.find((p) => p.id === c.selected) ?? parts.at(-1))?.id;
+/** The part whose faces the keys step through: the picked one, else the last one made, of those that can be seen. */
+const faced = (c: Ctx, all: { id: string }[]) => { const parts = all.filter((p) => c.viewer.current!.sees(p.id)); return (parts.find((p) => p.id === c.selected) ?? parts.at(-1))?.id; };
 /** That part's flat faces, for a hand on the keys: only the one in hand shows, outlined on the model and named. */
 function Faces({ c, s, lens, id, take }: { c: Ctx; s: Screen; lens: Lens; id: string | undefined; take: (f: FaceHit) => void }) {
   const faces = id ? c.viewer.current!.facesOf(id) : [], sides = faces.map((f) => sideOf(f.normal));
   return <>{faces.map((f, i) => {
     const many = sides.filter((x) => x === sides[i]).length, name = `${sides[i]} of ${nameOf(c, id!)}${many > 1 ? `, ${sides.slice(0, i + 1).filter((x) => x === sides[i]).length} of ${many}` : ""}`;
-    const ring_ = band(corners(f.box).map((q) => pixel(lens, q))), [x, y] = pixel(lens, [...f.point]), wide = name.length * LABEL.letter + LABEL.more;
+    const ring_ = band(corners(f.seen ?? f.box).map((q) => pixel(lens, q))), [x, y] = pixel(lens, [...f.point]), wide = name.length * LABEL.letter + LABEL.more;
     return <g class="face" role="button" tabindex={0} aria-label={name} onFocus={() => s.say(`${name}. Enter takes it.`)} onKeyDown={(e) => ring(e, () => take(f))}>
       <path class="lit" d={path(ring_, true)} /><Line class="rim" d={path(ring_, true)} />
       <g class="lab"><rect x={x - wide / 2} y={y - LABEL.high / 2} width={wide} height={LABEL.high} /><text x={x} y={y + LABEL.drop}>{name}</text></g></g>;
@@ -66,7 +68,7 @@ const bare = (c: Ctx, s: Screen): DrawnSketch[] => c.sketches.filter((k) => !k.o
 
 export function Over({ c, s }: { c: Ctx; s: Screen }) {
   const [lens, setLens] = useState<Lens | null>(null), v = c.viewer.current;
-  const solid = c.preview?.kind === "extrude" || c.preview?.kind === "hole" ? c.preview : null, sketches = s.doing?.kind === "sketch" || s.job ? [] : bare(c, s);
+  const solid = c.preview, sketches = s.doing?.kind === "sketch" || s.job ? [] : bare(c, s);
   // What is being drawn: one shows, and the others wait, as all of it does while another tool is in the hand. Of a member and a plate it is the one opened last, by the tab the app has.
   const free = !!c.base && !s.doing && !solid && !s.job, last = c.tab === "members" && (c.memberEd || c.frameEd), drawn = free && !last ? c.plateEd : null;
   const member = free && !drawn ? c.memberEd : null, frame = free && !drawn && !member ? c.frameEd : null, making = drawn || member || frame;
@@ -76,6 +78,8 @@ export function Over({ c, s }: { c: Ctx; s: Screen }) {
     v.watch((m) => setLens({ m, w: c.host.current!.clientWidth, h: c.host.current!.clientHeight }));
     return () => v.watch(null);
   }, [v, busy]);
+  // "Undo changes" takes a Combine out of the hand by itself (state.tsx).
+  useLayoutEffect(() => { if (s.doing?.kind === "solid" && !solid) s.setDoing(null); }, [solid]);
   // The overall sizes drawn on the view are the last build's as long as the numbers beside it are (E48); the view carries the mark for them.
   const old = behind(c);
   useLayoutEffect(() => {
@@ -90,7 +94,7 @@ export function Over({ c, s }: { c: Ctx; s: Screen }) {
     {s.doing?.kind === "spot" && <>
       <svg class="over" role="group" aria-label="Faces to drill"><Faces c={c} s={s} lens={lens} id={faced(c, c.solidRows)} take={(f) => { c.setFacing(false); s.setDoing((d) => (d?.kind === "spot" ? { ...d, face: f } : d)); }} /></svg>
       <HoleSpot c={c} s={s} /></>}
-    {solid && <SolidBox key={c.solidDialogKey} c={c} s={s} lens={lens} step={solid} />}
+    {solid && (isSolid(solid) ? <SolidBox key={c.solidDialogKey} c={c} s={s} lens={lens} step={solid} /> : solid.kind === "combine" ? <CombineBox key={c.solidDialogKey} c={c} s={s} lens={lens} step={solid} /> : <BoxTool key={c.solidDialogKey} c={c} s={s} lens={lens} step={solid} />)}
     {picks && <PickBar c={c} s={s} lens={lens} />}
     {drawn && c.facing && <svg class="over" role="group" aria-label="Faces to sit on"><Faces c={c} s={s} lens={lens} id={faced(c, c.solids.filter((p) => nameOf(c, p.id) !== drawn.orig?.name))} take={(f) => putPlate(c, f)} /></svg>}
   </>}

@@ -167,8 +167,8 @@ test("the shop's note on the case gives its size, its frame and its opening as t
 test("the shop's note on the top gives its overhang, and a gusset moved by hand where it stands (step 2.44h)", () => {
   const top = (...moves: Moves) => shop(TWO, "Top: ", ...moves);
   has(top(), `, 1" overhang all round, `, "; 3 gussets on each long rail at 10, 24, 38 (spaced evenly, half a pitch at each end).");
-  has(top(["top.slab", [0.5, 0, 0]]), `, overhang 1/2" left, 1-1/2" right, 1" front, 1" back, `, "; gussets at 9-1/2, 23-1/2, 37-1/2 on the front and back rails.");
-  has(top(["top.gusset.front.2", [3, 0, 0]]), `, 1" overhang all round, `, "; gussets at 10, 27, 38 on the front rail and at 10, 24, 38 on the back rail.");
+  has(top(["top.slab", [0.5, 0, 0]]), `, overhang 1/2" left, 1-1/2" right, 1" front, 1" back, `, "; gussets at 9-1/2, 23-1/2, 37-1/2 on the front and back rails, from the top's left end.");
+  has(top(["top.gusset.front.2", [3, 0, 0]]), `, 1" overhang all round, `, "; gussets at 10, 27, 38 on the front rail and at 10, 24, 38 on the back rail, from the top's left end.");
   has(top(["top.slab", [15, 0, 0]]), "; gussets as drawn on the front and back rails.", SEE);
 });
 

@@ -1,5 +1,7 @@
-# Runs the whole test suite (npm test) on every code change that is ready for review, in the merge queue and on
-# every push to main that no merge run tested; a draft or a pull request that changes documents only runs the light tests (tools/changed.mjs, step GP3a),
+# Runs the whole test suite (npm test) once, in the merge queue, on the exact commit that lands (step GP3c), and on every push
+# to main that no merge run tested. A ready pull request runs the light tests and the heavy ones that import or name a changed file, in one job;
+# one that changes the runner, a workflow or anything tools/changed.mjs does not know, or has the label `full`, runs the whole
+# suite too. A draft, or a change to documents only, runs the light tests. All of it
 # on a GitHub Linux runner, with nothing from Dave's PC (WORKLIST A11).
 # tools/setup-cloud.sh brings Blender 4.5.10 (as the bpy module), Pillow, ezdxf and pypdf.
 # This job needs no secret and no private repo: every test here runs on the public neutral
@@ -10,7 +12,7 @@
 name: tests
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   push:
     branches: [main]
   merge_group:
@@ -32,15 +34,17 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.pick.outputs.run }}
+      part: ${{ steps.pick.outputs.part }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
       - id: pick
-        name: Every test, documents only, a draft, or a commit the merge run passed
+        name: Every test, the part before the line, documents only, a draft, or a commit the merge run passed
         env:
           GH_TOKEN: ${{ github.token }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          FULL: &full ${{ contains(github.event.pull_request.labels.*.name, 'full') }}
         run: node tools/changed.mjs
   test:
     # On a draft with code this job is skipped whole. If pick fails or says nothing, every test runs.
@@ -48,14 +52,15 @@ jobs:
     if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Six jobs (tools/test.mjs IVALDI_SHARD): test files are dealt out by measured duration (tools/test-weights.json).
-    # Six, not twelve (step GP3): GitHub gives 20 machines, and four merges in the line at once ask for 48 with twelve.
+    # Eight jobs (tools/test.mjs IVALDI_SHARD): test files are dealt out by measured duration (tools/test-weights.json).
+    # Eight, not twelve (steps GP3 and GP3f): GitHub gives 20 machines, and two whole runs at once then ask for 16.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        # The part before the line is one job.
+        shard: ${{ fromJSON(needs.pick.outputs.run == 'part' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     env: &shard
-      IVALDI_SHARD: ${{ matrix.shard }}/6
+      IVALDI_SHARD: ${{ matrix.shard }}/${{ needs.pick.outputs.run == 'part' && 1 || 8 }}
       IVALDI_FINISHED: /tmp/ivaldi-finished.txt
     # The files node finished in each job, one name a job: with one name for all, only the last job's answer would be kept.
     outputs: &ran
@@ -65,6 +70,8 @@ jobs:
       ran4: ${{ steps.ran.outputs.ran4 }}
       ran5: ${{ steps.ran.outputs.ran5 }}
       ran6: ${{ steps.ran.outputs.ran6 }}
+      ran7: ${{ steps.ran.outputs.ran7 }}
+      ran8: ${{ steps.ran.outputs.ran8 }}
     steps: &test-steps
       - uses: actions/checkout@v4
       - &node
@@ -118,10 +125,14 @@ jobs:
         run: bash tools/setup-cloud.sh
       - name: Test suite
         env:
-          # One test file at a time on a runner (14 Dec 2026). Three at once, each drawing the 3D view in software,
+          # One test file at a time on a runner, but for the quiet ones below (14 Dec 2026). Three at once, each drawing the 3D view in software,
           # held the page busy for over 4 s after a click, and a different status-note test failed in each of five
           # runs (the note lives 4 s). shortcut: slower shards, the price of a steady gate; raise it when runners draw on a GPU.
           IVALDI_TEST_CONCURRENCY: "1"
+          # The files that draw no page and hold no time limit (tools/test-run.mjs isQuiet) go three at once (step GP3c).
+          IVALDI_QUIET_CONCURRENCY: "3"
+          # Here and not on the job: GitHub prints it at every step that has it.
+          IVALDI_ONLY: ${{ needs.pick.outputs.part }}
         run: |
           export BLENDER=/opt/blender/blender
           set +e
@@ -165,7 +176,7 @@ jobs:
   # Once: nothing looks at this job again, so a second loss is red.
   again:
     name: test (${{ matrix.shard }}) again
-    needs: lost
+    needs: [pick, lost]
     if: ${{ !cancelled() && needs.lost.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -197,6 +208,7 @@ jobs:
           node --test --test-reporter=spec --test-timeout=600000 --test-concurrency=3 $files 2>&1 | tee run.log
           if grep -E '^﹣' run.log | grep -v 'design agent folder'; then echo "A skip that is not the design agent folder"; exit 1; fi
   # The one check main is to require. Green only when every job that had to run ran and passed (gate in tools/changed.mjs).
+  # Its page says whether that was the whole suite or the part before the line.
   # It always runs: a skipped job would count as passed. A draft reports another name, so it never looks fully tested.
   every:
     name: ${{ needs.pick.outputs.run == 'quick' && 'light tests of a draft' || 'every test' }}
@@ -209,4 +221,5 @@ jobs:
       - name: Did every job that had to run pass
         env:
           NEEDS: ${{ toJSON(needs) }}
+          FULL: *full
         run: node tools/changed.mjs gate

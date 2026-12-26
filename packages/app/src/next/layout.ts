@@ -22,13 +22,15 @@ const write = (el: HTMLElement, name: string, value: string) => { if (el.style.g
  */
 export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["current"], use: (cover: NonNullable<Viewer["cover"]>) => void): void {
   const W = root.clientWidth, H = root.clientHeight, m = px(root, "--m"), gap = px(root, "--gap");
-  const bar = root.querySelector<HTMLElement>(".bar")!, rule = root.querySelector<HTMLElement>(".rule"), model = root.querySelector<HTMLElement>(".t-model"), view = root.parentElement!;
+  const bar = root.querySelector<HTMLElement>(".bar")!, model = root.querySelector<HTMLElement>(".t-model"), view = root.parentElement!;
+  const rule = model ? null : root.querySelector<HTMLElement>(".rule"); // beside the whole job it is hidden, and so is the parts list
   const top = bar.offsetTop + bar.offsetHeight + gap, foot = rule ? H - rule.offsetTop + gap : m;
   if (model) write(root, "--top", `${top}px`); // its place, read below, hangs on it
   const cover = { left: 0, top, right: 0, bottom: foot };
-  const tree = root.querySelector<HTMLElement>("[data-pane=tree]"), back = root.querySelector<HTMLElement>(".treeback");
+  const tree = model ? null : root.querySelector<HTMLElement>("[data-pane=tree]"), back = root.querySelector<HTMLElement>(".treeback");
   let beside = 0; // what stands beside the cube; the short rules panel hangs under it
   for (const el of root.querySelectorAll<HTMLElement>("[data-pane]")) {
+    if (model && el.dataset.pane === "tree") continue;
     const id = el.dataset.pane as PaneId, moved = held?.id === id ? held.place : kept.at[id];
     const drop = moved ? 0 : id === "glance" ? px(root, "--under-cube") : id === "plate" && back ? back.offsetHeight + gap : 0;
     el.style.maxHeight = `${Math.max(px(root, "--least"), H - top - foot - drop)}px`;

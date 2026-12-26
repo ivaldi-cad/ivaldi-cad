@@ -177,6 +177,15 @@ export const NUMBER_SCHEMA: Readonly<Record<string, KeySpec>> = Object.freeze({
   STICK_LENGTH: spec("in", "size", "saw"),
 });
 
+/** What the stock list and every weight are worked out from: these cannot wait for a value (rules-load.test.ts keeps the list true). */
+export const STOCK_NUMBERS: readonly string[] = Object.freeze([
+  "STEEL_DENSITY", "WALL_16GA", "WALL_14GA", "WALL_11GA", "WALL_7GA", "ANGLE_T", "PINE_DENSITY", "WALNUT_DENSITY", "RED_OAK_DENSITY",
+  "WHITE_OAK_DENSITY", "MAPLE_DENSITY", "STRAP_W", "PANEL_T", "BOARD_W", "TOP_T", "BUTCHER_STAVE_W", "MESH_T", "MESH_LB_SQFT", "SLIDE_PLATE_T", "SLIDE_PLATE_H",
+]);
+
+/** The materials a bend row may be for (tables.BENDS), as bends.json has them. */
+export const BEND_MATERIALS: readonly string[] = Object.freeze(["steel", "stainless", "aluminum"]);
+
 /** The engine's check ids, in the order of Gerarden's rules list (docs/rules-map.md section 5.0). */
 export const CHECK_IDS: readonly string[] = Object.freeze([
   "base.z0", "legs.floor", "parts.named", "parts.finish", "stock.length", "cutlist.sixteenths", "sheet.off_floor",

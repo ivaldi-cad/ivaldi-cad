@@ -48,6 +48,7 @@ export function SizesTable({ design, onChange, bad, setBad }: {
                 try {
                   const text = input.value.trim();
                   const value = typedValue(text, r.value);
+                  withSize(design, r.name, { value }); // one it refuses stays in its box
                   clear(r.name);
                   input.value = show(value);
                   // Retyping even an equivalent size after Save needs its own draft checkpoint.

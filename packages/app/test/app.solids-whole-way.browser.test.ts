@@ -67,7 +67,7 @@ async function drag(p: Page, sketch: string, wide: number, by: number) {
   const was = Number(await point("p1").getAttribute("data-x")), [x, y] = await middle("p1"), [end] = await middle("p2");
   await p.mouse.move(x, y);
   await p.mouse.down();
-  await p.mouse.move(x + (by * (end - x)) / wide, y); // one move: the drawing is fitted again under the pointer after each (step 2.8j)
+  await p.mouse.move(x + (by * (end - x)) / wide, y);
   await p.waitForFunction(([name, x]) => Math.abs(Number(document.querySelector(`[data-source-sketch="${name}"] [data-point="p1"]`)?.getAttribute("data-x")) - x) <= 0.01, [sketch, was + by] as const);
   await p.mouse.up();
 }

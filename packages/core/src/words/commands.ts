@@ -19,7 +19,7 @@ const WHO = 'It records the new version in the job record with --by (who) and --
 
 // What every command that makes a solid says too.
 const SOLID = [
-  "Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.", // CAD: how a size is typed
+  "Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). How far, how deep, a radius, an angle or a wall also takes a formula with the design's named sizes, which is kept as typed so the part follows the size. A sketch's shapes and places take plain numbers.", // CAD: how a size is typed
   "The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.",
   "The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.",
   "change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.",
@@ -44,6 +44,27 @@ export const commandEntries = {
       "Some bed defaults depend on the size (shown per size). What a template does not build yet is listed and refused in plain words.",
     ],
     examples: ["ivaldi templates", "ivaldi templates bed.platform@1 --json"],
+  },
+  rules: {
+    tool: { name: "Shop rules", line: "Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history." },
+    usage: 'ivaldi rules [check <file> | load <file> | built-in | draft TOE=3 | drafts | show <draft, number or rule> | approve <draft> | history [number or rule]] [--by "Name"] [--why "..."]',
+    details: [
+      "ivaldi rules                                       whose rules are on",
+      "ivaldi rules check <file>                          what is wrong with a rule file and on which line, or what it would change",
+      "ivaldi rules load <file> --by --why                put a shop's file on (asks you to type its id)",
+      "ivaldi rules built-in --by --why                   go back to the built-in rules (asks you to type built-in)",
+      "ivaldi rules draft <NUMBER>=<value> --by --why     ask for a change of one number; =waiting when it is not known yet",
+      "ivaldi rules draft <rule>=on|off --by --why        ask for a rule to be turned on or off",
+      "ivaldi rules drafts                                the changes asked for and not approved",
+      "ivaldi rules show <draft number, NUMBER or rule>   a draft beside what is on now, or what a rule is now",
+      "ivaldi rules approve <draft number> --by           put a draft on (asks you to type the rule's code)",
+      "ivaldi rules history [NUMBER or rule]              every change: from, to, who, when, why",
+      "A draft does nothing until a person approves it. Only a person puts rules on: load, built-in and approve need someone typing at a terminal, and the AI connector has none of the three.",
+      "This does not stop an AI that can run commands on this computer as you. It can open a terminal or change the files itself, so give such an AI its own login if that matters.",
+      "While a shop's own rules are on, every answer of the ivaldi command ends with whose they are; with the built-in ones it says nothing more. The screen builds by the built-in rules until step AI3b, and the connector builds nothing until then.",
+      "Money never goes in a rule file.",
+    ],
+    examples: ["ivaldi rules", 'ivaldi rules draft TOE=3 --by Dave --why "The floor is not level"', "ivaldi rules approve 1 --by Dave"], // CAD: example commands
   },
   precedents: {
     tool: { name: "Past work", line: "What Gerarden has already built of a type: name, type, size, date, status and where its files are.", more: "Run it before designing anything new." }, // CAD: the name of the precedent library's shop
@@ -135,10 +156,11 @@ export const commandEntries = {
   },
   flange: {
     tool: toolWords.flange,
-    usage: 'ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    usage: 'ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]',
     details: [
-      "add needs plate= (a plain rectangular steel plate drawn earlier, with square corners and no holes, slots or notches), edge= and height=. An edge holds one flange.",
+      "add needs plate= (a rectangular steel plate drawn earlier, with square corners and any notches on free edges), edge= and height=. An edge holds one flange.",
       "edge= is as you look at the plate on its plane, with its lower left corner at at=. up bends toward you as you look at that plane (up on top, to the front on front, to the right on side) and down away from you.",
+      "On a flange --hole and --slot use x along the edge from its original start (the direction of from=), y up the outside leg from the virtual sharp. Slot length runs along the edge. Each list replaces that kind of cut. Before removing the flange, clear its cuts. Use holes=none or slots=none on the command line. In the connector send an empty list for holes or slots.",
       "height= is the outside size of the leg, from the plate's face on the outside of the bend to the leg's end. The plate's own w= and h= are its outside size with the edges bent square.",
       "angle= is degrees from flat: 90 is square (unless given), less is short of it, more leans back over the plate, from 1 to 135.", // CAD: degrees
       "from= and to= stop the flange short of the start and the end of its edge, going round the plate the way a clock does not: left to right along the bottom, up the right, right to left along the top, down the left. Left out or 0, it runs to the corner.",
@@ -170,11 +192,11 @@ export const commandEntries = {
     tool: { name: "Change a named size", line: "List the named sizes and what uses each, add or change one, or take one out." },
     usage: 'ivaldi size <design.json> list   or   ivaldi size <design.json> add|change|remove <name> [value=size] [note="..."] [name=new] --by "Name" --why "..." [--version v3] [--out file.json]',
     details: [
-      "A named size can stand in any size of a plate or a member, how far a sketch is pulled, a flange and a template's settings. Change it and everything that uses it follows, in one new version. A sketch's own sizes take plain numbers.",
+      "A named size can stand in any size of a plate or a member, any solid step (how far, how deep, a radius, an angle, a wall), a flange and a template's settings. Change it and everything that uses it follows, in one new version. A sketch's own sizes take plain numbers.",
       "<name> is letters, digits and underscores, starting with a letter. Capitals do not count, and no two named sizes may share one, nor may one have the name of a template setting.",
       'value= is inches (12, 12-1/2 or 12.5, at most four decimals) or a formula with other named sizes and settings, such as value="deck / 2 - 1", which is kept as typed. add needs it. note= is a few words about it.', // CAD: how a size is typed
       "change takes only what you give it. name= renames it, and every formula that uses it follows.",
-      "remove is refused while anything uses it, and the answer names what does.",
+      "remove is refused while anything uses it, also a step that is turned off, and the answer names what does.",
       "A value that a part, a solid or the template cannot be built with is refused: the answer names the part and why, and nothing is written.",
       "When the solid modeller does not start, no solid can be tried, so the change is saved and the answer names every solid that is not checked.",
       WHO,
@@ -209,9 +231,8 @@ export const commandEntries = {
     details: [
       "add needs sketch= and distance=. op=new (unless given) makes a new part; join adds to the part into= names, cut takes out of it.",
       "op=intersect, with add only, keeps what the new shape and the part into= names share. It makes two steps: the new shape, and the Combine that crosses them.",
-      "way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch, the other way round for one opened from a DXF, which does not say which side is out.",
-      "change keeps the way it goes, unless it turns a part or a join into a cut or a cut into one of those: then the way is as for a new one, and the answer says so.",
-      "distance= is inches or a formula with the design's named sizes, which is kept as typed so the part follows the size.",
+      "way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch or ivaldi open. A sketch opened from a DXF before December 25 2026 keeps its old way: a new part goes away from you and a cut toward you.",
+      "change keeps the way it goes, and half each way stays half each way. Only turning a part or a join into a cut, or a cut into one of those, makes the way as for a new one, and the answer says so when it changed.",
       SOLID_MATERIAL,
       ...SOLID,
     ],
@@ -234,11 +255,12 @@ export const commandEntries = {
   },
   hole: {
     tool: toolWords.hole,
-    usage: 'ivaldi hole <design.json> add|change|remove <name> [sketch="..."] [into="..."] [depth=through|size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    usage: 'ivaldi hole <design.json> add|change|remove <name> [sketch="..."] [into="..."] [depth=through|size] [counterbore=across,deep|none] [countersink=across[,degrees]|none] --by "Name" --why "..." [--version v3] [--out file.json]',
     details: [
       "add needs sketch=, whose circles give the middle and size of each hole, and into=, the part to drill.",
       "depth= is through (unless given) or inches from the sketch's plane, going away from you as the plane is seen: down on top, to the back on front, to the left on side. So put the sketch on the face to drill, such as at=0,0,1 for a block 1 inch high.", // CAD: an example of a place
-      "A counterbore or a countersink is not a setting yet. A wider hole of its own depth, from a second circle at the same middle, makes a counterbore.",
+      "counterbore=1,1/4 gives every hole of the step a wider top with a flat bottom, 1 in across and 1/4 deep, for a bolt head. countersink=1 gives it one with sloped sides, 1 in across at the face, for a flat head screw: 82 degrees unless you give another from 60 to 120, as countersink=1,90. A hole takes one of the two, and none takes it off.", // CAD: examples, and the range core COUNTERSINK has
+      "Draw the sketch on the face the screw goes in at: the wider top starts there. A top is refused when the sketch is off that face, which a new thickness can do, when the top runs over an edge, and when it runs into the one beside it.",
       "A row or a mirror of holes made on screen is kept when the hole is changed; neither can be typed yet.",
       ...SOLID,
     ],
@@ -358,6 +380,7 @@ export const commandEntries = {
     details: [
       "a is before, b is after. Both are built and checked. It reads only: nothing is written or recorded.",
       "Cut-list lines are matched by what they are, how they are cut and where they go: a line whose length or quantity moved is changed; the others are added or removed.",
+      "A named size is told as added, changed, renamed or taken out. One that may be a new size instead of a new name is told as taken out and added.",
     ],
     examples: ['ivaldi compare "Bed King 80x85 v1.json" "Bed King 80x85 v2.json" --json'],
   },

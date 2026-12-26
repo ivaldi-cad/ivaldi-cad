@@ -45,11 +45,11 @@ test("laser fit uses the developed blank and accepts either orientation", () => 
   refuses(() => flangePart(base, [up, down], table, limits(8)), /developed flat.*will not fit.*8 x 12/);
 });
 
-test("flanges refuse a plate with cutouts, a shaped or sketch outline, and unsuitable stock", () => {
+test("flanges refuse a cut into the bend, a shaped or sketch outline, and unsuitable stock", () => {
   const sketch = sketchTools.rectangle(sketchTools.newSketch("Profile", "front", [0, 0, 0]), [0, 0], [12, 6]).sketch;
   const targets: [Part, RegExp][] = [
-    [built({ ...rectangle, holes: [{ x: 2, y: 2, d: 1 }] }), /holes, slots or notches/],
-    [built({ ...rectangle, slots: [{ x: 2, y: 2, w: 2, h: 1, r: 0.5 }] }), /holes, slots or notches/],
+    [built({ ...rectangle, holes: [{ x: 2, y: 0.6, d: 1 }] }), /hole 1.*bend/],
+    [built({ ...rectangle, slots: [{ x: 2, y: 0.6, w: 2, h: 1, r: 0.5 }] }), /slot 1.*bend/],
     [built({ ...rectangle, r: 0.5 }), /plain rectangular/],
     [built({ ...rectangle, chamfer: 0.5 }), /plain rectangular/],
     [built({ ...rectangle, notches: [{ edge: "top", at: 3, w: 1, depth: 1 }] }), /plain rectangular/],
@@ -229,4 +229,103 @@ test("no change that a message offers is refused by the next check: made-up plat
   }
   const kinds = ["height at least", "stop of nothing or one relief", "plate over its bends", "stop at least", "stop to 0", "one flange at 90", "height at most", "angle at most", "plate at least"];
   assert.ok(made > 100 && tooBig > 100 && whole > 500 && kinds.every((k) => offered[k]! >= 10), JSON.stringify({ made, tooBig, whole, offered }));
+});
+
+const bracket = { ...rectangle, stock: "sheet 11ga", holes: [{ x: 3, y: 2, d: 0.5 }] };
+const lip = { ...up, kind: "flange", name: "Lip", plate: bracket.name, height: 2, holes: [{ x: 6, y: 1, d: 0.5 }] };
+const metal = (plate: unknown, ...lips: unknown[]) => {
+  const p = built(plate, ...lips);
+  assert.ok(p.shape === "sheet" && p.sheetMetal);
+  return p.sheetMetal;
+};
+test("E33: plate and lip holes develop from different origins and a longer lip moves the flat origin", () => {
+  const t = 0.1196, deduction = 4 * t - Math.PI / 2 * 1.4 * t;
+  for (const height of [2, 3]) {
+    const { flat } = metal(bracket, { ...lip, height });
+    const growth = height - deduction;
+    checkOutline(flat.outline);
+    assert.equal(flat.outline.holes.length, 2);
+    flat.outline.holes.forEach((loop, i) => {
+      const arc = loop[0]!;
+      assert.ok(arc.kind === "arc");
+      assert.equal(arc.c[0], i ? 6 : 3);
+      assert.ok(Math.abs(arc.c[1] - (i ? height - 1 : 2 + growth)) < 1e-9);
+    });
+    assert.ok(Math.abs(flat.area - (12 * (6 + growth) - 2 * Math.PI / 16)) < 1e-9);
+  }
+});
+
+test("E21: both sides of a bend keep the laser web beyond the tangent, including at the printed limit", () => {
+  // 2t outside setback + 1/16 web + 1/4 radius.
+  for (const y of [0.5516, 0.5517]) {
+    const holes = [{ x: 6, y, d: 0.5 }];
+    for (const make of [() => metal({ ...bracket, holes }, lip), () => metal(bracket, { ...lip, holes })]) {
+      if (y < 0.5517) refuses(make, /hole 1.*bend.*0\.5517/);
+      else make();
+    }
+  }
+  refuses(() => metal(bracket, { ...lip, height: 1 }), /hole 1.*height/);
+  refuses(() => metal(bracket, { ...lip, from: 6 }), /hole 1/);
+  refuses(() => metal({ ...bracket, notches: [{ edge: "left", at: 0.25, w: 0.5, depth: 1 }] }, lip), /notch 1.*bend/);
+});
+
+test("a lip cut within another would count the same steel twice", () => {
+  refuses(() => metal(bracket, { ...lip, slots: [{ x: 6, y: 1, w: 2, h: 1, r: 0 }] }), /hole 1.*slot 1/);
+  refuses(() => metal(bracket, { ...lip, slots: [{ x: 4, y: 0.75, w: 0.25, h: 1, r: 0 }] }), /slot 1.*bend.*0.8017/);
+});
+
+test("thin steel names the cuts and the web in the coordinates of each face", () => {
+  const pair = [{ x: 2, y: 1, d: 0.5 }, { x: 2.53, y: 1, d: 0.5 }];
+  for (const edge of ["bottom", "right", "top", "left"]) {
+    refuses(() => metal(bracket, { ...lip, edge, holes: pair }), /Lip.*holes 1 and 2.*2\.265, 1.*lip/i);
+    refuses(() => metal({ ...bracket, holes: pair }, { ...lip, edge, holes: [] }), /Control.*holes 1 and 2.*2\.265, 1.*plate/);
+  }
+  refuses(() => metal(bracket, { ...lip, holes: [pair[0]], slots: [{ x: 2.53, y: 1, w: 0.5, h: 0.5, r: 0 }] }), /hole 1 and slot 1/);
+});
+
+test("a stopped lip quotes the least usable distance by both relief slots, including their corners", () => {
+  const stopped = { ...lip, from: 3, to: 3 };
+  const make = (x: number, y: number) => metal({ ...bracket, holes: [{ x, y, d: 0.5 }] }, stopped);
+  // Setback 0.2392, relief 0.1196 wide and that much deeper, radius plus web 0.3125.
+  for (const end of [3, 9]) for (let i = -48; i <= 48; i++) {
+    const x = end + i / 100, along = end === 3 ? x - end : end - x;
+    const gap = Math.max(0, along, -along - 0.1196);
+    if (along < 0 && gap >= 0.3125) { make(x, 0.32); continue; }
+    const relief = gap >= 0.3125 ? 0 : 0.3588 + Math.sqrt(0.3125 ** 2 - gap ** 2);
+    const expected = Math.ceil((Math.max(along >= 0 ? 0.5517 : 0, relief) - 1e-9) * 10000) / 10000;
+    let distance = NaN;
+    assert.throws(() => make(x, 0.32), (e: Error) => {
+      distance = Number(e.message.match(/at least ([\d.]+) in/)?.[1]);
+      return /hole 1/.test(e.message);
+    });
+    assert.equal(distance, expected, `at x ${x}`);
+    make(x, distance);
+    assert.throws(() => make(x, distance - 0.0001), /hole 1/);
+  }
+});
+
+test("a plate hole beside a stopped lip may sit below the bend tangent", () => {
+  metal({ ...bracket, holes: [{ x: 1, y: 0.32, d: 0.5 }] }, { ...lip, from: 3 });
+});
+
+test("a right lip turns an unequal slot a quarter turn on the blank", () => {
+  const { flat } = metal(rectangle, { ...lip, edge: "right", holes: [], slots: [{ x: 2, y: 1, w: 1.5, h: 0.5, r: 0 }] });
+  const pts = flat.outline.holes[0]!.map(s => s.a);
+  assert.deepEqual(pts.map(p => p[1]).sort(), [1.25, 1.25, 2.75, 2.75]);
+  for (const [x] of pts) assert.ok(Math.abs(Math.abs(x - (flat.w - 1)) - 0.25) < 1e-9);
+});
+
+test("a slot beside a side bend clears it by half its width, not half its height", () => {
+  const place = (x: number) => metal({ ...bracket, slots: [{ x, y: 4, w: 1, h: 0.25, r: 0 }] }, { ...lip, edge: "left", holes: [] });
+  refuses(() => place(0.8016), /slot 1.*0\.8017/);
+  place(0.8017);
+});
+
+test("two notches on each of the top and left walk back from the far corner in order", () => {
+  const notches = ["top", "left"].flatMap(edge => [2, 4].map(at => ({ edge, at, w: 0.5, depth: 0.25 })));
+  const { flat } = metal({ ...rectangle, notches }, { ...lip, holes: [] });
+  const path = flat.outline.outer.map(s => s.a);
+  assert.deepEqual(path.filter(p => p[1] === flat.h - 0.25).map(p => p[0]), [4.25, 3.75, 2.25, 1.75]);
+  const left = path.filter(p => p[0] === 0.25).map(p => +(p[1] - flat.h + 6).toFixed(4));
+  assert.deepEqual(left, [4.25, 3.75, 2.25, 1.75]);
 });

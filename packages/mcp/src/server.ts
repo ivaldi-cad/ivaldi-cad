@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Starts the Claude connector over stdio: the Claude app runs this and talks to
+// Starts the connector over stdio: your AI's app runs this and talks to
 // it through its input and output. No port, no web server, no account.
 //
 //   node packages/mcp/src/server.ts              design tools only
-//   node packages/mcp/src/server.ts --internal   also price, record, shop and render (Dave's own Claude, on this PC)
+//   node packages/mcp/src/server.ts --internal   also price, record, shop and render (Dave's own AI, on this PC)
 //
-// npm run mcp (and npm run mcp:internal) do the same. Setup: docs/phase6/connector.md.
+// npm run mcp (and npm run mcp:internal) do the same. Setup: docs/connect-your-ai.md.
 // IVALDI_PROGRESS_MS sets how often shop and render send a progress beat (default 5000; the tests use 250).
 import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -19,7 +19,7 @@ if (unknown.length) {
 }
 // Standard output carries the protocol: anything else printed would break it.
 console.log = console.info = console.debug = (...a: unknown[]) => console.error(...a);
-// The Claude app starts this from a folder of its own choosing: read relative paths from the Ivaldi CAD folder.
+// The app starts this from a folder of its own choosing: read relative paths from the Ivaldi CAD folder.
 process.chdir(path.resolve(import.meta.dirname, "../../.."));
 
 const internal = args.includes("--internal");
