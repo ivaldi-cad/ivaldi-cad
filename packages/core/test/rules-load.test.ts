@@ -187,6 +187,33 @@ test("a check's code that is blank or has spaces round it is refused with its li
   badCode((s, code) => { Object.assign(ruleOf(s, "door.catch"), { code, on: false }); }, 'rule "door.catch" code', "");
   badCode((s, code) => { ruleOf(s, "base.z0").code = code; }, 'rule "base.z0" code', "");
 });
+// Step AI3f. A space that is not the plain one, or a mark nobody sees, looks right on the screen and never matches what is typed.
+test("a code with a space or a mark in it that nobody can type is refused with its line, wherever a file has one; a plain space is fine", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-rule-code-")), file = path.join(dir, "shop.json");
+  const places: [string, string, (s: J, code: string) => void][] = [
+    ["numbers.TOE.rule", ', or "" for none', (s, code) => { s.numbers.TOE.rule = code; }],
+    ["machines.saw.SAW_KERF.rule", ', or "" for none', (s, code) => { s.machines.saw.SAW_KERF.rule = code; }],
+    ["tables.BENDS.rule", ', or "" for none', (s, code) => { s.tables = { BENDS: { rule: code, rows: [] } }; }],
+    ['rule "door.catch" code', "", (s, code) => { ruleOf(s, "door.catch").code = code; }],
+  ];
+  const SPACES = [0xa0, 0x1680, 0x2002, 0x2009, 0x202f, 0x205f, 0x3000], BLANKS = [0x34f, 0x115f, 0x2800, 0x3164, 0xfe0f, 0xffa0, 0xe0100]; // no-break, thin and wide spaces; marks and letters that are drawn as nothing
+  const ZERO = [0xad, 0x61c, 0x200b, 0x200c, 0x200d, 0x200e, 0x202e, 0x2060, 0xfeff]; // a soft hyphen, direction marks, zero width: no file could hold these before either
+  try {
+    for (const [where, tail, put] of places) {
+      for (const point of [...SPACES, ...BLANKS, ...ZERO]) {
+        const s = set(), code = `CG${String.fromCodePoint(point)}1`; put(s, code);
+        const text = JSON.stringify(s, null, 2), line = text.slice(0, text.indexOf(`: ${JSON.stringify(code)}`)).split("\n").length;
+        const said = ZERO.includes(point) ? `Rule set gerarden: ${where} has a character that does not print; write it in plain letters.`
+          : `Rule set gerarden: ${where} is "CG?1", where ? is a space or a mark nobody can type; write the rule code in plain letters and plain spaces${tail}.`;
+        fs.writeFileSync(file, text);
+        assert.throws(() => readSet(file), { message: `${said} That is line ${line} of "${file}".` }, point.toString(16));
+      }
+      for (const code of ["CG 1", "R1, R2", "Règle 4"]) loads((s) => put(s, code));
+      const s = set(); put(s, ` ${"R".repeat(5000)}`);
+      refused(() => loadRuleSet(s), `is " ${"R".repeat(59)}..."; write`, /no spaces round it/);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test("a check with no code, or one that is not text, is refused on the line of the code, or of the check when it has none", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-rule-code-")), file = path.join(dir, "shop.json");
   try {

@@ -11,7 +11,7 @@
 // the missing numbers, then the bend rows (bends.ts), then the rules; (5) the sources. Every entry of numbers and machines is
 // visited before a missing one is named, so a number under the wrong section is called misplaced,
 // not missing.
-import { Refusal } from "../refusal.ts";
+import { Refusal, shortened } from "../refusal.ts";
 import { checkBends, placeOf, type ShopBends } from "./bends.ts";
 import { ALWAYS_RUN, CHECK_IDS, MONEY, NUMBER_SCHEMA, PLACE_FORMATS, RULE_FORMAT, RULE_STATUSES, RULE_UNITS, STOCK_NUMBERS, type KeySpec, type RuleStatus, type RuleUnit } from "./schema.ts";
 
@@ -94,9 +94,12 @@ const isDay = (x: unknown): x is string => {
 export const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u;
 /** A refusal never repeats an em dash it found, shown as [em dash], nor a character that does not print. */
 const noDash = (s: string) => [...s].map((ch) => (ch.codePointAt(0) === EM_CODE ? "[em dash]" : HIDDEN.test(ch) ? "?" : ch)).join("");
-/** A shop's code, wherever its file has one: it is typed to approve a change, and what is typed is trimmed, so one with spaces round it could never match. none: said where a code may be left out. */
+/** A space that is not the plain one, or a mark or letter drawn as nothing (U+2800 is braille with no dots). HIDDEN has the rest: zero width, soft hyphen, direction. */
+const UNTYPED = /(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|\u2800/u;
+/** A shop's code, wherever its file has one: it is typed to approve a change, and what is typed is trimmed, so one with spaces round it could never match, nor one with a space in it that looks plain and is not. none: said where a code may be left out. */
 function checkCode(where: string, code: string, refuse: (msg: string) => never, none = `, or "" for none`): void {
-  if (code !== code.trim()) refuse(`${where} is ${shown(code)}; write the rule code with no spaces round it${none}.`);
+  if (code !== code.trim()) refuse(`${where} is ${shown(shortened(code))}; write the rule code with no spaces round it${none}.`);
+  if (UNTYPED.test(code)) refuse(`${where} is ${shown(shortened(code).replace(new RegExp(UNTYPED, "gu"), "?"))}, where ? is a space or a mark nobody can type; write the rule code in plain letters and plain spaces${none}.`);
 }
 const sectionPath = (s: Section) => (s === "numbers" ? "numbers" : `machines.${s}`);
 
