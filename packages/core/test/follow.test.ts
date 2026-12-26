@@ -2,7 +2,7 @@
 // The block is 6 x 4 and 1 thick, its corner at 0, 0, 0: l1 is its front (Y 0), l2 its right (X 6), l3 its back (Y 4), l4 its left (X 0).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildAround, buildDesign, canMove, checkKept, checkRange, deleteSize, renameSize, resolveSizes, SCHEMA, standOn, stepList, type Design, type DrawnStep, type SheetPart } from "../src/index.ts";
+import { buildAround, buildDesign, canMove, carried, checkKept, checkRange, deleteSize, renameSize, resolveSizes, SCHEMA, standOn, stepList, type Design, type DrawnStep, type SheetPart } from "../src/index.ts";
 
 type P2 = [number, number];
 type Step = Record<string, unknown> & { kind: string; name: string };
@@ -193,4 +193,14 @@ test("standOn never holds a step to a face it does not lie on, or to a name noth
   cannot([...block(), free], /"Plate" cannot stand on Block > near: it has no straight side, square to the room, to measure from on the left or the right\./, "Block > near", FACES.filter((f) => !/l[24]/.test(f.name)));
   cannot([free, ...block()], /"Plate" cannot stand on Block > near: no step called Block comes before it\./);
   assert.throws(() => put([...block(), free], "Block"), /only a plate or a sketch/);
+});
+
+test("what a save says of a step its face carried along: from where to where, and nothing of one that did not move, was let go or is held anew", () => {
+  const from = design([...block(), plate(), plate(undefined, { name: "Other", on: undefined })]), to = (first: Step[], step = plate()) => design([...first, step, plate(undefined, { name: "Other", on: undefined })]);
+  assert.deepEqual(carried(from, to(block([2, 0, 0]))), [{ path: 'drawn["Plate"].carried', from: [2, 1, 1], to: [4, 1, 1] }]);
+  assert.deepEqual(carried(to(block([2, 0, 0])), to(block([2, 0, 0]))), [], "saved a second time, nothing more is said");
+  assert.deepEqual(carried(from, to(block([0, 0, 0], 8))), [], "wider on the far side");
+  assert.deepEqual(carried(from, to(block([2, 0, 0]), plate({ face: "Block > near", left: side("Block > l4", 3), bottom: side("Block > l1", 1) }))), [], "the change of its own distance is said");
+  assert.deepEqual(carried(from, to([])), [], "a lost one is among the steps that are not built");
+  assert.deepEqual(carried(design([]), from), [], "a new one is said to be added");
 });

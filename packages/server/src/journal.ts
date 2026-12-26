@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, renamedSizes, safeName, solidsNotChecked, solidsWith, STOCK, withNames, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { buildDesign, carried, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, renamedSizes, safeName, solidsNotChecked, solidsWith, STOCK, withNames, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { fails, runChecks } from "@gerarden-cad/geom";
 import { backUpKept, keptIn } from "./kept.ts";
 
@@ -840,6 +840,7 @@ export function designChanges(before: Design, b: Design): Change[] {
   const out: Change[] = [], renamed = renamedSizes(before, b), a = renamed.length ? withNames(before, renamed) : before;
   for (const k of ["params", "overrides", "qty", "drawing"] as const) diff(k, a[k], b[k], out);
   drawnChanges(a.drawn ?? [], b.drawn ?? [], out);
+  out.push(...carried(a, b));
   const at = (name: string) => `sizes[${JSON.stringify(name)}]`;
   for (const [from, to] of renamed) out.push({ path: `${at(from)}.name`, from, to });
   // Match the same name as the size resolver and compare the saved value, which may be formula text.
@@ -966,6 +967,7 @@ function drawnText(c: Change): string | undefined {
   if (rest === "") return `drawn: ${name} ${"from" in c ? "taken out" : "added"}`;
   const place = { ".at": "", ".from": "'s start", ".to": "'s end" }[rest];
   if (place !== undefined) return `drawn: ${name}${place} moved from ${apart(c.from, c.to, inches).join(" to ")}`;
+  if (rest === ".carried") return `drawn: ${name} went along with its face from ${apart(c.from, c.to, inches).join(" to ")}`;
   if (rest === ".ends") return `drawn: ${name}'s ends cut ${endsWords(c.to)} (were ${endsWords(c.from)})`;
   if (rest === ".toward") return `drawn: ${name} thickness toward you: ${c.to === true ? "yes" : "no"} (was ${c.from === true ? "yes" : "no"})`;
   if (rest === ".finish") return `drawn: ${name} finish ${finishWords(c.to)} (was ${finishWords(c.from)})`;

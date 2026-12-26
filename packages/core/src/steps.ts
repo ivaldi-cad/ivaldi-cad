@@ -5,7 +5,7 @@ import { checkDesign, Refusal, type Design } from "./design.ts";
 import { KeptRefusal } from "./refusal.ts";
 import { activeRules } from "./rules/active.ts";
 import { resolveSizes } from "./sizes.ts";
-import { standsOn } from "./sketch-face.ts";
+import { isHeld, standsOn } from "./sketch-face.ts";
 import { waitsWords } from "./words/steps.ts";
 export { waitsWords };
 
@@ -116,6 +116,17 @@ export function checkRange(old: Design, next: Design): void {
     if (o < 0 || (s.kind !== "plate" && s.kind !== "sketch") || !("on" in s) || !s.on || !same("on") || same("at") || same("at", was[o], s)) return;
     const { face, ...sides } = s.on;
     throw new Refusal(`"${s.name}" stands on ${face}, which decides its place, so a new "at" does nothing. Change how far in it is from ${Object.values(sides).map((v) => v.from).join(" and ")}, or take "on" out to place it by hand.`);
+  });
+}
+
+/** Each step that stands on a face and is somewhere else now, though nobody changed what it stands on: from where, and to where. The file's own "at" says nothing of it. */
+export function carried(before: Design, after: Design): { path: string; from: number[]; to: number[] }[] {
+  if (!after.drawn?.some(isHeld)) return [];
+  const was = new Map(walk(before).drawn.map((s, i) => [s.name, { s, on: JSON.stringify((before.drawn![i] as { on?: unknown }).on) }]));
+  return walk(after).drawn.flatMap((s, i) => {
+    const o = was.get(s.name);
+    if (!isHeld(s) || !o || !isHeld(o.s) || o.on !== JSON.stringify((after.drawn![i] as { on?: unknown }).on) || JSON.stringify(o.s.at) === JSON.stringify(s.at)) return [];
+    return [{ path: `drawn[${JSON.stringify(s.name)}].carried`, from: o.s.at, to: s.at }];
   });
 }
 

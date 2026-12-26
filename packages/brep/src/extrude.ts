@@ -193,6 +193,7 @@ export function replayDrawn(given: readonly DrawnStep[], trial = false) {
   const skins = new WeakMap<Shape3D, ReturnType<typeof facesOf>>();
   /** The solid that has the face of that name now, a used up one's in the part that used it. */
   const owner = (face: string): Part => { let { name } = bySource.get(drawn.find((s) => face.startsWith(`${stepInName(s.name)} > `))!.name)!; while (consumed.has(name)) name = consumed.get(name)!.owner; return parts.get(name)!; };
+  // shortcut: every face of the solid is named again for each step that stands on one, which adds a third to the time of 200 separate holes, name only the faces asked for when that is felt.
   const skinned = (face: string) => { const part = owner(face), { body } = part; let skin = body && skins.get(body); if (!skin) { skin = facesOf(part, drawn); if (body) skins.set(body, skin); } return { ...skin, body }; };
   type Stop = { status: "broken" | "skipped"; message: string };
   /** The solid the face is of, when a step of it failed: what stands on it waits. */

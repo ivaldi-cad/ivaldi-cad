@@ -167,7 +167,7 @@ const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_
  */
 export function checkDrawn(given: unknown, rules: RuleSet = GERARDEN, lips?: readonly DrawnStep[]): DrawnStep[] {
   if (!Array.isArray(given)) throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches.`);
-  const list = [...given] as unknown[];
+  const list = [...given] as unknown[], outlines = new Map();
   // QA CODE-07: names compared as the laser files are, without regard to case, so "Tab" and "tab" are refused here. A
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
   const names = new Map<string, { name: string; kind: DrawnStep["kind"] }>();
@@ -204,7 +204,7 @@ export function checkDrawn(given: unknown, rules: RuleSet = GERARDEN, lips?: rea
     if (d.off !== undefined && typeof d.off !== "boolean") throw new Refusal(`${what}: "off" is yes or no (true or false).`);
     // A turned-off step builds nothing, so it is checked when it is turned on (a plate that names it says so, sketchBefore).
     if (d.off === true) return;
-    if (kind === "sketch" || (kind === "plate" && !Object.hasOwn(d, "sketch"))) list[i] = d = onItsFace(d as unknown as DrawnPlate, list.slice(0, i) as DrawnStep[]) as unknown as Record<string, unknown>;
+    if (kind === "sketch" || (kind === "plate" && !Object.hasOwn(d, "sketch"))) list[i] = d = onItsFace(d as unknown as DrawnPlate, list.slice(0, i) as DrawnStep[], outlines) as unknown as Record<string, unknown>;
     if (kind === "sketch") { checkSketch(what, d); return; }
     if (kind === "bought") { checkBought(what, d); return; }
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }

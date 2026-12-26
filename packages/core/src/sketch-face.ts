@@ -16,7 +16,7 @@ import type { DrawnPlate, DrawnStep } from "./drawn.ts";
 import { EPS, FARTHEST, isObject, knownKeys, num, planeFrame, type SketchPlane } from "./drawn-common.ts";
 import { cross, type Box, type Vec3 } from "./part.ts";
 import type { P2 } from "./outlines.ts";
-import { profileOf } from "./profile.ts";
+import { profileOf, type SketchProfile } from "./profile.ts";
 import type { DrawnSketch } from "./sketch.ts";
 import { decimal } from "./units.ts";
 
@@ -122,8 +122,10 @@ const flat = (at: Vec3, looks: Vec3): Flat => { const axis = AXES.find((k) => Ma
 const sideOf = (f: Flat) => SAID[BY_AXIS[f.axis][f.way > 0 ? "plus" : "minus"][0]];
 const LEVEL = 1e-5; // CAD: inches from end to end, the same line as brep faces.ts takes it
 
+/** The outlines worked out in one pass over a list, by their sketch: two hundred holes on one block ask for the same one. */
+type Outlines = Map<DrawnSketch, SketchProfile>;
 /** The face of that name, worked out from the sizes of the step that makes it, or why there is none to stand on. */
-function flatOf(name: string, before: readonly DrawnStep[]): Flat | string {
+function flatOf(name: string, before: readonly DrawnStep[], outlines: Outlines): Flat | string {
   const cut = name.lastIndexOf(" > "), who = name.slice(0, Math.max(cut, 0)), end = name.slice(cut + 3), step = before.find((s) => stepInName(s.name) === who);
   if (!step) return `no step called ${who || name} comes before it`;
   if (step.off) return `${step.name} is turned off`;
@@ -138,7 +140,8 @@ function flatOf(name: string, before: readonly DrawnStep[]): Flat | string {
   const item = sk.items[end];
   if (!item || item.construction) return `${sk.name} has no line ${end}, which made it`;
   if (!("line" in item)) return `${end} of ${sk.name} is round, and ${only}`;
-  const a = sk.points[item.line[0]]!, b = sk.points[item.line[1]]!, pr = profileOf(sk), same = (p: P2, q: P2) => Math.hypot(p[0] - pr.shift[0] - q[0], p[1] - pr.shift[1] - q[1]) <= LEVEL;
+  const a = sk.points[item.line[0]]!, b = sk.points[item.line[1]]!, pr = outlines.get(sk) ?? profileOf(sk), same = (p: P2, q: P2) => Math.hypot(p[0] - pr.shift[0] - q[0], p[1] - pr.shift[1] - q[1]) <= LEVEL;
+  outlines.set(sk, pr);
   // Run with the solid on its left, so out of the solid is to its right.
   const seg = [pr.outline.outer, ...pr.outline.holes].flat().find((s) => s.kind === "line" && ((same(a, s.a) && same(b, s.b)) || (same(a, s.b) && same(b, s.a))))!;
   const [u, v] = [seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]];
@@ -152,7 +155,7 @@ const WAYS = [["left", "right"], ["bottom", "top"]] as const;
  * Worked out from the sizes alone, here and in the browser alike. That the face is still there, and still under it, the modeller
  * says (brep follow.ts). Throws a KeptRefusal for a face or a side that is lost: the design opens and saves with the step broken.
  */
-export function onItsFace<T extends DrawnPlate | DrawnSketch>(d: T, before: readonly DrawnStep[]): T {
+export function onItsFace<T extends DrawnPlate | DrawnSketch>(d: T, before: readonly DrawnStep[], outlines: Outlines = new Map()): T {
   const what = `"${d.name}"`, on: unknown = d.on;
   if (on === undefined || !(d.plane === "front" || d.plane === "top" || d.plane === "side") || !Array.isArray(d.at) || d.at.length !== 3 || !d.at.every(num)) return d; // checkDrawn says what is wrong
   if (!isObject(on)) throw new Refusal(`${what}: "on" must say the face it stands on and two sides it is measured from.`);
@@ -161,7 +164,7 @@ export function onItsFace<T extends DrawnPlate | DrawnSketch>(d: T, before: read
   const { x, y } = planeFrame(d.plane, d.at, 0), n = cross(x, y), at = [...d.at] as [number, number, number];
   const find = (role: string, name: string, looks: Vec3): Flat => {
     const lost = (why: string) => new KeptRefusal(`${what} has lost ${role}, ${name}: ${why}. Put it on a face again.`);
-    const now = flatOf(name, before), was = flat(d.at, looks);
+    const now = flatOf(name, before, outlines), was = flat(d.at, looks);
     if (typeof now === "string") throw lost(now);
     if (now.axis !== was.axis || now.way !== was.way) throw lost(`that is on ${sideOf(now)} now, not on ${sideOf(was)}`);
     return now;
@@ -194,9 +197,9 @@ export const standsOn = (s: DrawnStep, list: readonly DrawnStep[]): string[] => 
 };
 /** The list with every step that stands on a face in its place: the same list, and the same steps, where nothing moved. lost: why one of them has none, by its name; it is left where it was. */
 export function standing(list: readonly DrawnStep[]): { drawn: DrawnStep[]; lost: Map<string, Refusal> } {
-  const out = [...list], lost = new Map<string, Refusal>();
+  const out = [...list], lost = new Map<string, Refusal>(), outlines: Outlines = new Map();
   out.forEach((s, i) => {
-    if (isHeld(s)) try { out[i] = onItsFace(s, out.slice(0, i)); } catch (e) { if (!(e instanceof Refusal)) throw e; lost.set(s.name, e); }
+    if (isHeld(s)) try { out[i] = onItsFace(s, out.slice(0, i), outlines); } catch (e) { if (!(e instanceof Refusal)) throw e; lost.set(s.name, e); }
   });
   return { drawn: out.every((s, i) => s === list[i]) ? list as DrawnStep[] : out, lost };
 }
@@ -215,7 +218,7 @@ export function standOn(list: readonly DrawnStep[], name: string, face: string, 
   if (hit.loose) throw cannot("nothing says for certain which face that will be after a change");
   // One piece of a face is named by what is beside it; the step stands on the whole of it.
   const whole = (n: string) => /^((?:"(?:[^"\\]|\\.)*"|[^"])*?) beside /.exec(n)?.[1] ?? n;
-  const on: StandsOn = { face: whole(face) }, now = flatOf(on.face, before);
+  const on: StandsOn = { face: whole(face) }, outlines: Outlines = new Map(), now = flatOf(on.face, before, outlines);
   if (typeof now === "string") throw cannot(now);
   const { x, y } = planeFrame(d.plane, d.at, 0), looks = flat(d.at, cross(x, y));
   if (now.axis !== looks.axis) throw cannot(`that is on ${sideOf(now)}, and it is drawn on the ${d.plane} plane`);
@@ -223,7 +226,7 @@ export function standOn(list: readonly DrawnStep[], name: string, face: string, 
   if (off > OFF) throw cannot(`it lies ${decimal(off)} in off it`);
   const toward = now.way === looks.way, turned = toward !== (d.toward === true) && (d.kind === "plate" ? "its thickness goes" : list.find((s) => s.kind === "plate" && "sketch" in s && s.sketch === name)?.name);
   if (turned) throw cannot(`${d.kind === "plate" ? turned : `${turned}, made from it, goes`} the other way, into the solid. Turn its thickness round first`);
-  const own = on.face.slice(0, on.face.lastIndexOf(" > ") + 3), sides = [...new Set(faces.filter((f) => !f.loose).map((f) => whole(f.name)))].flatMap((from) => { const f = flatOf(from, before); return typeof f === "string" ? [] : [{ from, own: from.startsWith(own), ...f }]; });
+  const own = on.face.slice(0, on.face.lastIndexOf(" > ") + 3), sides = [...new Set(faces.filter((f) => !f.loose).map((f) => whole(f.name)))].flatMap((from) => { const f = flatOf(from, before, outlines); return typeof f === "string" ? [] : [{ from, own: from.startsWith(own), ...f }]; });
   WAYS.forEach((pair, k) => {
     const way = flat(d.at, [x, y][k]!), far = (s: Flat) => Math.abs(d.at[s.axis] - s.at);
     const best = sides.filter((s) => s.axis === way.axis).sort((a, b) => Number(b.own) - Number(a.own) || far(a) - far(b) || a.way * way.way - b.way * way.way)[0];
