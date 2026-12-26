@@ -40,7 +40,7 @@ async function step(bytes: Uint8Array) {
   return { volume, box: [...b], bodies: bodies.length };
 }
 const at = (got: readonly number[], want: readonly number[], what: string, by?: number) => { assert.equal(got.length, want.length, what); want.forEach((x, i) => near(got[i]!, x, `${what} [${i}]`, by)); };
-const refused = (drawn: unknown[], ask: Parameters<typeof oneFile>[1], words: RegExp) => assert.rejects(oneFile(design(drawn), ask), (e: Error) => { assert.equal(e.name, "Refusal", e.stack); assert.match(e.message, words); assert.match(e.message, /Nothing was written\.|is not finished/); return true; });
+const refused = (drawn: unknown[], ask: Parameters<typeof oneFile>[1], words: RegExp) => assert.rejects(oneFile(design(drawn), ask), (e: Error) => { assert.equal(e.name, "Refusal", e.stack); assert.match(e.message, words); assert.match(e.message, /Nothing was written\.|is not finished|take it out\./); return true; });
 
 test("one leg of a table Ivaldi draws itself: its STEP is its steel, and its STL is letter for letter what the whole set has of it", { timeout: 120000 }, async () => {
   const table = design([], { template: "table.leg@1", params: { kind: "end" } }), was = structuredClone(table), { parts } = buildDesign(table);
@@ -118,6 +118,33 @@ test("a part drawn solid: its volume, its laser outline when it is a sheet, and 
   assert.deepEqual([text(pad.bytes), pad.file, pad.seen], [laser!.text, laser!.name, "above"]);
 });
 
+test("a part with a mirrored hole: both holes on their own side, in the face and in the steel", { timeout: 120000 }, async () => {
+  const seed = { kind: "sketch", name: "Seed", plane: "front", at: [0, 0, 0], points: { p1: [2.25, 1.5] }, items: { o1: { circle: "p1", d: 0.75 } }, locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.75 } } };
+  const drawn = [...box("Bar", [0, 0, 0], 8, 7, 0.75, "front"), seed, { kind: "hole", name: "Bores", sketch: "Seed", into: "Bar", depth: "through", mirror: { axis: "y", at: 3 } }], d = design(drawn);
+  const face = await oneFile(d, { what: "face", name: "Bar", face: "front" });
+  assert.equal(face.seen, "the front");
+  at(read(face.bytes).size, [8, 7], "the bar");
+  assert.deepEqual(holesOf(face.bytes).sort((a, b) => a[1]! - b[1]!), [[2.25, 1.5, 0.75], [2.25, 4.5, 0.75]]);
+  near((await step((await oneFile(d, { what: "part", name: "Bar", as: "step" })).bytes)).volume, (56 - 2 * Math.PI * 0.375 ** 2) * 0.75, "the bar less two bores"); // CAD: two round holes
+});
+
+test("every arc bends the right way (E20): an 8 x 4 plate with round corners, a hole and a half round bite is 30.0617 sq in after its trip through a DXF", { timeout: 120000 }, async () => {
+  // Its corners p1 to p10 from the lower left round, the middles of its corners p11 to p14, of the bite p15 and of the hole p16.
+  const xy = [[1, 0], [7, 0], [8, 1], [8, 3], [7, 4], [3.75, 4], [2.25, 4], [1, 4], [0, 3], [0, 1], [7, 1], [7, 3], [1, 3], [1, 1], [3, 4], [6, 1.5]], points = Object.fromEntries(xy.map((p, i) => [`p${i + 1}`, p]));
+  const items = { l1: { line: ["p1", "p2"] }, a1: { arc: ["p11", "p2", "p3"] }, l2: { line: ["p3", "p4"] }, a2: { arc: ["p12", "p4", "p5"] }, l3: { line: ["p5", "p6"] }, a3: { arc: ["p15", "p7", "p6"] }, l4: { line: ["p7", "p8"] },
+    a4: { arc: ["p13", "p8", "p9"] }, l5: { line: ["p9", "p10"] }, a5: { arc: ["p14", "p10", "p1"] }, o1: { circle: "p16", d: 0.5 } };
+  const held = (k: DrawnSketch) => ({ ...k, locks: Object.fromEntries([...Object.keys(k.points).map((p, i) => [`k${i + 1}`, { fixed: p }]), ...Object.entries(k.items).flatMap(([id, it]) => ("circle" in it ? [["k999", { size: id, value: it.d }]] : []))]) });
+  const d = design([held({ kind: "sketch", name: "Outline", plane: "top", at: [0, 0, 0], points, items } as unknown as DrawnSketch), { kind: "extrude", name: "Plate", sketch: "Outline", distance: 1, way: "toward" }]);
+  for (const one of [await oneFile(d, { what: "face", name: "Plate", face: "top" }), await oneFile(d, { what: "sketch", name: "Outline" })]) {
+    const back = read(one.bytes), arcs = back.outline.outer.filter((s) => s.kind === "arc").map((s) => [...s.c, Math.hypot(s.a[0] - s.c[0], s.a[1] - s.c[1])].map((n) => Math.round(n * 1e4) / 1e4).join(" ")).sort();
+    assert.deepEqual(arcs, ["1 1 1", "1 3 1", "3 4 0.75", "7 1 1", "7 3 1"]);
+    assert.deepEqual(holesOf(one.bytes), [[6, 1.5, 0.5]]);
+    // Pushed out 1 in, what came back holds as many cubic inches as its outline has square ones.
+    const again = await oneFile(design([held({ ...back.sketch, name: "Again", plane: "top", at: [0, 0, 0] }), { kind: "extrude", name: "Block", sketch: "Again", distance: 1, way: "toward" }]), { what: "part", name: "Block", as: "step" });
+    near((await step(again.bytes)).volume, 30.0617, "its area", 1e-4);
+  }
+});
+
 test("a leaning face lies flat in its file: its true size, not its shadow", { timeout: 120000 }, async () => {
   // A wedge 3 wide and 4 high, 2 deep: its slope is 5 long.
   const sk = { kind: "sketch", name: "Wedge sketch", plane: "front", at: [0, 0, 0], points: { p1: [0, 0], p2: [3, 0], p3: [0, 4] }, items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p1"] } },
@@ -165,6 +192,9 @@ test("what is off, used up, unfinished or fails a check is refused by name, neve
   await refused([PLATE, ...two, ...box("Far", [0, 30, 0], 1, 1, 1), { kind: "combine", name: "Weld", into: "Block", tool: "Far", op: "join" }], ask("Plate"), /is not finished.*"Weld" does not build/s);
   await refused([PLATE], ask("Plat"), /no part called "Plat".*"Plate 6 x 4"/);
   await refused([PLATE, { ...PLATE, name: "Second" }], ask("Plate"), /does not pass every house-rule check/);
+  await refused([{ ...PLATE, name: "1/2 plate" }], ask("1/2 plate"), /has a "\/", which would make it a folder path/);
+  await refused([], ask("Plate"), /no part called "Plate".*It has no parts yet/);
+  await refused([PLATE, { kind: "bought", name: "Lost", file: { name: "lost.step", sha256: "0".repeat(64) }, at: [12, 0, 0], weight: 2 }], ask("Lost"), /"?Lost"?.*lost\.step/s);
   // One name for two parts, and one part's name that is another's number.
   const twice = [PLATE, { ...PLATE, name: "d1", at: [6, 0, 0.2392] }];
   await refused(twice, ask("d1"), /2 parts are called "d1".*d1 \(drawn\.1\), d2 \(drawn\.2\)/);
