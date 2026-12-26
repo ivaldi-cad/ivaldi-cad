@@ -8,7 +8,7 @@ import { checkSketch, type SketchLock } from "./sketch.ts";
 import type { DrawnSketch, SketchItem } from "./sketch.ts";
 import type { P2, Seg } from "./outlines.ts";
 import { nearestPair } from "./profile.ts";
-import { along, cross, curveOf, dist, dot, Edit, endsOf, HAIR, meets, move, NEAR, placeAt, pointsOf, sub, within, type Curve, type Edited } from "./sketch-edit.ts";
+import { along, cross, curveOf, dist, dot, Edit, endsOf, HAIR, meets, move, NEAR, placeAt, pointsOf, sub, told, within, type Curve, type Edited } from "./sketch-edit.ts";
 import { decimal } from "./units.ts";
 
 /** An offset: the lock that holds its distance, and the arcs that had no room left in it. */
@@ -116,7 +116,7 @@ export function offset(s: DrawnSketch, near: P2, toward: P2, d: number, how: { r
   const noRoom = (why: string, best: number | undefined): never => w.refuse(`an offset of ${decimal(d)} does not fit on that side: ${why}. ${best === undefined ? "None does." : `The most that fits is ${decimal(best)}.`}`);
   const done = (size: string, lost: string[]): Offset => {
     checkSketch(`"${s.name}"`, w.sketch as unknown as Record<string, unknown>);
-    return { ...w.done(), size, lost, gone: [], off: [], turned: [], bare: [] };
+    return { ...told(s, w.sketch), size, lost };
   };
   const tick = (a: string, b: string) => w.item("l", { line: [a, b], construction: true });
 

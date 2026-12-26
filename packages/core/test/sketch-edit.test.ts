@@ -14,7 +14,7 @@ const ends = (s: DrawnSketch, id: string): P2[] => { const it = s.items[id]!; re
 
 /** Runs a tool as a command does, and holds it to what every one of them must do. */
 async function run(s: DrawnSketch, tool: typeof trim, at: P2, of?: string) {
-  const was = structuredClone(s), before = await solveSketch(s), m = await editShape(s, (x) => tool(x, at, of), solveSketch);
+  const was = structuredClone(s), before = await solveSketch(s), m = await editShape(s, (x, guide) => tool(x, at, of, guide), solveSketch);
   assert.deepEqual(s, was, "the sketch given is never changed");
   const said = await solveSketch(m.sketch), old = s.locks ?? {}, now = m.sketch.locks!;
   assert.equal(said.status, "solved", said.message);
@@ -26,7 +26,7 @@ async function run(s: DrawnSketch, tool: typeof trim, at: P2, of?: string) {
 }
 async function refused(s: DrawnSketch, tool: typeof trim, at: P2, why: RegExp, of?: string) {
   const was = structuredClone(s);
-  await assert.rejects(editShape(s, (x) => tool(x, at, of), solveSketch), (e: unknown) => e instanceof Refusal && why.test(e.message) || assert.fail(String((e as Error).stack)));
+  await assert.rejects(editShape(s, (x, guide) => tool(x, at, of, guide), solveSketch), (e: unknown) => e instanceof Refusal && why.test(e.message) || assert.fail(String((e as Error).stack)));
   assert.deepEqual(s, was);
 }
 
@@ -209,15 +209,21 @@ test("two lines on top of each other: a place on both is refused, and one is cut
   assert.deepEqual(n.sketch.items.a1, { arc: ["p1", "p4", "p3"] }, "the same of two arcs of one circle");
 });
 
-test("the end of something on the piece that went is held there no longer, and that is said; one on the piece that stays still is", async () => {
+test("what is held on the piece that goes stays held: that piece stays as a guide line, and only then", async () => {
   // A circle 1 across about (3, 0), its middle held on the line, a guide that stands on the line at 3.25, and a wall that ends on it at 1.
   const s = sketch({ p1: [0, 0], p2: [6, 0], p3: [3, 0], p4: [3.25, 0], p5: [3.25, 2], p6: [1, 0], p7: [1, 2] }, { l1: { line: ["p1", "p2"] }, o1: { circle: "p3", d: 1 }, l2: { line: ["p4", "p5"], construction: true }, l3: { line: ["p6", "p7"] } },
     { fixed: "p1" }, { horizontal: "l1" }, { size: "l1", value: 6 }, { on: ["p3", "l1"] }, { across: ["p1", "p3"], value: 3 }, { size: "o1", value: 1 }, { on: ["p4", "l1"] }, { vertical: "l2" }, { fixed: "p5" }, { on: ["p6", "l1"] }, { fixed: "p7" }, { vertical: "l3" });
   const m = await run(s, trim, [3.1, 0]);
   near([ends(m.sketch, "l1")[1]![0], ends(m.sketch, "l4")[0]![0]], [2.5, 3.5]);
-  assert.deepEqual([m.off, m.had, m.dof], [[{ id: "k4", was: "p3 is on l1" }], 0, 1], "the middle of the circle was on what is gone");
-  assert.ok(m.words.includes("p4 is on l1") && m.words.includes("p6 is on l1"), "a guide only measures from the line, so it still does");
-  assert.match(m.message, /p3|o1/, "and what is loose now is said");
+  // The middle of the circle would come loose without the piece it is on.
+  assert.deepEqual([m.guides, m.sketch.items.l5!.construction, m.off, m.had, m.dof], [["l5"], true, [], 0, 0]);
+  assert.ok(["p3 is on l5", "p4 is on l5", "p6 is on l1"].every((x) => m.words.includes(x)), m.words.join());
+  // Held where it is by a size of its own, it needs no piece: the lock on that goes, and is named.
+  const held = structuredClone(s);
+  held.locks!.k4 = { up: ["p1", "p3"], value: 0 };
+  held.locks!.k7 = { up: ["p1", "p4"], value: 0 };
+  const n = await run(held, trim, [3.1, 0]);
+  assert.deepEqual([n.guides, n.off, n.dof], [[], [], 0]);
 });
 
 test("extend a line to a line, an arc and a circle", async () => {

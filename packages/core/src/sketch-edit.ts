@@ -13,10 +13,27 @@ import { decimal } from "./units.ts";
 /** What a tool made and took. Items and points by id; a lock that went or changed with its words before, and after. */
 export interface Edited extends Made {
   gone: string[];
+  /** Items that keep their name and end somewhere else. */
+  cut: string[];
   off: { id: string; was: string }[];
   turned: { id: string; was: string; now: string }[];
+  /** Items that are guide lines now and were not, or are new: a piece trimmed off that still has to hold something, or what holds an offset. */
+  guides: string[];
   /** Points nothing is drawn from any more, still there with what is measured to them: letGo takes them out. */
   bare: string[];
+}
+
+/** What is different in a sketch since a change, by name. */
+export function told(had: DrawnSketch, sketch: DrawnSketch, bare: string[] = []): Edited {
+  const were = had.locks ?? {}, now = sketch.locks!, only = (a: object, b: object) => Object.keys(a).filter((id) => !Object.hasOwn(b, id));
+  return {
+    sketch, bare, points: only(sketch.points, had.points), items: only(sketch.items, had.items), locks: only(now, were),
+    cut: Object.keys(sketch.items).filter((id) => had.items[id] && pointsOf(sketch.items[id]!).join() !== pointsOf(had.items[id]).join()),
+    gone: [...only(had.items, sketch.items), ...only(had.points, sketch.points)],
+    off: only(were, now).map((id) => ({ id, was: lockWords(were[id]!) })),
+    turned: Object.keys(were).flatMap((id) => (now[id] && lockWords(now[id]) !== lockWords(were[id]!) ? [{ id, was: lockWords(were[id]!), now: lockWords(now[id]) }] : [])),
+    guides: Object.keys(sketch.items).filter((id) => sketch.items[id]!.construction && !had.items[id]?.construction),
+  };
 }
 
 export const HAIR = 1e-6; // CAD: inches; two places nearer than this are one, as the outline of a part has it (profile.ts)
@@ -129,11 +146,11 @@ export class Edit extends Work {
     return found.filter((x, i) => !i || x.s - found[i - 1]!.s > HAIR).map(({ guide: _, ...x }) => x);
   }
 
-  /** Puts pieces in the place of an item. The first keeps its name, unless a circle became an arc; none takes it out. */
-  recut(id: string, parts: [End, End][]): Edited {
+  /** Puts pieces in the place of an item. The first keeps its name, unless a circle became an arc; none takes it out. Gives the points nothing is drawn from any more. */
+  recut(id: string, parts: [End, End][]): string[] {
     const { items, points } = this.sketch, locks = this.sketch.locks!, was = items[id]!, k = this.curve(id), own = pointsOf(was), line = "line" in was;
     const [centre] = own, ends = endsOf(was), guide = was.construction ? { construction: true } : {};
-    const before = { ...locks }, said = Object.fromEntries(Object.entries(locks).map(([n, l]) => [n, lockWords(l)]));
+    const before = { ...locks }, twin = Object.values(locks).flatMap((l): readonly string[] => (Array.isArray(l.equal) && l.equal.includes(id) ? l.equal : [])).find((x) => x !== id);
     const holds: SketchLock[] = [], made = new Map<End, string>();
     const point = (e: End): string => {
       const there = e.end ?? made.get(e);
@@ -171,7 +188,10 @@ export class Edit extends Work {
       } else if (kind === "size") {
         const [a, b] = line ? ends : own;
         if ("circle" in was) now = { size: first!, value: value! / 2 }; // a circle's size is across it, an arc's from its centre
-        else if (line || !first) now = { distance: [a!, b!], value: value! };
+        else if (line || !first) {
+          now = { distance: [a!, b!], value: value! };
+          if (twin) { holds.push(now); now = { size: twin, value: value! * ("circle" in items[twin]! ? 2 : 1) }; } // it said how long that one is too
+        }
       } else if (kind === "equal" && (line || !first)) {
         now = same !== undefined && same !== other ? { equal: [same, other] } : undefined; // those that were as long as it are still as long as each other
         same ??= other;
@@ -195,40 +215,51 @@ export class Edit extends Work {
       const named = [l[kindOf(l)]!].flat();
       if (named.includes(x)) for (const p of named) if (Object.hasOwn(points, p) && !used.has(p)) { bare.add(p); from.add(p); }
     }
-    const old = Object.entries(said).filter(([n]) => !this.locks.includes(n));
-    return {
-      ...this.done(), bare: [...bare], gone: first === id ? [] : [id],
-      off: old.filter(([n]) => !Object.hasOwn(locks, n)).map(([n, was]) => ({ id: n, was })),
-      turned: old.flatMap(([n, was]) => (locks[n] && lockWords(locks[n]) !== was ? [{ id: n, was, now: lockWords(locks[n]) }] : [])),
-    };
+    return [...bare];
   }
 }
 
 /** Takes out points nothing is drawn from, with every lock that names one. `had`: the sketch before the change, for the words of its locks. */
 export function letGo<E extends Edited>(e: E, out: readonly string[], had: DrawnSketch): E {
-  const sketch = { ...e.sketch, points: { ...e.sketch.points }, locks: { ...e.sketch.locks } }, off = [...e.off];
+  const sketch = { ...e.sketch, points: { ...e.sketch.points }, locks: { ...e.sketch.locks } };
   for (const p of out) delete sketch.points[p];
-  for (const [id, l] of Object.entries(sketch.locks)) if ([l[kindOf(l)]!].flat().some((x) => out.includes(x))) {
-    delete sketch.locks[id];
-    if (had.locks?.[id]) off.push({ id, was: lockWords(had.locks[id]) });
-  }
-  const there = (id: string) => Object.hasOwn(sketch.locks, id);
-  return { ...e, sketch, bare: e.bare.filter((p) => !out.includes(p)), gone: [...e.gone, ...out], locks: e.locks.filter(there), turned: e.turned.filter((x) => there(x.id)), off: off.sort((a, b) => idNo(a.id) - idNo(b.id)) };
+  for (const [id, l] of Object.entries(sketch.locks)) if ([l[kindOf(l)]!].flat().some((x) => out.includes(x))) delete sketch.locks[id];
+  return { ...e, ...told(had, sketch, e.bare.filter((p) => !out.includes(p))) };
 }
 
-/** Takes out the piece of a line, an arc or a circle that a place points at: from what meets it on one side to what meets it on the other, or to its end. */
-export function trim(s: DrawnSketch, near: P2, of?: string): Edited {
+/** The sketch with two items trading names, so that what stays drawn is the one that keeps its name. */
+function trade(s: DrawnSketch, x: string, y: string): DrawnSketch {
+  const to = (id: string) => (id === x ? y : id === y ? x : id);
+  return {
+    ...s, items: { ...s.items, [x]: s.items[y]!, [y]: s.items[x]! },
+    locks: Object.fromEntries(Object.entries(s.locks!).map(([id, l]) => [id, { ...l, [kindOf(l)]: Array.isArray(l[kindOf(l)]) ? (l[kindOf(l)] as string[]).map(to) : to(l[kindOf(l)] as string) }])),
+  };
+}
+
+/**
+ * Takes out the piece of a line, an arc or a circle that a place points at: from what meets it on one side to what meets it on the other, or to its end.
+ * `guide`: the piece stays as a guide line, with every lock it had, for a sketch that would come loose without it.
+ */
+export function trim(s: DrawnSketch, near: P2, of?: string, guide = false): Edited {
   const w: Edit = new Edit(s), { id, s: here } = w.pick(near, of), k = w.curve(id), it = w.sketch.items[id]!, closed = "circle" in it;
   const places = w.places(id).filter((p) => closed || (p.s > NEAR && p.s < k.long - NEAR));
   const on = places.find((p) => Math.abs(p.s - here) < NEAR);
   if (on) w.refuse(`${at(near)} is where ${on.by} meets ${id}; give a place farther along, on the piece to take out.`);
   const before = places.findLast((p) => p.s < here), after = places.find((p) => p.s > here);
-  if ("circle" in it) {
-    if (places.length < 2) w.refuse(`${places.length ? `only ${places[0]!.by} meets circle ${id}, in one place` : `nothing meets circle ${id}`}; a piece of a circle lies between two places where something meets it.`);
-    return w.recut(id, [[after ?? places[0]!, before ?? places.at(-1)!]]);
+  if (closed && places.length < 2) w.refuse(`${places.length ? `only ${places[0]!.by} meets circle ${id}, in one place` : `nothing meets circle ${id}`}; a piece of a circle lies between two places where something meets it.`);
+  if (guide && !it.construction) { // a guide that is itself pointed at goes
+    // Broken at both its ends nothing is lost, and then the piece is drawn as a guide.
+    let now = s, piece = id;
+    if (closed) { const b = breakAt(s, near, id); [now, piece] = [trade(b.sketch, b.items[0]!, b.items[1]!), b.items[1]!]; }
+    else {
+      if (after) { const b = breakAt(now, after.p, id); now = b.sketch; if (!before) { now = trade(now, id, b.items[0]!); piece = b.items[0]!; } }
+      if (before) { const b = breakAt(now, before.p, id); now = b.sketch; piece = b.items[0]!; }
+    }
+    return told(s, { ...now, items: { ...now.items, [piece]: { ...now.items[piece]!, construction: true } } });
   }
+  if (closed) return told(s, w.sketch, w.recut(id, [[after ?? places[0]!, before ?? places.at(-1)!]]));
   const [a, b] = endsOf(it) as [string, string];
-  return w.recut(id, [...(before ? [[{ s: 0, p: placeAt(k, 0), end: a }, before] as [End, End]] : []), ...(after ? [[after, { s: k.long, p: placeAt(k, k.long), end: b }] as [End, End]] : [])]);
+  return told(s, w.sketch, w.recut(id, [...(before ? [[{ s: 0, p: placeAt(k, 0), end: a }, before] as [End, End]] : []), ...(after ? [[after, { s: k.long, p: placeAt(k, k.long), end: b }] as [End, End]] : [])]));
 }
 
 /** Grows the end of a line or an arc that is nearest to a place, to the next thing it meets. */
@@ -240,7 +271,7 @@ export function extend(s: DrawnSketch, near: P2, of?: string): Edited {
   const ahead = w.places(id).filter((p) => (k.c ? p.s > k.long + NEAR && p.s < round - NEAR : last ? p.s > k.long + NEAR : p.s < -NEAR));
   const to = last ? ahead[0] : ahead.at(-1);
   if (!to) w.refuse(`nothing lies ahead of ${id} at ${last ? b : a}, so there is nothing to grow it to.`);
-  return w.recut(id, [last ? [{ s: 0, p: placeAt(k, 0), end: a }, to] : [to, { s: k.long, p: placeAt(k, k.long), end: b }]]);
+  return told(s, w.sketch, w.recut(id, [last ? [{ s: 0, p: placeAt(k, 0), end: a }, to] : [to, { s: k.long, p: placeAt(k, k.long), end: b }]]));
 }
 
 /** Makes two of a line or an arc at a place: at what meets it there, at a point of the sketch that is there, or just there. A circle breaks at the two places round the one given. */
@@ -249,10 +280,10 @@ export function breakAt(s: DrawnSketch, near: P2, of?: string): Edited {
   if ("circle" in it) {
     if (places.length < 2) w.refuse(`circle ${id} has no ends, so it breaks only where two things meet it, or one thing twice; ${places.length ? "it is met in one place" : "nothing meets it"}.`);
     const i = places.findIndex((p) => p.s > here), after = places[i < 0 ? 0 : i]!, before = places.at((i < 0 ? 0 : i) - 1)!;
-    return w.recut(id, [[before, after], [after, before]]);
+    return told(s, w.sketch, w.recut(id, [[before, after], [after, before]]));
   }
   if (here < NEAR || here > k.long - NEAR) w.refuse(`${at(near)} is the end of ${id}; give a place between its two ends.`);
   const [a, b] = endsOf(it) as [string, string], there = Object.entries(w.sketch.points).find(([, p]) => dist(p, placeAt(k, here)) < HAIR);
   const cut: End = places.find((p) => Math.abs(p.s - here) < NEAR) ?? { s: here, p: placeAt(k, here), ...(there ? { end: there[0] } : {}) };
-  return w.recut(id, [[{ s: 0, p: placeAt(k, 0), end: a }, cut], [cut, { s: k.long, p: placeAt(k, k.long), end: b }]]);
+  return told(s, w.sketch, w.recut(id, [[{ s: 0, p: placeAt(k, 0), end: a }, cut], [cut, { s: k.long, p: placeAt(k, k.long), end: b }]]));
 }
