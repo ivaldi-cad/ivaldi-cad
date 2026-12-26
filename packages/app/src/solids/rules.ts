@@ -69,6 +69,23 @@ export const MAX_ROW = 32; // CAD: checkDrillRow bounds the total number of hole
 export const BOX_INITIAL_SIZE = 0.125; // CAD: initial dialog value in inches, subject to replay for the chosen box
 export const BOX_HELP = "Choose an earlier new solid. The selected group includes all straight edges parallel to the given world axis on a rectangular box.";
 export const SHELL_HELP = "Choose an unmodified rectangular extrusion aligned with the world axes. Remove one face and thicken the remaining walls inward.";
+export const COMBINE_HELP = "Join, cut or intersect two solids";
+/** The box of each of these steps, as it is called there, and what is said of a number it does not take. */
+export const boxSize = { shell: "Wall thickness", fillet: "Radius", chamfer: "Distance" } as const;
+export const badBoxSize = (kind: keyof typeof boxSize, t: string) => tooFine(t) || `Enter a ${boxSize[kind].toLowerCase()} greater than 0 and at most ${FARTHEST} inches.`;
+export const NO_SHELL_TARGET = "Choose an eligible rectangular extrusion.";
+export const noResult = (kind: Feature["kind"]) => `The build result for this ${kind === "hole" ? "hole" : kind === "shell" ? "shell" : "edge finish"} is unavailable.`;
+/** The step a tool starts with. */
+export const newEdges = (kind: EdgeStep["kind"], name: string, into: string): EdgeStep => {
+  const step = { name, into, edges: { straightAxis: "X" as const } };
+  return kind === "fillet" ? { ...step, kind, r: BOX_INITIAL_SIZE } : { ...step, kind, d: BOX_INITIAL_SIZE };
+};
+export const newShell = (name: string, into: string): DrawnShell => ({ kind: "shell", name, into, open: { axis: "Z", side: "max" }, thickness: BOX_INITIAL_SIZE });
+export const newCombine = (name: string, into: string, tool: string): DrawnCombine => ({ kind: "combine", name, into, tool, op: "join" });
+/** What a Combine will do, in one line. */
+export const combineWords = ({ op, into, tool }: DrawnCombine) => `${op === "cut" ? `${partName(into)} is kept, with the shape of ${partName(tool)} taken out of it.`
+  : op === "intersect" ? `Only what the two share is kept, as ${partName(into)}.`
+  : `The two become one part, ${partName(into)}.`} ${partName(tool)} is used up.`;
 export function shellTargets(before: readonly DrawnStep[], replay: readonly DrawnStep[], parts: readonly Modelled[] | undefined) {
   return before.filter((s): s is DrawnExtrude => {
     if (!isNewPart(s) || s.kind !== "extrude" || before.some(d => !d.off && "into" in d && d.into === s.name)) return false;

@@ -2,7 +2,7 @@ import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import { needs, toolWords } from "@gerarden-cad/core/words/tools";
 import type { Ctx } from "../state.tsx";
 import { HELD } from "../editing.ts";
-import { drawWith, edit, finish, fixSizes, repeatPicked, startExtrude, startFrame, startHole, startMember, startPlate, startRevolve } from "./draw.tsx";
+import { drawWith, edit, finish, fixSizes, repeatPicked, startChamfer, startCombine, startExtrude, startFillet, startFrame, startHole, startMember, startPlate, startRevolve, startShell } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
 import type { Shape } from "./shapes.ts";
 import type { OldPlace } from "./switch.ts";
@@ -42,10 +42,10 @@ export const actions: Action[] = [
   { id: "frame", icon: "frame", group: "Solid", run: startFrame, on: (c) => !!c.frameEd, held: (c) => (c.memberEd ? needs.finish : c.drawHeld ? HELD : undefined) },
   { id: "member", icon: "member", group: "Solid", run: startMember, on: (c) => !!c.memberEd, held: (c) => (c.drawHeld ? HELD : undefined) },
   { id: "pull", icon: "pull", group: "Solid" },
-  { id: "fillet", icon: "fillet", group: "Solid", ...button("[data-fillet]"), held: solid },
-  { id: "chamfer", icon: "chamfer", group: "Solid", ...button("[data-chamfer]"), held: solid },
-  { id: "shell", icon: "shell", group: "Solid", ...button("[data-shell]"), held: solid },
-  { id: "combine", icon: "combine", group: "Solid", ...button("[data-combine]"), held: two },
+  { id: "fillet", icon: "fillet", group: "Solid", run: startFillet, on: (c) => c.preview?.kind === "fillet", held: solid },
+  { id: "chamfer", icon: "chamfer", group: "Solid", run: startChamfer, on: (c) => c.preview?.kind === "chamfer", held: solid },
+  { id: "shell", icon: "shell", group: "Solid", run: startShell, on: (c) => c.preview?.kind === "shell", held: solid },
+  { id: "combine", icon: "combine", group: "Solid", run: startCombine, on: (c) => c.preview?.kind === "combine", held: two },
   { id: "pattern", icon: "pattern", group: "Solid", run: (c, s) => repeatPicked(c, s, "row"), on: (c) => c.preview?.kind === "hole" && !!c.preview.copies },
   { id: "mirror", icon: "mirror", group: "Solid", run: (c, s) => repeatPicked(c, s, "mirror"), on: (c) => c.preview?.kind === "hole" && !!c.preview.mirror },
   { id: "move", icon: "move", group: "Solid" },

@@ -37,10 +37,10 @@ Commands
   extrude     Pulls a closed shape into a solid, or pushes it in to cut. Pick a sketch and set the distance. Make a new part, add to a part or cut into it.
   revolve     Spins a shape around a line to make a round part. Pick a closed sketch, its up or across axis, and how far to turn.
   hole        Drills a round hole in a flat face. Pick a face and place the centre. Set the size across and how deep to drill. It drills solids. A plate gets its holes where the plate is drawn.
-  fillet      Rounds all the edges of a box that run one way. Pick the box, the direction (X, Y or Z) and the radius. One edge alone cannot be picked yet.
-  chamfer     Cuts off all the edges of a box that run one way, at an angle. Pick the box, the direction (X, Y or Z) and the distance. One edge alone cannot be picked yet.
-  shell       Hollows a solid and leaves a wall. Pick the box, which end is open and how thick the wall is.
-  combine     Joins two parts, or cuts one with the other. Choose which part to keep. The other part supplies the shape to add or cut away.
+  fillet      Rounds all the edges of a box that run one way. One edge by itself comes with a later step. Click an edge, or choose X, Y or Z, then pull or type the radius.
+  chamfer     Cuts off all the edges of a box that run one way, at an angle. One edge by itself comes with a later step. Click an edge, or choose X, Y or Z, then pull or type the distance.
+  shell       Hollows a box and leaves a wall. Click the side to leave open, then pull or type how thick the wall is.
+  combine     Joins two solids, cuts one with the other, or keeps what they share. Click the solid that is kept, then the one that is used up. Swap turns them round.
   open        Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
   bought      Move or turn a bought part, name it, or say what it weighs or is made of.
   check       Shows the checks on the design as it is now. Each one says pass, fail, does not apply or not checked, and what was measured. Not checked never means pass. On screen, shop rules have their own list. By command, Ivaldi builds the design and runs every check. N/A means does not apply. SKIP means not checked.
@@ -457,7 +457,7 @@ ivaldi hole "Foot v4.json" add "Bolt hole" sketch="Bolt" into="Block" --by Dave 
 
 ## ivaldi fillet
 
-Rounds all the edges of a box that run one way. Pick the box, the direction (X, Y or Z) and the radius. One edge alone cannot be picked yet.
+Rounds all the edges of a box that run one way. One edge by itself comes with a later step. Click an edge, or choose X, Y or Z, then pull or type the radius.
 
 ```text
 ivaldi fillet <design.json> add|change|remove <name> [into="..."] [edges=X|Y|Z] [r=size] --by "Name" --why "..." [--version v3] [--out file.json]
@@ -479,7 +479,7 @@ ivaldi fillet "Foot v3.json" add "Round corners" into="Block" edges=Z r=1/2 --by
 
 ## ivaldi chamfer
 
-Cuts off all the edges of a box that run one way, at an angle. Pick the box, the direction (X, Y or Z) and the distance. One edge alone cannot be picked yet.
+Cuts off all the edges of a box that run one way, at an angle. One edge by itself comes with a later step. Click an edge, or choose X, Y or Z, then pull or type the distance.
 
 ```text
 ivaldi chamfer <design.json> add|change|remove <name> [into="..."] [edges=X|Y|Z] [d=size] --by "Name" --why "..." [--version v3] [--out file.json]
@@ -501,7 +501,7 @@ ivaldi chamfer "Foot v3.json" add "Bevel" into="Block" edges=X d=1/8 --by Dave -
 
 ## ivaldi shell
 
-Hollows a solid and leaves a wall. Pick the box, which end is open and how thick the wall is.
+Hollows a box and leaves a wall. Click the side to leave open, then pull or type how thick the wall is.
 
 ```text
 ivaldi shell <design.json> add|change|remove <name> [into="..."] [open=top|bottom|front|back|left|right] [thickness=size] --by "Name" --why "..." [--version v3] [--out file.json]
@@ -523,7 +523,7 @@ ivaldi shell "Tray v3.json" add "Hollow" into="Block" open=top thickness=1/8 --b
 
 ## ivaldi combine
 
-Joins two parts, or cuts one with the other. Choose which part to keep. The other part supplies the shape to add or cut away.
+Joins two solids, cuts one with the other, or keeps what they share. Click the solid that is kept, then the one that is used up. Swap turns them round.
 
 ```text
 ivaldi combine <design.json> add|change|remove <name> [op=join|cut|intersect] [into="..."] [tool="..."] --by "Name" --why "..." [--version v3] [--out file.json]
