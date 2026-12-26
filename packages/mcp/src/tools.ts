@@ -272,6 +272,15 @@ export const TOOLS: ToolDef[] = [
     argv: (i) => ["parts", ...word(i, "design")],
   },
   {
+    name: "ivaldi_save", command: "save", internal: false,
+    inputSchema: obj({
+      design: DESIGN, what: { enum: ["part", "face", "sketch"] }, name: str("the part's name, number or role, or the sketch's name"),
+      as: { enum: ["step", "stl"], description: "for a part; step when left out" }, face: str("for a face: its name, or top, bottom, front, back, left or right; leave it out for the outline the laser cuts"),
+      out: str("the file to write, ending in .step, .stl or .dxf, as a full path in the designs folder; leave it out to put it beside the design"),
+    }, ["design", "what", "name"]),
+    argv: (i) => ["save", ...word(i, "design"), ...word(i, "what"), ...word(i, "name"), ...["as", "face", "out"].flatMap((k) => opt(i, k))],
+  },
+  {
     name: "ivaldi_shop", command: "shop", internal: true, why: "shop files: makes shop drawings and laser files on this PC",
     inputSchema: obj({
       pieces: { type: "array", minItems: 1, items: obj({ design: DESIGN, qty: { type: "integer", minimum: 1 }, tag: str("a short name for the piece, as Queens; give qty with it") }, ["design"]) },

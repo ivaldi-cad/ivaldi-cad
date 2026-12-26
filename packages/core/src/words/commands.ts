@@ -344,6 +344,22 @@ export const commandEntries = {
     details: ["X is the length across, Y the depth (0 at the headboard on a bed), Z the height, floor at 0."],
     examples: ['ivaldi parts "Bed King 80x85 v2.json" --json'],
   },
+  save: {
+    tool: { name: "Save one part", line: "Save one part of a design as a STEP or an STL, one flat face of it as a DXF, or one sketch as a DXF.", more: "The design is not changed." },
+    usage: 'ivaldi save <design.json> part|face|sketch "Name" [--as step|stl] [--face "near"] [--out file]',
+    details: [
+      "part saves its exact shape, where it is in the design: a STEP in inches unless --as says stl, which is in millimetres as every STL of ours. face saves a flat outline, true size in inches, with its holes and cut-outs. sketch saves its lines, arcs and circles in inches, without the guide lines.",
+      "face with no --face gives the outline the laser cuts: the same file the shop files have, and the flat pattern of a bent plate. --face takes a face by its name, or top, bottom, front, back, left or right when one flat face looks that way. The answer says from which side it is seen; it is never mirrored. A round or bent face has no flat outline, so it is refused, and the answer lists the flat ones.",
+      "Name is the name of a part, or its number or role from ivaldi parts. When two parts have the name, the answer lists their numbers and saves neither.",
+      "What the shop files refuse is refused here too: a design with a step that is not built, or with a check that is FAIL or SKIP. A sketch needs no checks. A part that is turned off or used up in another is named, with why. A bent plate has no STEP or STL yet.",
+      "It goes beside the design unless --out names another file inside the data folder or the folder this runs in. A file that is there already is never written over. It makes no new version and nothing goes in the job record.",
+    ],
+    examples: [
+      'ivaldi save "Stand v3.json" part "Side left" --as stl',
+      'ivaldi save "Stand v3.json" face "Top"',
+      'ivaldi save "Foot v5.json" face "Block" --face front --out "Block front.dxf"',
+    ],
+  },
   shop: {
     tool: toolWords.shopfiles,
     usage: 'ivaldi shop <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Name] [--out dir] [--why "..."]', // CAD: example date

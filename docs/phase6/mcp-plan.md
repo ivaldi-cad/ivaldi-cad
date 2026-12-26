@@ -75,6 +75,7 @@ Every input below is what the command already takes; the JSON names drop the `--
 | `ivaldi_check` | `ivaldi check` | **design** |
 | `ivaldi_cutlist` | `ivaldi cutlist` | **design** |
 | `ivaldi_parts` | `ivaldi parts` | **design** |
+| `ivaldi_save` | `ivaldi save` | **design**, **what** (part, face or sketch), **name**, as (step or stl), face, out |
 | `ivaldi_shop` | `ivaldi shop` | **pieces** (list of { design, qty, tag }), **drawn**, name, subtitle, date, saw, out, why |
 | `ivaldi_render` | `ivaldi render` | **design**, view, width, samples, device, out |
 | `ivaldi_price` | `ivaldi price` (internal) | **design**, qty |
@@ -123,6 +124,7 @@ The input schemas, as the SDK will be given them (JSON Schema; `length` is a num
   "ivaldi_check": { "type": "object", "required": ["design"], "properties": { "design": { "type": "string" } }, "additionalProperties": false },
   "ivaldi_cutlist": { "type": "object", "required": ["design"], "properties": { "design": { "type": "string" } }, "additionalProperties": false },
   "ivaldi_parts": { "type": "object", "required": ["design"], "properties": { "design": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_save": { "type": "object", "required": ["design", "what", "name"], "properties": { "design": { "type": "string" }, "what": { "enum": ["part", "face", "sketch"] }, "name": { "type": "string" }, "as": { "enum": ["step", "stl"] }, "face": { "type": "string" }, "out": { "type": "string" } }, "additionalProperties": false },
   "ivaldi_shop": { "type": "object", "required": ["pieces", "drawn"], "properties": {
     "pieces": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["design"], "properties": {
       "design": { "type": "string" }, "qty": { "type": "integer", "minimum": 1 }, "tag": { "type": "string" } }, "additionalProperties": false } },

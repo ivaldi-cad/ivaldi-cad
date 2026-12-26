@@ -46,6 +46,7 @@ Commands
   check       Shows the checks on the design as it is now. Each one says pass, fail, does not apply or not checked, and what was measured. Not checked never means pass. On screen, shop rules have their own list. By command, Ivaldi builds the design and runs every check. N/A means does not apply. SKIP means not checked.
   cutlist     Lists every part with its size, material and count. Covers steel by member and cut, laser parts, straps, wood, hardware and the weight.
   parts       Lists the parts with their stock and weight. By command, also the part count, total weight and overall size.
+  save        Save one part of a design as a STEP or an STL, one flat face of it as a DXF, or one sketch as a DXF. The design is not changed.
   shop        Makes the laser files, saw list and drawings. Includes laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far). Solids made with Extrude or Revolve are not in these files yet.
   render      Makes finished pictures of the piece. Four pictures for the customer to approve, all to the same scale. They take minutes.
   price       INTERNAL: cost, price and margin of a design from the dated rates file. Never send it to a customer.
@@ -634,6 +635,28 @@ Example:
 
 ```text
 ivaldi parts "Bed King 80x85 v2.json" --json
+```
+
+## ivaldi save
+
+Save one part of a design as a STEP or an STL, one flat face of it as a DXF, or one sketch as a DXF. The design is not changed.
+
+```text
+ivaldi save <design.json> part|face|sketch "Name" [--as step|stl] [--face "near"] [--out file]
+```
+
+- part saves its exact shape, where it is in the design: a STEP in inches unless --as says stl, which is in millimetres as every STL of ours. face saves a flat outline, true size in inches, with its holes and cut-outs. sketch saves its lines, arcs and circles in inches, without the guide lines.
+- face with no --face gives the outline the laser cuts: the same file the shop files have, and the flat pattern of a bent plate. --face takes a face by its name, or top, bottom, front, back, left or right when one flat face looks that way. The answer says from which side it is seen; it is never mirrored. A round or bent face has no flat outline, so it is refused, and the answer lists the flat ones.
+- Name is the name of a part, or its number or role from ivaldi parts. When two parts have the name, the answer lists their numbers and saves neither.
+- What the shop files refuse is refused here too: a design with a step that is not built, or with a check that is FAIL or SKIP. A sketch needs no checks. A part that is turned off or used up in another is named, with why. A bent plate has no STEP or STL yet.
+- It goes beside the design unless --out names another file inside the data folder or the folder this runs in. A file that is there already is never written over. It makes no new version and nothing goes in the job record.
+
+Examples:
+
+```text
+ivaldi save "Stand v3.json" part "Side left" --as stl
+ivaldi save "Stand v3.json" face "Top"
+ivaldi save "Foot v5.json" face "Block" --face front --out "Block front.dxf"
 ```
 
 ## ivaldi shop

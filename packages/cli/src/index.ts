@@ -230,6 +230,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "plate": case "member": case "flange": case "step": case "size": return drawnCommand(a, () => who(a));
     case "sketch": case "extrude": case "revolve": case "hole": case "fillet": case "chamfer": case "shell": case "combine": return solidCommand(a, () => who(a));
     case "open": case "bought": return openCommand(a, () => who(a));
+    case "save": return import("./save-commands.ts").then((m) => m.saveCommand(a));
   }
   throw new Error(`no handler for ${command}`);
 }
