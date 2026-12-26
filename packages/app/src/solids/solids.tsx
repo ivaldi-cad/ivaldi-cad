@@ -15,7 +15,8 @@ import {
 } from "./rules.ts";
 export { isBoxStep, isModelled, isReplayStep, solidLabel, solidResult, solidTitle, type ReplayStep } from "./rules.ts";
 
-const ASSEMBLY = "Modelled";
+/** The group a part is in, as core names it (solidPart). */
+const groupOf = (p: Modelled) => (p.made === "bought" ? "Bought" : "Modelled");
 const SOLIDS_BUSY_STATUS = 429; // CAD: HTTP status returned while the server is building another solid
 const SOLIDS_RETRY_LIMIT = 7; // CAD: cap on retries for one preview request
 const SOLIDS_RETRY_INITIAL_MS = 250; // CAD: first retry delay in milliseconds
@@ -165,7 +166,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const displayed = refusedShell || (protectedPreview && (!current || current.error || refusedPattern || combineError)) || (replay.restoring && !current)
     ? saved : current;
   const displayedParts = useMemo(() => displayed?.parts.filter(isModelled), [displayed]);
-  const shown = useMemo<Shown[]>(() => displayedParts ? displayedParts.filter((p) => p.mesh.indices.length > 0).map((p) => ({ mesh: p.mesh, look: "raw", assembly: ASSEMBLY })) : [], [displayedParts]);
+  const shown = useMemo<Shown[]>(() => displayedParts ? displayedParts.filter((p) => p.mesh.indices.length > 0).map((p) => ({ mesh: p.mesh, look: "raw", assembly: groupOf(p) })) : [], [displayedParts]);
   const folded = useMemo(() => current?.parts.filter((part) => !isModelled(part) && part.mesh.indices.length > 0), [current]);
   const unverified = !preview && got?.replay === replay && !committed;
   return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, acceptSaved, setInvalidHole, blocked, left, setLeft, typed, before, unkept };

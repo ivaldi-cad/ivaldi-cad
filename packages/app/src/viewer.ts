@@ -21,7 +21,8 @@ export interface Shown { mesh: Mesh; look: Look; assembly: string; /** For the e
  * A face of a part met by the pointer (WORKLIST D1), in the model's own inches (where the part is drawn, even while the
  * piece is pulled apart), Z up: the part, where the pointer met it, the face's outward normal, and the face's own extent.
  */
-export interface FaceHit { id: string; point: Vec3; normal: Vec3; box: Box }
+/** box: the whole face, which a sketch or a plate on it is placed by. seen: what a slice leaves of it, when one is on. */
+export interface FaceHit { id: string; point: Vec3; normal: Vec3; box: Box; seen?: Box }
 /** Two clicks this close in time (ms) are a double-click: about the usual system setting (Windows' default is 500). */
 const DOUBLE_CLICK_MS = 500;
 const PICKED = { hex: 0x0ba0cc, of: 0.5 }; // CAD: the approved page's own tint of what is picked, so the steel still shows through
@@ -132,6 +133,8 @@ export class Viewer {
   private faceSkip: string | null = null;
   /** Called with each finished measurement, or null when a first point is waiting for its second. */
   onMeasure: (m: Measured | null) => void = () => {};
+  /** Called when a slice, one group alone, a hidden part or the explode may have taken something out of sight, or a new piece is shown. */
+  onSight: () => void = () => {};
   private measuring = false;
   private first: THREE.Vector3 | null = null;
   private ruler = new THREE.Group();
@@ -163,12 +166,15 @@ export class Viewer {
   private onLens: ((m: number[]) => void) | null = null;
   private lensSaid = "";
   watch(tell: ((m: number[]) => void) | null): void { this.onLens = tell; this.lensSaid = ""; this.sayLens(); }
+  /** The same for whatever else stands over the view beside it (the handle of the slice); gives back how to stop. */
+  private followers = new Set<(m: number[]) => void>();
+  follow(tell: (m: number[]) => void): () => void { this.followers.add(tell); this.lensSaid = ""; this.sayLens(); return () => { this.followers.delete(tell); }; }
   /** Says it now, not at the next picture: what is drawn over the view stands right before the next key or click can come (step S13). */
   private sayLens(): void {
-    if (!this.onLens) return;
+    if (!this.onLens && !this.followers.size) return;
     this.camera.updateMatrixWorld();
     const m = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements.slice(), says = m.map((x) => x.toFixed(5)).join(","); // CAD: decimals enough to tell one picture from the next
-    if (says !== this.lensSaid) { this.lensSaid = says; this.onLens(m); }
+    if (says !== this.lensSaid) { this.lensSaid = says; this.onLens?.(m); for (const tell of this.followers) tell(m); }
   }
   /** Called as the pointer moves over the view: the part under it (or null) and where the pointer is in the view. */
   onHover: (id: string | null, x: number, y: number) => void = () => {};
@@ -257,19 +263,17 @@ export class Viewer {
     // Pointing (no button down, not measuring): the part under the pointer, once a frame at most.
     let wanted: [number, number] | null = null;
     canvas.addEventListener("pointermove", (e) => {
+      this.here = e.buttons || this.measuring ? null : [e.clientX, e.clientY];
       if (e.buttons || this.measuring) { if (this.pre) this.preselect(null); return; }
       const first = !wanted;
       wanted = [e.clientX, e.clientY];
       if (first) requestAnimationFrame(() => {
         if (!wanted) return;
         const [x, y] = wanted; wanted = null;
-        const id = this.pickAt(x, y, this.facing ? this.faceSkip : null);
-        if (id !== this.pre) this.preselect(id);
-        const r = this.el.getBoundingClientRect();
-        this.onHover(id, x - r.left, y - r.top);
+        this.pointAt(x, y);
       });
     });
-    canvas.addEventListener("pointerleave", () => { wanted = null; this.preselect(null); this.onHover(null, 0, 0); });
+    canvas.addEventListener("pointerleave", () => { wanted = this.here = null; this.preselect(null); this.onHover(null, 0, 0); });
     // Right-click on a part opens its menu (UI step 4); a right-drag pans, as before, and opens nothing.
     let rightDown: [number, number] | null = null;
     canvas.addEventListener("pointerdown", (e) => { if (e.button === 2) rightDown = [e.clientX, e.clientY]; });
@@ -300,8 +304,8 @@ export class Viewer {
     });
     // The number of shader programs built so far, on the view for the tests (a switch that builds none is a quick switch); written only when it changes.
     let programs = -1;
-    let turned = "";
-    let sight = "";
+    let turned = "", told = this.onCamera;
+    let sight = "", shown = this.shownStamp;
     const tick = () => { requestAnimationFrame(tick); turn(); };
     const turn = () => {
       this.inFrame = true;
@@ -310,6 +314,8 @@ export class Viewer {
         if (this.controls.update()) this.dirty = true;
         // Moved to a screen with other dots, or zoomed: the view can keep its size, and then nothing else tells of it (E54).
         if (this.renderer.getPixelRatio() !== dots()) { this.renderer.setPixelRatio(dots()); this.dirty = true; }
+        // The view cube can come to listen after the first picture: it is told at once, or it would not show before the first turn.
+        if (this.onCamera !== told) { told = this.onCamera; turned = ""; this.dirty = true; }
         if (!this.dirty) return;
         this.dirty = false;
         draw();
@@ -326,6 +332,9 @@ export class Viewer {
       const seen = `${this.camera.matrixWorld.elements.map((x) => x.toFixed(3)).join(",")} ${this.camera.aspect.toFixed(3)} ${this.shownStamp}`;
       if (seen !== sight) {
         sight = seen;
+        if (shown !== this.shownStamp) { shown = this.shownStamp; this.onSight(); }
+        // What stands still under the pointer can go, or another part come there: a slice, a hidden part, a turn by the keys.
+        if (this.page && this.here && this.pickAt(...this.here, this.facing ? this.faceSkip : null) !== this.pre) { this.pointAt(...this.here); this.dirty = true; }
         el.dataset.outside = String([...this.meshes.values()].filter((m) => m.visible && !this.inSight(m)).length);
         el.dataset.ghostsOutside = String((this.ghosts.children as THREE.Mesh[]).filter((m) => !this.inSight(m)).length);
       }
@@ -333,6 +342,16 @@ export class Viewer {
       if (n !== programs) el.dataset.programs = String(programs = n);
     };
     requestAnimationFrame(tick);
+  }
+
+  /** Where the pointer rests over the view, on the page, with no button down. */
+  private here: [number, number] | null = null;
+  /** Lights the part there, and says which it is. */
+  private pointAt(x: number, y: number): void {
+    const id = this.pickAt(x, y, this.facing ? this.faceSkip : null);
+    if (id !== this.pre) this.preselect(id);
+    const r = this.el.getBoundingClientRect();
+    this.onHover(id, x - r.left, y - r.top);
   }
 
   /** cameraKey() as view() or fit() left it (null before the first framing). */
@@ -353,9 +372,17 @@ export class Viewer {
   private cover: { left: number; top: number; right: number; bottom: number } | null = null;
   /** How far the middle of the picture stands off the middle of the view, set when the piece is framed. */
   private middle = [0, 0] as [number, number];
-  setCover(cover: Viewer["cover"]): void {
+  /** With along, a view the user turned or zoomed goes along to the new clear part too, at the same angle: the whole job opens or closes. */
+  setCover(cover: Viewer["cover"], along = false): void {
+    const own = along && this.ok && this.framedAt !== this.cameraKey(), was = own ? this.distance(1) : 1; // CAD: the ratio of two distances, so any size will do
     this.cover = cover;
     if (!cover) this.middle = [0, 0];
+    if (own) {
+      const { across, up } = this.clear(), { target } = this.controls;
+      this.middle = [across.off, up.off];
+      this.camera.position.sub(target).multiplyScalar(this.distance(1) / was).add(target); // CAD: the same ratio
+      this.controls.update();
+    }
     if (this.ok) this.resize();
   }
 
@@ -474,6 +501,7 @@ export class Viewer {
     sc.updateProjectionMatrix();
     this.clearMeasure();
     this.drawDims();
+    this.section(...this.sliced); // the box it is a share of may be another now
     if (this.selected && !this.meshes.has(this.selected)) this.selected = null;
     this.quick(this.quickOn); // also paints
     // A view framed on nothing (a design from scratch) frames the first parts drawn.
@@ -824,10 +852,13 @@ export class Viewer {
   }
 
   /** A section plane square to an axis, at a fraction (0 to 1) across the piece; null for none. Cut away: the side above the plane. */
+  private sliced: [Axis | null, number] = [null, 0];
   section(axis: Axis | null, at: number): void {
+    this.sliced = [axis, at];
     if (!this.ok) return;
+    this.shownStamp++;
     this.renderer.shadowMap.needsUpdate = true;
-    if (!axis) { this.renderer.clippingPlanes = []; return; }
+    if (!axis || this.box.isEmpty()) { this.renderer.clippingPlanes = []; return; }
     const i = { x: 0, y: 1, z: 2 }[axis];
     const lo = this.box.min.getComponent(i), hi = this.box.max.getComponent(i);
     const n = new THREE.Vector3(); n.setComponent(i, -1);
@@ -860,14 +891,57 @@ export class Viewer {
     const p = m.worldToLocal(hit.point.clone());
     // toNonIndexed keeps the triangles in order: the hit's triangle is the mesh's triangle of the same number.
     const { box } = flatFace(src, hit.faceIndex);
-    return { id: m.userData.id as string, point: [p.x, p.y, p.z], normal: [n.x, n.y, n.z], box };
+    const left = this.renderer.clippingPlanes.length ? this.left(m, box as Box, [n.x, n.y, n.z]) : null;
+    return { id: m.userData.id as string, point: [p.x, p.y, p.z], normal: [n.x, n.y, n.z], box, ...(left ? { seen: left.box } : {}) };
   }
 
-  /** Every flat face of a shown part that is square to the room, as faceAt gives one, for picking it by keys (step S3). */
+  /** Every flat face of a shown part that is square to the room, as faceAt gives one, for picking it by keys (step S3). Kept until what is shown changes: a turn of the view asks at every drawing. */
   facesOf(id: string): FaceHit[] {
     const m = this.meshes.get(id);
-    if (!m?.visible) return [];
-    return flatFaces(m.userData.mesh as Mesh).map(({ normal, box }) => ({ id, normal: [...normal], box, point: [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, (box[4] + box[5]) / 2] })); // CAD: the middle of a box, which is x0 x1 y0 y1 z0 z1
+    if (!m?.visible || this.glass(m)) return [];
+    if (this.faces.id === id && this.faces.stamp === this.shownStamp) return this.faces.all;
+    this.el.dataset.faces = String(Number(this.el.dataset.faces ?? 0) + 1); // for the tests: how often they were worked out
+    const all = flatFaces(m.userData.mesh as Mesh).flatMap(({ normal, box }) => { const left = this.left(m, box as Box, normal as unknown as Vec3); return left ? [{ id, normal: [...normal] as Vec3, box: box as Box, point: left.point, ...(this.renderer.clippingPlanes.length ? { seen: left.box } : {}) }] : []; });
+    this.faces = { id, stamp: this.shownStamp, all };
+    return all;
+  }
+  private faces: { id: string; stamp: number; all: FaceHit[] } = { id: "", stamp: 0, all: [] };
+
+  /** Whether a part can be seen, or that place of it: not hidden, not glass and not sliced away. One that is not in the view at all, as while it is built anew, is not called hidden. */
+  sees(id: string, place?: Vec3): boolean {
+    const m = this.meshes.get(id);
+    if (!m || !this.ok) return true;
+    // A slice takes off its high side, so a part's low corner goes last.
+    return m.visible && !this.glass(m) && this.kept((place ? new THREE.Vector3(...place) : m.geometry.boundingBox!.min.clone()).add(m.position));
+  }
+  private kept(p: THREE.Vector3): boolean { return this.renderer.clippingPlanes.every((pl) => pl.distanceToPoint(p) >= -1e-6); } // CAD: float noise
+
+  /** What the slice leaves of a flat face, and a place on it that can be seen: its middle, or the middle of its largest piece where the middle is a hole or a notch. Null when none of it is left. */
+  private left(m: THREE.Mesh, face: Box, n: Vec3): { box: Box; point: Vec3 } | null {
+    const pos = m.geometry.getAttribute("position"), planes = this.renderer.clippingPlanes, normal = new THREE.Vector3(...n), near = 1e-4; // CAD: inches; the drawn copy of a mesh is rounded
+    const mid = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()), whole = new THREE.Box3(new THREE.Vector3(face[0], face[2], face[4]), new THREE.Vector3(face[1], face[3], face[5])).expandByScalar(near); // CAD: a box is x0 x1 y0 y1 z0 z1
+    const pieces: THREE.Vector3[][] = [], xyz = pos.array, lo = whole.min.toArray(), hi = whole.max.toArray();
+    // Told by the bare numbers first: most triangles of a part with many holes are not on this face.
+    const onIt = (from: number) => { for (let k = 0; k < 9; k++) if (xyz[from + k]! < lo[k % 3]! || xyz[from + k]! > hi[k % 3]!) return false; return true; }; // CAD: three corners of three numbers to a triangle
+    let level: number | undefined;
+    for (let t = 0; t < pos.count; t += 3) { // CAD: three corners to a triangle
+      if (!onIt(3 * t)) continue; // CAD: three numbers to a corner
+      let ring = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(pos, t + i));
+      const out = new THREE.Triangle(ring[0]!, ring[1]!, ring[2]!).getNormal(new THREE.Vector3());
+      if (Math.abs(out.dot(normal)) < 1 - near) continue;
+      level ??= ring[0]!.dot(normal);
+      if (Math.abs(ring[0]!.dot(normal) - level) > near) continue;
+      for (const pl of planes) {
+        const far = ring.map((p) => pl.distanceToPoint(p.clone().add(m.position)));
+        ring = ring.flatMap((p, i) => { const j = (i + 1) % ring.length, a = far[i]!, b = far[j]!; return [...(a >= 0 ? [p] : []), ...(a * b < 0 ? [p.clone().lerp(ring[j]!, a / (a - b))] : [])]; });
+      }
+      if (ring.length > 2) pieces.push(ring);
+    }
+    const box = new THREE.Box3().setFromPoints(pieces.flat()), parts = pieces.flatMap((r) => r.slice(2).map((p, i) => new THREE.Triangle(r[0]!, r[i + 1]!, p))).filter((t) => t.getArea() > 0);
+    if (!parts.length) return null;
+    const c = mid(box), on = parts.some((t) => t.closestPointToPoint(c, new THREE.Vector3()).distanceTo(c) < near) ? c : parts.reduce((a, b) => (b.getArea() > a.getArea() ? b : a)).getMidpoint(new THREE.Vector3());
+    const sized = [box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z].map((x, i) => (Math.abs(x - face[i]!) < near ? face[i]! : x)) as unknown as Box; // the face's own size where the slice left it
+    return { box: sized, point: on === c ? [(sized[0] + sized[1]) / 2, (sized[2] + sized[3]) / 2, (sized[4] + sized[5]) / 2] : [on.x, on.y, on.z] }; // CAD: the middle of a box
   }
 
   /** Measure mode: each click on a surface places a point; two points give the distance. */
@@ -881,6 +955,15 @@ export class Viewer {
     for (const c of [...this.ruler.children]) { this.ruler.remove(c); (c as THREE.Mesh).geometry?.dispose(); }
   }
 
+  /** The first point of a measure that is out of sight now is let go of; says whether it was. */
+  dropPoint(): boolean {
+    const m = this.meshes.get(this.firstOn);
+    if (!this.first || this.ruler.children.length >= 3 || (m?.visible && !this.glass(m) && this.kept(this.first))) return false; // CAD: two points and their line are a finished measure
+    this.clearMeasure();
+    return true;
+  }
+  private firstOn = "";
+
   private measureAt(x: number, y: number): void {
     const hit = this.hitAt(x, y);
     if (!hit) return;
@@ -891,6 +974,7 @@ export class Viewer {
     if (!this.first || this.ruler.children.length >= 3) {
       this.clearMeasure();
       this.first = p;
+      this.firstOn = hit.object.userData.id as string;
       this.ruler.add(dot);
       this.onMeasure(null);
       return;
@@ -909,7 +993,7 @@ export class Viewer {
       mat.emissive.setHex(!on ? 0x000000 : this.page ? PICKED.hex : 0x1f7fd0);
       mat.emissiveIntensity = this.page ? on * PICKED.of : on;
       // While a list line is pointed at, every other part turns to glass; so does everything outside show-only in X-ray.
-      const ghost = (this.hovered.size > 0 && !this.hovered.has(id)) || (this.xray && !!this.only && m.userData.assembly !== this.only);
+      const ghost = (this.hovered.size > 0 && !this.hovered.has(id)) || this.glass(m);
       mat.transparent = ghost;
       mat.opacity = ghost ? 0.12 : 1;
       mat.depthWrite = !ghost;
@@ -919,14 +1003,16 @@ export class Viewer {
     }
   }
 
+  /** Outside the group that shows, in X-ray: seen through, and never picked, pointed at or offered. */
+  private glass(m: THREE.Mesh): boolean { return this.xray && !!this.only && m.userData.assembly !== this.only; }
+
   private hitAt(x: number, y: number, skip: string | null = null): THREE.Intersection | null {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), this.camera);
     const planes = this.renderer.clippingPlanes;
     // A part cut away by the section plane cannot be clicked.
-    const glass = (m: THREE.Mesh) => this.xray && !!this.only && m.userData.assembly !== this.only;
-    return ray.intersectObjects([...this.meshes.values()].filter((m) => m.visible && !glass(m) && m.userData.id !== skip), false)
+    return ray.intersectObjects([...this.meshes.values()].filter((m) => m.visible && !this.glass(m) && m.userData.id !== skip), false)
       .find((h) => planes.every((pl) => pl.distanceToPoint(h.point) >= -1e-6)) ?? null;
   }
 
