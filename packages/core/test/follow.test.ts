@@ -204,3 +204,30 @@ test("what a save says of a step its face carried along: from where to where, an
   assert.deepEqual(carried(from, to([])), [], "a lost one is among the steps that are not built");
   assert.deepEqual(carried(design([]), from), [], "a new one is said to be added");
 });
+
+test("a hole and a folded lip of a plate go with it when its face moves: they are kept from the plate's own corner", () => {
+  const tray = plate(undefined, { holes: [{ x: 0.5, y: 0.75, d: 0.25 }] }), lip: Step = { kind: "flange", name: "Lip", plate: "Plate", edge: "bottom", height: 1, angle: 90, way: "up" };
+  const made = (at: number[]) => buildDesign(design([...block(at), tray, lip])).parts[0] as SheetPart;
+  const [was, now] = [made([0, 0, 0]), made([2, 0, 0.5])];
+  assert.deepEqual(now, { ...was, place: { ...was.place, o: was.place.o.map((v, k) => v + [2, 0, 0.5][k]!) } }, "2 in to the right and 1/2 up, the part itself the same");
+  assert.equal(was.holes.length, 1);
+  assert.equal(was.sheetMetal!.geom.flanges.length, 1);
+});
+
+test("one that stands on what stands on another goes with both, in the order of the list", () => {
+  const post = { ...outline("Post", rect(3, 3), [2, 0.5, 1]), toward: true, on: { face: "Block > near", left: side("Block > l4", 2), bottom: side("Block > l1", 0.5) } };
+  const drawn = (at: number[], thick = 1) => [...block(at, 6, 4, thick), post, push("Boss", "Post", { way: "toward", distance: 0.5 }), plate({ face: "Boss > near", left: side("Boss > l4", 0.25), bottom: side("Boss > l1", 0.5) }, { w: 1, h: 1 })];
+  assert.deepEqual(corner(drawn([0, 0, 0])), [2.25, 1, 1.5]);
+  assert.deepEqual(corner(drawn([2, 1, 0], 2)), [4.25, 2, 2.5], "moved 2 and 1 in, and 1 in thicker");
+  const off = drawn([0, 0, 0]);
+  off[1] = { ...off[1]!, off: true };
+  assert.deepEqual(said(off), { Block: "off: ", Post: "waits: waits on Block, which is turned off", Boss: "waits: waits on Post, which is waiting", Plate: "waits: waits on Boss, which is waiting" });
+});
+
+test("a member, a plate and a folded lip are no face to stand on yet, said in words, and a step beside them stays where it was drawn", () => {
+  const rail: Step = { kind: "member", name: "Rail", stock: "tube 1x1 16ga", from: [0, 0, 0.5], to: [24, 0, 0.5] }, tray = plate(undefined, { name: "Tray", on: undefined });
+  const lip: Step = { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 1, angle: 90, way: "up" }, free = plate(undefined, { on: undefined });
+  for (const [name, kind] of [["Rail", "member"], ["Tray", "plate"], ["Lip", "flange"]] as const)
+    assert.throws(() => put([rail, tray, lip, free], "Plate", `${name} > near`, [{ name: `${name} > near` }]), new RegExp(`^Refusal: "Plate" cannot stand on ${name} > near: ${name} is a ${kind}, and so far a step stands only on a flat end or a straight side of a solid pushed out of a sketch\\.$`));
+  assert.deepEqual((buildDesign(design([{ ...rail, from: [0, 0, 5], to: [24, 0, 5] }, tray, lip, free])).design.drawn!.at(-1) as unknown as { at: number[] }).at, [2, 1, 1]);
+});
