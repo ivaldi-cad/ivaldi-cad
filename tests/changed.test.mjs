@@ -7,7 +7,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { changedFiles, decide, gate as gateOf, importsOf, isDocument, isFeltOnWindows, lostJobs, meaning, mergeRunOf, needsWindows, repoName, testFiles, touched } from "../tools/changed.mjs";
+import { READERS, WINDOWS_JOBS, changedFiles, decide, gate as gateOf, importsOf, isDocument, isFeltOnWindows, isHeavy, lostJobs, meaning, mergeRunOf, needsWindows, repoName, testFiles, touched } from "../tools/changed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replaceAll("\r\n", "\n");
@@ -17,12 +17,12 @@ test("documents only is docs, draft or not; one other file makes it code", () =>
   const docs = ["PLAN.md", "docs/steps/2.1.md", "docs/roadmap.html", "docs/Ivaldi CAD Roadmap.pdf"];
   assert.equal(pr(docs), "docs");
   assert.equal(pr(docs, true), "docs");
-  for (const f of ["packages/core/src/bed.ts", "tests/roadmap.test.mjs", "tools/roadmap.mjs", "tools/test-weights.json"]) {
+  for (const f of ["packages/core/src/bed.ts", "tests/roadmap.test.mjs", "tools/roadmap.mjs", "tools/test-weights.json", "packages/app/src/next/next.css", "packages/app/src/style.css", "tsconfig.json", "tsconfig.app.json"]) {
     assert.equal(pr([...docs, f]), "part", f);
     assert.equal(pr([f], true), "quick", f);
   }
   // What runs the tests, and what no import tells about.
-  for (const f of ["package.json", "package-lock.json", ".github/workflows/windows-desktop.yml", "tools/test-run.mjs", "tools/changed.mjs", "tools/finished.mjs", "tools/preflight.mjs", "tools/ts-cache.mjs", "tools/goldens-manifest.mjs", "packages/app/build.mjs", "tools/setup-cloud.sh", "packages/app/src/next/next.css", "fixtures/beds/king.design.json", "packages/core/src/a.ts\n.md", ".github/workflows/test.yml", "tools/test.mjs", "tests/fixtures/d2/README.md", "docs/history/ui-options/a.mjs", "docs/phase0/fusion-import.json",
+  for (const f of ["package.json", "package-lock.json", ".github/workflows/windows-desktop.yml", "tools/test-run.mjs", "tools/changed.mjs", "tools/finished.mjs", "tools/preflight.mjs", "tools/ts-cache.mjs", "tools/goldens-manifest.mjs", "packages/app/build.mjs", "tools/setup-cloud.sh", "packages/desktop/a.css", "packages/app/a.css", "packages/app/src/a.css.map", "packages/app/tsconfig.json", "xtsconfig.json", "fixtures/beds/king.design.json", "packages/core/src/a.ts\n.md", ".github/workflows/test.yml", "tools/test.mjs", "tests/fixtures/d2/README.md", "docs/history/ui-options/a.mjs", "docs/phase0/fusion-import.json",
     "docs/roadmap-assets/gerarden-logo.png", ".claude/agents/a.md", "README.md", "THIRD_PARTY.md", "packages/PLAN.md", "docs", "xdocs/a.md", "docs/a.md\n.ts", "new-thing"]) {
     assert.equal(pr([...docs, f]), "all", f);
     assert.equal(pr([...docs, "packages/core/src/bed.ts", f]), "all", f);
@@ -87,11 +87,27 @@ test("a push to main is skipped only when a merge run passed every test on that 
   for (const event of ["merge_group", "workflow_dispatch"]) assert.equal(decide({ event, merged: 7 }), "all", event);
 });
 
-test("every file in the repo that is not words or code with imports runs everything", () => {
+test("of two merge runs on one commit the newest decides, and one still going leaves nothing out", () => {
+  // Each run: how its job ended (null: still going, undefined: not there yet), and the run's own state. GitHub's order is not relied on.
+  const id = (...runs) => { const list = runs.map(([conclusion, status = "completed"], i) => ({ id: i + 1, event: "merge_group", head_sha: "abc", status, run_started_at: `2026-12-25T2${i}:00:00Z`, conclusion }));
+    return [list, [...list].reverse()].map((workflow_runs) => mergeRunOf("abc", (at) => at.includes("/runs?") ? { workflow_runs } : { jobs: [list[Number(at.match(/runs\/(\d+)/)[1]) - 1].conclusion].filter((c) => c !== undefined).map((c) => ({ name: "every test", conclusion: c })) })); };
+  assert.deepEqual(id(["success"], ["failure"]), [undefined, undefined], "passed, then failed");
+  assert.deepEqual(id(["failure"], ["success"]), [2, 2], "failed, then passed");
+  assert.deepEqual(id(["success"], ["cancelled"]), [undefined, undefined]);
+  for (const going of [[null, "in_progress"], [undefined, "queued"]]) {
+    assert.deepEqual(id(["success"], going), [undefined, undefined], "the newer one is going");
+    assert.deepEqual(id(going, ["success"]), [undefined, undefined], "the older one is going");
+  }
+  // GitHub lands a commit when the check is green, about a second before it calls the run itself finished.
+  assert.deepEqual(id(["success", "in_progress"]), [1, 1], "its jobs have all ended");
+});
+
+test("every file in the repo that is not words, code with imports, a style sheet of the app or a type settings file runs everything", () => {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
   const parts = files.filter((f) => pr([f]) === "part"), skips = files.filter((f) => pr([f]) === "docs");
   assert.deepEqual(files.filter((f) => !parts.includes(f) && !skips.includes(f) && pr([f]) !== "all"), []);
-  assert.deepEqual(parts.filter((f) => !/\.(ts|tsx|mjs)$/.test(f)), ["tests/rules-hardcoded.counts.json", "tools/test-weights.json"]);
+  assert.deepEqual(parts.filter((f) => !/\.(ts|tsx|mjs)$/.test(f)), ["packages/app/src/next/make.css", "packages/app/src/next/next.css", "packages/app/src/style.css", "tests/rules-hardcoded.counts.json", "tools/test-weights.json",
+    "tsconfig.app.json", "tsconfig.json", "tsconfig.server.json", "tsconfig.tests.json"]);
   assert.deepEqual(parts.filter((f) => /^\.github|tools\/(test|changed)/.test(f)), ["tools/test-weights.json"]);
   // The list of counts: only light tests read it, and they always run.
   assert.deepEqual(testFiles().heavy.filter((f) => read(f).includes("rules-hardcoded.counts")), []);
@@ -105,12 +121,42 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
   const reads = (f) => [...read(f).replace(/^\s*(\/\/|\*).*$/gm, "").matchAll(/(["'`])((?:(?!\1).)+)\1/g)].map((m) => m[2]).filter((s) => s === "docs" || isDocument(s));
   const tools = heavy.flatMap((f) => [...read(f).matchAll(/tools\/[\w-]+\.(?:mjs|ts)/g)].map((m) => m[0])).filter((f) => fs.existsSync(path.join(ROOT, f)));
   const programs = execFileSync("git", ["ls-files", "packages/*.ts", "packages/*.tsx", "packages/*.mjs"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((f) => f && !/\/test\//.test(f));
-  assert.deepEqual([...new Set([...heavy, ...tools, ...programs])].flatMap((f) => reads(f).map((d) => `${f} reads ${d}`)), []);
+  const wrong = (files) => files.flatMap((f) => reads(f).map((d) => `${f} reads ${d}${/\.test\./.test(f) && !isHeavy(f, {}, read(f)) ? ", and is heavy only by its weight: add it to READERS in tools/changed.mjs" : ""}`));
+  assert.deepEqual(wrong([...new Set([...heavy, ...tools, ...programs])]), []);
+  // A refresh of the weights can lift another one over 10 s (step GP3f): the answer names it and says what to do.
+  assert.equal(wrong(["packages/mcp/test/mcp.test.ts"])[0].replace(/reads \S+,/, "reads it,"), "packages/mcp/test/mcp.test.ts reads it, and is heavy only by its weight: add it to READERS in tools/changed.mjs");
   // The tests that read documents today, found by reading every test (24 Dec 2026): the detector sees them and they are light.
   for (const f of ["tests/brand-files.test.ts", "tests/preflight.test.mjs", "tests/product-name.test.mjs", "tests/roadmap.test.mjs", "packages/cli/test/phase6.test.ts", "packages/mcp/test/mcp.test.ts"]) {
     assert.ok(light.includes(f), `${f} is light`);
     assert.ok(reads(f).length, `the detector sees ${f}`);
   }
+});
+
+test("the document readers that are light whatever they weigh read a document, and open no browser and build no app", () => {
+  for (const f of READERS) {
+    assert.equal(isHeavy(f, { [f]: 900 }, read(f)), false, `${f} is light at any weight`);
+    assert.match(read(f), /docs\/|\b[A-Z]+\.md\b/, `${f} reads a document, or it has no place on the list`);
+    // The file with the test helpers it imports. One that gets there through a program fails in the light job, which has no browser.
+    const texts = [f, ...importsOf(f, read(f)).filter((i) => /^(packages\/\w+\/test|tests)\//.test(i))].map(read).join("\n");
+    assert.doesNotMatch(texts, /playwright|chromium|renderCover|build\.mjs|npm run build/i, `${f} opens a browser or builds the app: it is heavy`);
+  }
+  assert.equal(isHeavy("packages/mcp/test/mcp.test.ts", { "packages/mcp/test/mcp.test.ts": 10 }, "// a time limit"), true, "any other file of 10 s is heavy");
+});
+
+test("a test file that opens a browser through the program it tests is heavy at any weight: the light job has no browser", () => {
+  // Found by running each file that only its weight kept heavy with no browser to be found (26 Dec 2026): a refresh of the weights had made solid-tools light.
+  for (const f of ["packages/cli/test/cli.test.ts", "packages/cli/test/drawn-changes.test.ts", "packages/cli/test/hardening.test.ts", "packages/cli/test/rules-held.test.ts", "packages/cli/test/shop-async.test.ts", "packages/cli/test/solid-files.test.ts",
+    "packages/cli/test/stuck-doors.test.ts", "packages/drawings/test/long-notes.test.ts", "packages/mcp/test/solid-tools.test.ts", "packages/server/test/shop.test.ts", "tests/compare-renders.test.mjs", "tests/desktop-shop-set.test.mjs"]) assert.equal(isHeavy(f, { [f]: 1 }, read(f)), true, f);
+});
+
+test("a quiet file is heavy by what it takes of the clock, as the groups count it: three go at once, so 26 s is under 10", () => {
+  const f = "packages/geom/test/a.test.ts", heavy = (seconds, source) => isHeavy(f, { [f]: seconds }, source);
+  assert.deepEqual([heavy(26, ""), heavy(27, "")], [false, true]);
+  assert.deepEqual([heavy(9, "// browser"), heavy(10, "// browser")], [false, true], "one that runs alone takes all its seconds");
+  assert.equal(isHeavy("packages/app/test/a.browser.test.ts", {}, ""), true);
+  // A fault behind these shows on a draft, not first in the merge line.
+  const { light } = testFiles();
+  for (const t of ["packages/brep/test/step-readback.test.ts", "packages/geom/test/case-checks.test.ts", "packages/core/test/flange-part.test.ts", "packages/drawings/test/tables.test.ts"]) assert.ok(light.includes(t), t);
 });
 
 // Two test files, a in job 1 and b in job 2.
@@ -342,6 +388,48 @@ test("a heavy test that starts or opens a changed file by its name is touched to
   assert.deepEqual(touched(["packages/p/src/size.ts"], heavy, {}, (f) => source[f] ?? "", 3), { run: [heavy[2]], left: [heavy[0]] });
 });
 
+test("a style sheet touches the heavy tests that open the screen it is for, told from what loads it", () => {
+  const { heavy } = testFiles(), opened = (...files) => touched(files, heavy, {}, read, Infinity).run;
+  const next = opened("packages/app/src/next/next.css"), make = opened("packages/app/src/next/make.css"), old = opened("packages/app/src/style.css");
+  // Every test of the new screen by its name, and those that open it under another name; make.css is reached through the panels.
+  const named = heavy.filter((f) => /\/next\.[\w-]+\.browser\.test\.ts$/.test(f)), both = ["errors.e54-screen", "errors.e58-kept", "errors.e62-rollback", "next.frame", "next.late", "next.look", "next.trips"].map((f) => `packages/app/test/${f}.browser.test.ts`);
+  assert.ok(named.length > 15);
+  assert.deepEqual([...next].sort(), [...new Set([...named, ...both])].sort());
+  assert.deepEqual([...make].sort(), [...next].sort());
+  for (const f of [...both, "packages/app/test/app.browser.test.ts", "packages/mcp/test/solid-three-ways.browser.test.ts"]) assert.ok(old.includes(f), f);
+  assert.deepEqual(old.filter((f) => next.includes(f)).sort(), [...both].sort(), "only what opens both screens is touched by both");
+  // Every heavy test that builds the app and starts a browser belongs to a screen.
+  assert.deepEqual(heavy.filter((f) => /\.browser\.test\.ts$/.test(f) && /buildApp|next\.\w+\.ts"/.test(read(f)) && !next.includes(f) && !old.includes(f)), []);
+  // A sheet nothing loads, as one that was deleted: both screens.
+  assert.deepEqual(opened("packages/app/src/gone.css").sort(), [...new Set([...next, ...old])].filter((f) => /\.browser\./.test(f)).sort());
+});
+
+test("a style sheet's tests take only the time that the tests of the other changed files leave", () => {
+  const heavy = ["own", "using", "naming", "short", "long"].map((n) => `packages/app/test/${n}.test.ts`), opens = 'import { chromium } from "playwright"; import "../build.mjs"; goto("?screen=new");';
+  const source = { "packages/app/src/main.tsx": 'import "./panel.tsx";', "packages/app/src/panel.tsx": 'import "./a.css";', "packages/app/src/index.html": '<link href="style.css">',
+    [heavy[0]]: opens, [heavy[1]]: 'import "../src/code.ts";', [heavy[2]]: '"code.ts"', [heavy[3]]: 'import "./helper.ts";', [heavy[4]]: opens, "packages/app/test/helper.ts": opens };
+  const weights = Object.fromEntries(heavy.map((f, i) => [f, [100, 90, 80, 10, 20][i]]));
+  const pick = (room, ...files) => touched([...files, "packages/app/src/a.css"], heavy, weights, (f) => source[f] ?? "", room);
+  assert.deepEqual(pick(300, heavy[0], "packages/app/src/code.ts"), { run: heavy, left: [] });
+  assert.deepEqual(pick(285, heavy[0], "packages/app/src/code.ts"), { run: heavy.slice(0, 4), left: [heavy[4]] });
+  assert.deepEqual(pick(270, heavy[0], "packages/app/src/code.ts"), { run: heavy.slice(0, 3), left: heavy.slice(3) });
+  assert.deepEqual(pick(35), { run: [heavy[3], heavy[4]], left: [heavy[0]] });
+});
+
+test("a changed tsconfig is settled before the line: the part and the light run check the types by every one of them, and a type error is red", () => {
+  const all = execFileSync("git", ["ls-files", "tsconfig*.json"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n").sort();
+  const loop = read(".github/workflows/test.yml").match(/for p in (.*); do npx tsc -p \$p; done/)[1];
+  assert.deepEqual(loop.split(" ").sort(), all, "a draft, and documents only");
+  // The part is one job, 1/1: the runner itself, with a tsc that writes down what it is asked and finds an error in one of them.
+  const tests = ["tests/a.test.mjs"], asked = path.join(os.tmpdir(), `ivaldi-tsc-${process.pid}.txt`);
+  const tsc = (bad) => (put) => put("node_modules/typescript/bin/tsc", `const p = process.argv.at(-1); require("node:fs").appendFileSync(${JSON.stringify(asked)}, p + "\\n"); process.exit(p === ${JSON.stringify(bad)} ? 2 : 0);`);
+  try {
+    assert.deepEqual(judged({}, tsc(), tests).ends, [0]);
+    assert.deepEqual(fs.readFileSync(asked, "utf8").trim().split("\n").sort(), all);
+    for (const bad of all) assert.deepEqual(judged({}, tsc(bad), tests).ends, [1], bad);
+  } finally { fs.rmSync(asked, { force: true }); }
+});
+
 test("an import means the same file to the choosing as to node, in every heavy test", () => {
   let seen = 0;
   for (const f of testFiles().heavy) for (const i of importsOf(f, read(f))) {
@@ -427,12 +515,12 @@ test("the workflow: the one check always runs and waits for every test job; a lo
   assert.ok(job("quick").includes("if grep -E '^﹣' run.log | grep -v 'design agent folder'; then echo \"A skip that is not the design agent folder\"; exit 1; fi\n"), "any other skip is red");
   assert.match(yml.split(/^jobs:/m)[0], /permissions:\n  contents: read\nconcurrency/, "only the pick and lost jobs may read runs");
   assert.match(job("pick"), /permissions:\n      contents: read\n      actions: read\n/);
-  // The workflow's own expressions, as in the test of the groups below: one job for a part, six for any other answer, none too.
+  // The workflow's own expressions, as in the test of the groups below: one job for a part, eight for any other answer, none too.
   const says = (text, run) => new Function("needs", "matrix", "fromJSON", `return ${text}`)({ pick: { outputs: { run } } }, { shard: 1 }, JSON.parse);
   const [matrix, by] = [/shard: \$\{\{ (.*) \}\}\n/, /IVALDI_SHARD: \$\{\{ matrix\.shard \}\}\/\$\{\{ (.*) \}\}\n/].map((r) => job("test").match(r)[1]);
   assert.deepEqual([says(matrix, "part"), says(by, "part")], [[1], 1]);
   const shards = says(matrix, "all");
-  for (const run of ["all", undefined, ""]) assert.deepEqual([says(matrix, run), says(by, run)], [[1, 2, 3, 4, 5, 6], 6], "the jobs and the number they divide by agree");
+  for (const run of ["all", undefined, ""]) assert.deepEqual([says(matrix, run), says(by, run)], [[1, 2, 3, 4, 5, 6, 7, 8], 8], "the jobs and the number they divide by agree");
   assert.ok(job("test").includes("IVALDI_ONLY: ${{ needs.pick.outputs.part }}\n"));
   assert.ok(job("test").includes('IVALDI_QUIET_CONCURRENCY: "3"\n'), "the quiet files go three at once");
   for (const [i, n] of shards.entries()) assert.ok(job("test").includes(`      ran${n}: \${{ steps.ran.outputs.ran${i + 1} }}\n`), `job ${n} can say what it ran`);
@@ -467,19 +555,79 @@ test("a test job is green only when its run ended well and at least one test pas
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("Windows: every job on a Windows machine is skipped for documents, drafts and a change it cannot feel only", () => {
+test("Windows: every job on a Windows machine is skipped for documents, drafts, a change it cannot feel and what the merge run passed only", () => {
   const yml = read(".github/workflows/windows-desktop.yml");
   assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review, labeled\]/, "marking a draft ready starts it");
   assert.match(yml, /DRAFT: \$\{\{ github\.event\.pull_request\.draft \}\}\n\s+FULL: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'full'\) \}\}\n\s+run: node tools\/changed\.mjs\n/);
   const jobs = yml.split(/^jobs:\n/m)[1].split(/^(?=  [\w-]+:\n)/m).filter((j) => j.includes("runs-on: windows"));
-  assert.ok(jobs.length >= 3);
+  // Main skips these three by name when the merge run passed them (step GP3f): a job added, renamed or given another name on the page changes WINDOWS_JOBS too.
+  assert.deepEqual(jobs.map((j) => j.match(/^  ([\w-]+):/)[1]), WINDOWS_JOBS);
+  for (const j of jobs) assert.doesNotMatch(j, /^    (name|strategy):/m, "GitHub shows the job under its own name");
+  const pick = yml.split(/^jobs:\n/m)[1].split(/^  package:\n/m)[0];
+  assert.match(yml.split(/^jobs:/m)[0], /permissions:\n  contents: read\nconcurrency/, "only the pick job may read runs");
+  assert.match(pick, /permissions:\n      contents: read\n      actions: read\n/);
+  assert.equal(yml.match(/actions: read/g).length, 1);
+  assert.match(pick, /GH_TOKEN: \$\{\{ github\.token \}\}\n\s+INSTALLER: &installer ivaldi-installer-[0-9a-f]{40}\n/);
+  // The key it looks for is the key the jobs restore and save under.
+  assert.equal(yml.match(/^ +key: (.*)$/gm).filter((k) => k.endsWith("key: *installer")).length, 2);
+  assert.ok(pick.includes(`ivaldi-installer-${yml.match(/BEFORE: (\w+)/)[1]}\n`), "the commit people have");
+  // Which jobs start, by the workflow's own words: main's copy gone starts the build that saves it, and update after it.
+  const starts = (j, windows, run = "all") => new Function("needs", "cancelled", `return ${j.match(/\n    if: \$\{\{ (.*) \}\}\n/)[1]}`)({ pick: { outputs: { run, windows } } }, () => false);
+  for (const [windows, want] of [["yes", [true, true]], [undefined, [true, true]], ["", [true, true]], ["save", [false, true]], ["passed", [false, false]], ["no", [false, false]]]) assert.deepEqual(jobs.slice(0, 2).map((j) => starts(j, windows)), want, String(windows));
+  for (const run of ["docs", "quick"]) assert.deepEqual(jobs.slice(0, 2).map((j) => starts(j, "yes", run)), [false, false], run);
   // It tests what this very run built: by name, with no other run named.
   const update = jobs.find((j) => j.startsWith("  update:")), taken = update.match(/uses: actions\/download-artifact@\S+.*\n        with:\n((?: {10}.*\n)+)/)[1];
   assert.equal(taken, "          name: update-test-installers\n          path: out\n");
   assert.match(jobs.find((j) => j.startsWith("  update-build:")), /upload-artifact@.*\n        with:\n          name: update-test-installers\n/);
   // The update test needs its build, so it is skipped with it.
   assert.match(jobs.find((j) => j.startsWith("  update:")), /^  update:\n    needs: update-build\n    runs-on/);
-  for (const j of jobs.filter((j) => !j.startsWith("  update:"))) assert.ok(j.includes("needs: pick\n    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' }}\n"), j.split("\n")[0]);
+  for (const j of jobs.filter((j) => !j.startsWith("  update:"))) assert.ok(j.includes("needs: pick\n    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' && needs.pick.outputs.windows != 'passed'"), j.split("\n")[0]);
+});
+
+test("Windows on main: skipped only when the merge run passed all three jobs on that exact commit, and main still has the installer people have", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-windows-")), out = path.join(dir, "out.txt"), sum = path.join(dir, "sum.txt");
+  const three = ["package", "update-build", "update"].map((name) => ({ name, status: "completed", conclusion: "success" }));
+  const key = "ivaldi-installer-abc", main = { key, ref: "refs/heads/main" };
+  try {
+    /** What pick says when GitHub answers so; an answer that is a text goes out as it is, and null is no answer. */
+    const pick = ({ runs = [{ id: 7, event: "merge_group", head_sha: "abc" }], jobs = three, caches = [main], env = {} } = {}) => {
+      const text = (key, x) => (x === null ? "exit 1" : `cat <<'END'\n${typeof x === "string" ? x : JSON.stringify({ [key]: x })}\nEND`);
+      fs.writeFileSync(path.join(dir, "gh"), `#!/bin/bash
+case "$2" in
+  "repos/o/r/actions/workflows/windows-desktop.yml/runs?event=merge_group&head_sha=abc") ${text("workflow_runs", runs)}
+;;
+  "repos/o/r/actions/runs/7/jobs?per_page=100") ${text("jobs", jobs)}
+;;
+  "repos/o/r/actions/caches?ref=refs/heads/main&key=${key}") ${text("actions_caches", caches)}
+;;
+  *) echo "asked for $2" >&2; exit 1;;
+esac
+`, { mode: 0o755 });
+      for (const f of [out, sum]) fs.rmSync(f, { force: true });
+      const r = spawnSync(process.execPath, ["tools/changed.mjs"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_EVENT_NAME: "push", GITHUB_SHA: "abc", GITHUB_REPOSITORY: "o/r",
+        GITHUB_SERVER_URL: "https://github.example", GH_TOKEN: "t", INSTALLER: key, DRAFT: "", FULL: "false", GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: sum, ...env } });
+      assert.equal(r.status, 0, r.stderr);
+      return { windows: fs.readFileSync(out, "utf8").match(/^windows=(.*)$/m)[1], sum: fs.existsSync(sum) ? fs.readFileSync(sum, "utf8") : "" };
+    };
+    const skipped = pick();
+    assert.equal(skipped.windows, "passed");
+    assert.match(skipped.sum, /ivaldi-cad-windows-x64-setup and ivaldi-cad-test-windows-x64-setup.*https:\/\/github\.example\/o\/r\/actions\/runs\/7\b/, "the page says which run holds the installers");
+    for (const [i, { name }] of three.entries()) {
+      for (const bad of [{ conclusion: "failure" }, { conclusion: "cancelled" }, { conclusion: "skipped" }, { conclusion: "timed_out" }, { status: "in_progress", conclusion: null }]) assert.equal(pick({ jobs: three.with(i, { name, ...bad }) }).windows, "yes", `${name} ${bad.conclusion}`);
+      assert.equal(pick({ jobs: three.toSpliced(i, 1) }).windows, "yes", `no ${name}`);
+      assert.equal(pick({ jobs: [...three, { name, conclusion: "failure" }] }).windows, "yes", `a second ${name}, red`);
+    }
+    for (const runs of [[], [{ id: 7, event: "merge_group", head_sha: "def" }], [{ id: 7, event: "pull_request", head_sha: "abc" }]]) assert.equal(pick({ runs }).windows, "yes", "no merge run of this commit");
+    // No answer, one cut off, and one that is something else.
+    for (const what of ["runs", "jobs", "caches"]) for (const answer of [null, "", '{"jobs":[{"name":"pack', "{}", "<html>"]) assert.equal(pick({ [what]: answer }).windows, "yes", `${what}: ${answer}`);
+    // GitHub finds a cache by the start of its key.
+    for (const caches of [[], [{ ...main, ref: "refs/heads/gh-readonly-queue/main/pr-1-a" }], [{ ...main, key: `${key}d` }]]) {
+      const r = pick({ caches });
+      assert.equal(r.windows, "save", "main's copy is gone");
+      assert.match(r.sum, /actions\/runs\/7\b/);
+    }
+    for (const env of [{ GITHUB_EVENT_NAME: "workflow_dispatch" }, { GITHUB_EVENT_NAME: "merge_group" }, { FULL: "true" }, { GH_TOKEN: "" }]) assert.equal(pick({ env }).windows, "yes", JSON.stringify(env));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("a change Windows can feel starts its jobs on a pull request, and so does anything not known; the line and main always do", () => {
@@ -503,7 +651,7 @@ test("a change Windows can feel starts its jobs on a pull request, and so does a
   const reached = [...code, ...code.filter((f) => /^(packages\/desktop|tests)\/.*\.mjs$/.test(f)).flatMap((f) => importsOf(f, read(f))).filter((f) => files.includes(f))];
   assert.ok(["packages/server/src/journal.ts", "packages/app/build.mjs", "packages/core/src/index.ts"].every((f) => reached.includes(f)));
   assert.deepEqual([...new Set(reached)].filter((f) => !isFeltOnWindows(f)), []);
-  // The Windows jobs build the app: what build.mjs opens by name. And edge.mjs changes which browser render.ts starts.
+  // The Windows jobs build the app: what build.mjs opens by name. And render.ts picks the browser: Edge, in the installed program.
   const opened = [...read("packages/app/build.mjs").matchAll(/"([\w./-]+\.\w+)"/g)].flatMap(([, f]) => [`packages/app/${f}`, `packages/app/src/${f}`, `tools/fonts/${f}`]).filter((f) => files.includes(f));
   assert.ok(["main.tsx", "worker.ts", "index.html", "style.css", "favicon.svg"].every((f) => opened.includes(`packages/app/src/${f}`)), opened.join(", "));
   assert.deepEqual([...opened, "packages/drawings/src/render.ts"].filter((f) => !isFeltOnWindows(f)), []);
