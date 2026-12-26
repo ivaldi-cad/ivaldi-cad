@@ -19,8 +19,8 @@ export function sieve(nx: number, ny: number) {
   return basicFaceExtrusion(makeFace(plan.outerWire(), holes), new Vector([0, 0, 1]));
 }
 /** The step that names a file with these bodies in it, its copy kept. */
-export async function bought(name: string, bodies: Bodies, more: Partial<DrawnBought> = {}, unit?: "in" | "mm"): Promise<DrawnBought> {
-  const bytes = await stepBytes(bodies, unit);
+export const bought = async (name: string, bodies: Bodies, more: Partial<DrawnBought> = {}, unit?: "in" | "mm"): Promise<DrawnBought> => written(name, await stepBytes(bodies, unit), more);
+export function written(name: string, bytes: Uint8Array, more: Partial<DrawnBought> = {}): DrawnBought {
   keep(bytes, "step");
   return { kind: "bought", name, file: { name: "part.step", sha256: fingerprint(bytes) }, ...more };
 }

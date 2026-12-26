@@ -9,17 +9,17 @@ import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Vec3 } from "@gerarden-cad/core";
-import { makeCylinder } from "replicad";
-import { initKernel } from "@gerarden-cad/brep";
+import { assembleWire, genericSweep, getOC, loft, makeBSplineApproximation, makeCircle, makeCylinder, makePolygon, type Shape3D } from "replicad";
+import { initKernel, openStep, placeStep } from "@gerarden-cad/brep";
 import * as drawn from "../../brep/test/skin.ts";
-import { block, open, roundParts, stepText } from "../../brep/test/outside-files.ts";
+import { block, open, roundParts, stepBytes, stepText } from "../../brep/test/outside-files.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-faces-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { at, close, design, disc, less, look, named, post, wall } = await import("./ask-faces.ts");
-const { bought, drilled, faced, facing, none, sieve, whole } = await import("./ask-bought.ts");
-const { fingerprint, keep, keptAt } = await import("../src/kept.ts");
+const { bought, drilled, faced, facing, none, sieve, whole, written } = await import("./ask-bought.ts");
+const { keptAt } = await import("../src/kept.ts");
 const { start } = await import("../src/server.ts");
 let server: http.Server, base = "";
 before(async () => { await initKernel(); server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
@@ -98,14 +98,93 @@ test("E04: a file with a loose surface beside a sound body: the body's faces are
   assert.equal(Object.keys(whole(s!)).length, 6);
 });
 
-test("E04: a file with one corner 1/2 in off its faces: no face is sent with triangles that do not lie on it", async () => {
-  const text = await stepText([{ shape: block(0, 0, 0, 4, 4, 2) }]), off = text.replace(/CARTESIAN_POINT\('',\(4(\.0*)?,4(\.0*)?,2(\.0*)?\)\)/, "CARTESIAN_POINT('',(4.5,4.,2.))");
-  assert.notEqual(off, text);
-  const bytes = new Uint8Array(Buffer.from(off, "latin1"));
-  keep(bytes, "step");
-  const { solids: [s] } = await faced(base, [{ kind: "bought", name: "Caster", file: { name: "part.step", sha256: fingerprint(bytes) } }]);
-  assert.equal(s!.mesh.indices.length / 3, 12);
-  none(s!, "The file of Caster has a fault (its corners do not meet), so its faces cannot be trusted and none of them can be picked.");
+/** The text of a file with some of its numbers changed: what each line of text was, and is. */
+const changed = (text: string, ...swaps: [RegExp | string, string][]) => swaps.reduce((t, [was, is]) => { const now = t.replaceAll(was, is); assert.notEqual(now, t, `${was} is in the file`); return now; }, text);
+/** How far off its faces the modeller says the loosest corner or edge of a file's bodies is, in inches, where the design puts them. */
+async function looseness(bytes: Uint8Array, to: Parameters<typeof placeStep>[1]): Promise<number> {
+  const { TopExp_Explorer, TopAbs_ShapeEnum: kind, TopoDS, BRep_Tool } = getOC();
+  let most = 0;
+  for (const s of placeStep(await openStep(bytes, "part.step"), to).shapes) {
+    for (const at = new TopExp_Explorer(s.wrapped, kind.TopAbs_VERTEX, kind.TopAbs_SHAPE); at.More(); at.Next()) most = Math.max(most, BRep_Tool.Tolerance(TopoDS.Vertex(at.Current())));
+    for (const at = new TopExp_Explorer(s.wrapped, kind.TopAbs_EDGE, kind.TopAbs_SHAPE); at.More(); at.Next()) most = Math.max(most, BRep_Tool.Tolerance(TopoDS.Edge(at.Current())));
+  }
+  return most;
+}
+const point = (x: number, y: number, z: number) => `CARTESIAN_POINT('',(${[x, y, z].map((v) => (Number.isInteger(v) ? `${v}.` : v)).join(",")}))`;
+const plain = () => stepText([{ shape: block(0, 0, 0, 4, 4, 2) }]);
+
+test("E04: corners, edges or faces that do not meet by over 0.01 in, on a flat face or a round one: no face is sent, and the reason is", async () => {
+  // How loose each is, by hand: how far the one place, circle or face was moved from where the others still have it.
+  const files: [string, string, number][] = [
+    ["a corner of a block, 1/2 in along", changed(await plain(), [point(4, 4, 2), point(4.5, 4, 2)]), 0.5],
+    ["the same in millimetres", changed(await stepText([{ shape: block(0, 0, 0, 4, 4, 2) }], "mm"), [/\(101\.6,101\.6,50\.8\)/g, "(114.3,101.6,50.8)"]), 0.5],
+    ["the seam of a hole, 1/2 in out along the top", changed(await stepText([{ shape: drilled() }]), [point(1.25, 1, 1), point(1.75, 1, 1)]), 0.5],
+    ["the seam of a round bar 2 in across, 1/2 in out along its end", changed(await stepText([{ shape: makeCylinder(1, 2) }]), [/\(1\.,[^,()]*,2\.\)/g, "(1.5,0.,2.)"]), 0.5],
+    ["the wall of a round bar, 2.6 in across between ends of 2", changed(await stepText([{ shape: makeCylinder(1, 2) }]), [/(CYLINDRICAL_SURFACE\('',#\d+,)1\.\)/g, "$11.3)"]), 0.3],
+    ["one body of two", changed(await stepText([{ shape: block(9, 0, 0, 1, 1, 1) }, { shape: block(0, 0, 0, 4, 4, 2) }]), [point(4, 4, 2), point(4.5, 4, 2)]), 0.5],
+    ["a corner 0.011 in off", changed(await plain(), [point(4, 4, 2), point(4.011, 4, 2)]), 0.011]];
+  const said: [string, string | undefined][] = [];
+  for (const [what, text, off] of files) {
+    const bytes = new Uint8Array(Buffer.from(text, "latin1")), place = { turn: [10, 20, 30], at: [100, -5, 5] } as { turn: Vec3; at: Vec3 };
+    close(await looseness(bytes, place), off, `${what}: how loose,`);
+    const { solids: [s] } = await faced(base, [written("Caster", bytes, place)]);
+    assert.ok(s!.mesh.indices.length && !s!.unbuilt, what);
+    if (s!.noFaces) none(s!, s!.noFaces);
+    said.push([what, s!.noFaces]);
+  }
+  assert.deepEqual(said, files.map(([what]) => [what, "The file of Caster has a fault (its corners and edges do not lie on its faces), so its faces cannot be trusted and none of them can be picked."]));
+});
+
+test("E04: a file a few thousandths off, or a sound one far from everything, keeps its faces", async () => {
+  const both = (z: number): [string, string][] => [[point(4, 4, z), point(4.003, 4, z)], [point(4, 0, z), point(3.997, 0, z)]];
+  const far = block(0, 0, 0, 4, 4, 2).translate(140000.007, 0, 0);
+  // Two corners of one side 0.003 out and two 0.003 in are 0.006 from each other, which is how loose the modeller makes them.
+  const files: [string, string, number][] = [["0.009 in off", changed(await plain(), [point(4, 4, 2), point(4.009, 4, 2)]), 0.009],
+    ["0.003 in out and 0.003 in", changed(await plain(), ...both(0), ...both(2)), 0.006], ["at its own place, 140000.007 along", await stepText([{ shape: far }]), 0]];
+  const said: unknown[] = [];
+  for (const [what, text, off] of files) {
+    const bytes = new Uint8Array(Buffer.from(text, "latin1"));
+    close(await looseness(bytes, {}), off, `${what}: how loose,`);
+    const { solids: [s] } = await faced(base, [written("Caster", bytes)]);
+    said.push([what, s!.noFaces, s!.faces?.length, s!.edges?.length]);
+    // Where the file's edges end at two places a hair apart, both are sent as corners: each near one of the block's eight, and none of those without.
+    const x0 = what.startsWith("at") ? 140000.007 : 0, eight = [0, 4].flatMap((x) => [0, 4].flatMap((y) => [0, 2].map((z): Vec3 => [x0 + x, y, z]))), near = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) <= 0.01;
+    if (s!.corners) assert.ok(s!.corners.every((c) => eight.some((p) => near(p, c.at))) && eight.every((p) => s!.corners!.some((c) => near(p, c.at))), `${what}: ${JSON.stringify(s!.corners)}`);
+    if (s!.corners) assert.equal(new Set(s!.corners.map((c) => c.name)).size, s!.corners.length, what);
+    if (s!.faces && what.startsWith("at")) at([facing(s!, [-1, 0, 0], -140000.007).at[0]], [140000.007], "its left side");
+  }
+  assert.deepEqual(said, files.map(([what]) => [what, undefined, 6, 12]));
+});
+
+test("sound files, as the modeller has them: a swept bar, a loft and rounds on a crossing of two bars are each under 0.00001 in loose, and have their faces", async () => {
+  const ring = (r: number, at: Vec3, way: Vec3) => assembleWire([makeCircle(r, at, way)]);
+  const shapes: Shape3D[] = [makeCylinder(1, 6).fuse(makeCylinder(0.7, 6, [0, 0, 3], [0.3, 1, 0.2])).fillet(0.1) as Shape3D,
+    genericSweep(ring(0.25, [0, 0, 0], [0, 0, 1]), assembleWire([makeBSplineApproximation([[0, 0, 0], [0, 0.5, 3], [1, 2, 5], [4, 3, 6]])]), {}) as Shape3D,
+    loft([ring(1, [0, 0, 0], [0, 0, 1]), makePolygon([[-1, -1, 3], [1, -1, 3], [1, 1, 3], [-1, 1, 3]]).outerWire()]) as Shape3D];
+  for (const [i, shape] of shapes.entries()) {
+    const bytes = await stepBytes([{ shape }]), loose = await looseness(bytes, {});
+    assert.ok(loose < 1e-5, `file ${i + 1} is ${loose} in loose`);
+    assert.equal((await faced(base, [written("Part", bytes)])).solids[0]!.noFaces, undefined, `file ${i + 1}`);
+  }
+});
+
+test("two bodies turned about all three axes: each face is where its own body is", async () => {
+  // 90 about X takes x, y, z to x, -z, y; 180 about Y that to -x, -z, -y; 270 about Z that to -z, x, -y. So 2 x 3 x 1 at 0 goes to
+  // -1, 0, -3 and is 1 x 2 x 3, and 1 x 1 x 4 at 5, 0, 0 goes to -4, 5, -1 and is 4 x 1 x 1. The part's corner is -4, 0, -3, and goes to 10, -20, 30.
+  const { solids: [s] } = await faced(base, [await bought("Caster", [{ shape: block(0, 0, 0, 2, 3, 1) }, { shape: block(5, 0, 0, 1, 1, 4) }], { turn: [90, 180, 270], at: [10, -20, 30] })]), area = whole(s!);
+  for (const [n, corner, size] of [[1, [13, -20, 30], [1, 2, 3]], [2, [10, -15, 32], [4, 1, 1]]] as [number, Vec3, Vec3][]) {
+    const own = { ...s!, faces: s!.faces!.filter((f) => f.name.startsWith(`body ${n} `)) };
+    for (const [way, out, a] of six(corner, size)) close(area[facing(own, way, out).name]!, a, `body ${n}, the face along ${way}, sq in,`);
+  }
+});
+
+test("rolled back with the marker: a bought part before it has its faces, and one after it is not sent", async () => {
+  const drawnList = [await bought("Foot", [{ shape: drilled() }]), ...drawn.block(), await bought("Cap", [{ shape: block(0, 0, 0, 1, 1, 1) }], { at: [20, 0, 0] })];
+  for (const [marker, want] of [[4, ["Block", "Foot", "Cap"]], [3, ["Block", "Foot"]], [1, ["Foot"]], [0, []]] as const) {
+    const { solids } = await faced(base, drawnList, { marker });
+    assert.deepEqual(solids.map((s) => s.name), want, `marker ${marker}`);
+    if (marker) assert.equal(Object.keys(whole(named(solids, "Foot"))).length, 7);
+  }
 });
 
 test("the same body twice in one file, and the same file at two places in one design: each face is where its own body is", async () => {
@@ -175,11 +254,11 @@ test("a round hole across a round bar: where they cross is sent as a curve, with
   }
 });
 
-test("200 holes in one part: 206 faces, each hole where the file has it", async () => {
-  // 21 x 11 x 1, 20 across by 10 deep, 1 in apart, 1/4 in each.
-  const { solids: [s] } = await faced(base, [await bought("Sieve", [{ shape: sieve(20, 10) }])]), area = whole(s!), spots = Array.from({ length: 200 }, (_, i) => `${1 + (i % 20)},${1 + Math.floor(i / 20)}`);
-  assert.equal(s!.faces!.length, 206);
-  const [top, by] = [231 - 200 * disc(0.25), 0.007 * 200 * disc(0.25)];
+test("60 holes in one part: 66 faces, each hole where the file has it", async () => {
+  // 11 x 7 x 1, 10 across by 6 deep, 1 in apart, 1/4 in each.
+  const { solids: [s] } = await faced(base, [await bought("Sieve", [{ shape: sieve(10, 6) }])]), area = whole(s!), spots = Array.from({ length: 60 }, (_, i) => `${1 + (i % 10)},${1 + Math.floor(i / 10)}`);
+  assert.equal(s!.faces!.length, 66);
+  const [top, by] = [77 - 60 * disc(0.25), 0.007 * 60 * disc(0.25)];
   close(area[facing(s!, [0, 0, 1], 1).name]!, top, "the top, sq in,", by);
   assert.deepEqual(s!.faces!.flatMap((f) => (f.kind === "cylinder" ? [f.centre.slice(0, 2).map((x) => Math.round(x * 1e6) / 1e6).join()] : [])).sort(), spots.sort());
 });

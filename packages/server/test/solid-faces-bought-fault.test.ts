@@ -9,12 +9,13 @@ import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
 
-const fault: { how?: "fails" | "miscounts"; met: number } = (globalThis as { bodyFault?: { met: number } }).bodyFault = { met: 0 };
+type How = "fails" | "miscounts" | "throws later" | "refuses later";
+const fault: { how?: How | undefined; met: number; refusal?: () => Error } = (globalThis as { bodyFault?: { met: number } }).bodyFault = { met: 0 };
 registerHooks({
   load(url, context, next) {
     const r = next(url, context);
     if (!url.endsWith("/packages/brep/src/faces.ts")) return r;
-    const was = String(r.source), now = was.replace("export function facesOf(", `export function facesOf(...a) { const f = globalThis.bodyFault, s = facesOfReal(...a); if (!f.how || a[0].nth !== 2) return s; f.met++; if (f.how === "fails") throw new Error("made up failure"); s.own.pop(); return s; }\nfunction facesOfReal(`);
+    const was = String(r.source), now = was.replace("export function facesOf(", `export function facesOf(...a) { const f = globalThis.bodyFault, s = facesOfReal(...a); if (!f.how || a[0].nth !== 2) return s; f.met++; if (f.how === "fails") throw new Error("made up failure"); if (f.how === "miscounts") s.own.pop(); else s.edges = { [Symbol.iterator]() { throw f.how === "refuses later" ? f.refusal() : new Error("made up failure"); } }; return s; }\nfunction facesOfReal(`);
     assert.notEqual(now, was, "facesOf is not in faces.ts any more");
     return { ...r, source: now };
   },
@@ -23,6 +24,9 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-fault-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { block } = await import("../../brep/test/outside-files.ts"); // it loads faces.ts, so after the fault is in place
+const { getOC } = await import("replicad");
+const { Refusal } = await import("@gerarden-cad/core");
+fault.refusal = () => new Refusal("made up refusal");
 const { initKernel } = await import("@gerarden-cad/brep");
 const { design, named, post } = await import("./ask-faces.ts");
 const { bought, whole } = await import("./ask-bought.ts");
@@ -33,15 +37,26 @@ let server: http.Server, base = "";
 before(async () => { await initKernel(); server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
-test("one body of two cannot be read, or its numbers do not add up: the part has none of its faces, says so, and all else is as it was", async (t) => {
+test("one body of two cannot be read, its numbers do not add up, or anything after that throws: the part has none of its faces, says so, and all else is as it was", async (t) => {
   t.mock.method(console, "error", () => {});
   const o = { design: design([await bought("Caster", [{ shape: block(0, 0, 0, 2, 3, 1) }, { shape: block(5, 0, 0, 1, 1, 4) }]), await bought("Foot", [{ shape: block(0, 0, 0, 1, 1, 1) }], { at: [0, 20, 0] })]) }, plain = (await post(base, o)).json;
-  for (const how of ["fails", "miscounts"] as const) {
+  const lost: string[] = [];
+  for (const how of ["fails", "miscounts", "throws later", "refuses later"] as const) {
     fault.how = how; fault.met = 0;
     const { status, json } = await post(base, { ...o, faces: true });
-    assert.deepEqual([status, fault.met], [200, 1], json.refusal);
+    assert.equal(fault.met, 1, how);
+    if (status !== 200 || named(json.solids, "Caster").unbuilt) { lost.push(`${how}: ${json.refusal ?? named(json.solids, "Caster").unbuilt}`); continue; }
     assert.deepEqual(named(json.solids, "Caster"), { ...named(plain.solids, "Caster"), noFaces: "The faces of Caster could not be read, so none of them can be picked. Nothing else about it is changed by that." });
     assert.deepEqual(json.checks, plain.checks);
     assert.equal(Object.keys(whole(named(json.solids, "Foot"))).length, 6);
   }
+  assert.deepEqual(lost, []);
+});
+
+test("the modeller gives no number for how loose a part is: it has no faces, and says why", async (t) => {
+  fault.how = undefined;
+  const o = { design: design([await bought("Foot", [{ shape: block(0, 0, 0, 1, 1, 1) }])]), faces: true };
+  assert.equal(Object.keys(whole((await post(base, o)).json.solids[0]!)).length, 6);
+  t.mock.method(getOC().BRep_Tool, "Tolerance", () => NaN);
+  assert.match((await post(base, o)).json.solids[0]!.noFaces ?? "its faces were sent", /^The file of Foot has a fault/);
 });
