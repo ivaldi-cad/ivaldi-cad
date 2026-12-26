@@ -5,7 +5,7 @@
 // Step 2.37: in the server this runs on threads beside the program (modeller.ts), so nobody waits behind a long check.
 // Step 2.9g: and, only when asked, the faces, edges and corners of each with the triangles of each face.
 import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, resolveSizes, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, waitsWords, walk, type Box, type Design, type DrawnStep, type SolidMeasure, type StepInfo } from "@gerarden-cad/core";
-import type { Shape3D } from "replicad";
+import type { Shape3D, ShapeMesh } from "replicad";
 import type { BuiltSolid, PartFace, Skin } from "@gerarden-cad/brep/faces";
 import type { Modelled } from "./solid-checks.ts";
 import { activeRules } from "@gerarden-cad/core/rules/active";
@@ -156,13 +156,24 @@ function meshOf(shapes: readonly Shape3D[]): { positions: number[]; indices: num
   return { positions, indices };
 }
 
-/** The skin of one part, each face with its triangles: the mesh comes in groups, one for each of the body's own faces in turn. It is all there or not at all, and nothing else of the answer hangs on it. */
-function skinOf(facesOf: typeof import("@gerarden-cad/brep/faces").facesOf, name: string, part: BuiltSolid, mesh: { faceGroups: { start: number; count: number }[] } | undefined, drawn: readonly DrawnStep[]): SentSkin | { noFaces: string } {
+/**
+ * The skin of one part, each face with its triangles. The mesh comes in groups that say which of the body's own faces each is of,
+ * by its number: it leaves out a face with no triangles and gives one it meets twice two groups, so their order says nothing. It is
+ * all there or not at all, and nothing else of the answer hangs on it.
+ */
+function skinOf(facesOf: typeof import("@gerarden-cad/brep/faces").facesOf, name: string, part: BuiltSolid, mesh: ShapeMesh | undefined, drawn: readonly DrawnStep[]): SentSkin | { noFaces: string } {
   if (!mesh) return { noFaces: `${name} is not built, so it has no faces yet.` };
   try {
-    const { own, faces, ...rest } = facesOf(part, drawn), runs = faces.map((): [number, number][] => []);
-    if (mesh.faceGroups.length !== own.length) throw new Error(`the mesh has ${mesh.faceGroups.length} faces and the body ${own.length}`);
-    mesh.faceGroups.forEach(({ start, count }, i) => { runs[own[i]!]!.push([start / 3, count / 3]); }); // CAD: three corners a triangle
+    const { own, ids, faces, ...rest } = facesOf(part, drawn), runs = faces.map((): [number, number][] => []), at = new Map(ids.map((id, i) => [id, own[i]!]));
+    if (at.size !== ids.length) throw new Error("two of its faces have one number");
+    let next = 0; // every triangle once, and whole
+    for (const { start, count, faceId } of [...mesh.faceGroups].sort((a, b) => a.start - b.start)) {
+      const face = at.get(faceId);
+      if (face === undefined || start !== next || count % 3) throw new Error(`the mesh has a group ${faceId} of ${count} from ${start}, after ${next}`); // CAD: three corners a triangle
+      runs[face]!.push([start / 3, count / 3]); // CAD: three corners a triangle
+      next += count;
+    }
+    if (next !== mesh.triangles.length) throw new Error(`the mesh has ${mesh.triangles.length} corners of triangles and its groups ${next}`);
     return { faces: faces.map((f, i) => ({ ...f, triangles: runs[i]! })), ...rest };
   } catch (e) {
     console.error(`Ivaldi CAD server: the faces of ${name} could not be read: ${(e as Error)?.message ?? String(e)}`);

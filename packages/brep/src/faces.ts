@@ -149,7 +149,7 @@ function named(raw: RawFace[], rawEdges: RawEdge[], onePlace = false): [Skin, nu
   const rank = new Map(ids.map((i, k) => [i, k])), beside = new Map(ids.map((i) => [i, new Set<number>()])), edgeAt = new Map<number, Vec3>();
   for (const { sides: [i, j], a } of edges) { beside.get(i)!.add(j); beside.get(j)!.add(i); for (const k of [i, j]) if (!edgeAt.has(k)) edgeAt.set(k, a); }
   const inOrder = (list: Iterable<number>) => [...new Set(list)].sort((i, j) => rank.get(i)! - rank.get(j)!);
-  const spot = (i: number): Vec3 => { const { surface: s } = first.get(i)!; return edgeAt.get(i) ?? ("centre" in s ? s.centre : [0, 0, 0]); };
+  const spot = (i: number): Vec3 => { const { surface: s } = first.get(i)!; return edgeAt.get(i) ?? ("centre" in s ? s.centre : s.kind === "flat" ? s.at : [0, 0, 0]); };
   const told = tellApart(ids.map((i) => { const f = first.get(i)!; return { base: f.label, sure: f.sure, loose: f.loose, beside: inOrder(beside.get(i)!).map((j) => { const { label: name, loose, sure } = first.get(j)!; return { name, ...flag(loose || !sure) }; }) }; }));
   const called = new Map(ids.map((i, k) => [i, told[k]!]));
   const faces = ids.map((i): PartFace => { const { surface: s } = first.get(i)!; return { ...called.get(i)!, ...(s.kind === "flat" ? { ...s, at: spot(i) } : s) }; });
@@ -487,12 +487,12 @@ const ROUND = { CYLINDRE: "cylinder", CONE: "cone", SPHERE: "sphere", TORUS: "to
 /**
  * The faces, edges and corners of a finished solid. drawn: the design's list, so a face has the name its sketch gives the line
  * that made it; without it an outline's lines are numbered, which only a change of the outline itself can shift.
- * own: for each of the body's own faces in turn, which of these it is a piece of, by its place in faces.
+ * own: for each of the body's own faces in turn, which of these it is a piece of, by its place in faces. ids: the modeller's own number for each, which its triangles go by.
  * shortcut: a loft's and a sweep's own faces, and the small flat ones the fold makes a round corner relief of, are found but only
  * numbered, name them when one can be drawn on.
  */
-export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Skin & { own: number[] } {
-  if (!part.body) return { faces: [], edges: [], curves: [], corners: [], own: [] };
+export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Skin & { own: number[]; ids: number[] } {
+  if (!part.body) return { faces: [], edges: [], curves: [], corners: [], own: [], ids: [] };
   const place = part.bent?.place, room = (v: Vec3) => (place ? toWorld(place, v) : v), way = (v: Vec3) => add(room(v), room([0, 0, 0]), -1);
   const { made, dress, unknown } = part.bent ? { made: bentSurfaces(part.bent, drawn), dress: [], unknown: false } : surfacesOf(part, drawn), on = lookup(made), solid = part.body.faces;
   type Kept = Omit<RawEdge, "sides"> & { middle: Vec3; shape: { isSame(o: never): boolean }; sides: Set<number> };
@@ -537,7 +537,7 @@ export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Ski
   // Nor is a hair the fold of a bent plate leaves, whose ends and middle are one place.
   const hair = (e: Kept) => !!part.bent && gap(e.a, e.b) <= SAME && gap(e.a, e.middle) <= SAME;
   const [skin, own] = named(raw, edges.filter((e) => e.sides.size === 2 && !hair(e)).map(({ shape: _, middle: __, sides, ...e }) => ({ ...e, sides: [...sides] as [number, number] })), !!part.bent);
-  return { ...skin, own };
+  return { ...skin, own, ids: solid.map((f) => f.hashCode) };
 }
 
 // ---- plates and members, from the part itself
