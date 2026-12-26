@@ -146,22 +146,23 @@ export async function solidsOf(o: Ask, gone?: AbortSignal): Promise<SolidsAnswer
 }
 
 /** One mesh of the bodies of a part. */
-function meshOf(shapes: readonly Shape3D[]): { positions: number[]; indices: number[] } {
+function meshOf(bodies: readonly ShapeMesh[]): { positions: number[]; indices: number[] } {
   const positions: number[] = [], indices: number[] = [];
-  for (const shape of shapes) {
-    const { vertices, triangles } = shape.mesh(SCREEN_MESH), from = positions.length / 3; // CAD: three numbers a corner
+  for (const { vertices, triangles } of bodies) {
+    const from = positions.length / 3; // CAD: three numbers a corner
     for (const x of vertices) positions.push(x);
     for (const i of triangles) indices.push(i + from);
   }
   return { positions, indices };
 }
 
+type FacesOf = typeof import("@gerarden-cad/brep/faces").facesOf;
 /**
  * The skin of one part, each face with its triangles. The mesh comes in groups that say which of the body's own faces each is of,
  * by its number: it leaves out a face with no triangles and gives one it meets twice two groups, so their order says nothing. It is
  * all there or not at all, and nothing else of the answer hangs on it.
  */
-function skinOf(facesOf: typeof import("@gerarden-cad/brep/faces").facesOf, name: string, part: BuiltSolid, mesh: ShapeMesh | undefined, drawn: readonly DrawnStep[]): SentSkin | { noFaces: string } {
+function skinOf(facesOf: FacesOf, name: string, part: BuiltSolid, mesh: ShapeMesh | undefined, drawn: readonly DrawnStep[]): SentSkin | { noFaces: string } {
   if (!mesh) return { noFaces: `${name} is not built, so it has no faces yet.` };
   try {
     const { own, faces, ...rest } = facesOf(part, drawn), runs = faces.map((): [number, number][] => []);
@@ -180,6 +181,22 @@ function skinOf(facesOf: typeof import("@gerarden-cad/brep/faces").facesOf, name
     console.error(`Ivaldi CAD server: the faces of ${name} could not be read: ${(e as Error)?.message ?? String(e)}`);
     return { noFaces: `The faces of ${name} could not be read, so none of them can be picked. Nothing else about it is changed by that.` };
   }
+}
+
+/** The skin of a bought part: that of each of its bodies in turn, on the one mesh meshOf makes of them. It has no steps, so every name in it is loose. */
+function boughtSkin(facesOf: FacesOf, name: string, shapes: readonly Shape3D[], meshes: readonly ShapeMesh[]): SentSkin | { noFaces: string } {
+  const all: SentSkin = { faces: [], edges: [], curves: [], corners: [] };
+  let from = 0;
+  for (const [i, body] of shapes.entries()) {
+    const one = skinOf(facesOf, name, { steps: [], body, ...(shapes.length > 1 ? { nth: i + 1 } : {}) }, meshes[i], []);
+    if ("noFaces" in one) return one; // some of its faces are never sent as if they were all
+    for (const f of one.faces) all.faces.push({ ...f, triangles: f.triangles.map(([first, count]) => [first + from, count]) });
+    for (const e of one.edges) all.edges.push(e);
+    for (const c of one.curves) all.curves.push(c);
+    for (const c of one.corners) all.corners.push(c);
+    from += meshes[i]!.triangles.length / 3; // CAD: three corners a triangle
+  }
+  return all;
 }
 
 /** A step that is off keeps its formulas in the list. The modeller tries a turned off join to see whether a later step waits on it, so it needs the numbers; one with none to give stays as it is. */
@@ -249,16 +266,18 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
   for (const step of bought) {
     stop();
     const { name } = step, m: SolidMeasure = { name, volume: null, box: null, made: "bought" };
-    let mesh = { positions: [] as number[], indices: [] as number[] };
+    let mesh = { positions: [] as number[], indices: [] as number[] }, skin: ReturnType<typeof boughtSkin> | undefined;
     try {
       const { shapes, box, volume, bad } = boughtShapes(step, files.get(name)!);
       Object.assign(m, { box, bad, volume: bad ? null : volume });
       ready.push(...shapes.map((shape, i) => ({ name, shape, key: JSON.stringify([step.file.sha256, step.file.unit, step.turn, step.at, i]), bought: { bad } })));
-      mesh = meshOf(shapes);
-    } catch (e) { if (!(e instanceof Refusal)) throw e; m.unbuilt = e.message; }
+      const meshes = shapes.map((shape) => shape.mesh(SCREEN_MESH));
+      mesh = meshOf(meshes);
+      skin = facesOf && boughtSkin(facesOf, name, shapes, meshes);
+    } catch (e) { if (!(e instanceof Refusal)) throw e; m.unbuilt = e.message; skin = facesOf && skinOf(facesOf, name, { steps: [] }, undefined, []); }
     measures.push(m);
     const { material, weightLb, why } = solidPart(name, materialOf(step), m, step);
-    solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material: step.weight === undefined ? material : "as typed", weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [], ...(facesOf ? { noFaces: `${name} is a bought part, and the faces of a bought part are not read yet.` } : {}) });
+    solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material: step.weight === undefined ? material : "as typed", weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [], ...skin });
   }
   let checks: Check[] | undefined, remember: SolidMeasure[] | undefined;
   if (around && (activeSolids(built).length || bought.length)) {

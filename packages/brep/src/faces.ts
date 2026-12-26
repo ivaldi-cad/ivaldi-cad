@@ -421,8 +421,8 @@ function bentSurfaces(p: SheetPart, drawn: readonly DrawnStep[]): Made[] {
   return made.map((m, order) => ({ ...m, order }));
 }
 
-/** A solid as the modeller left it (brep replay or replayDrawn), with what its Combines used up. bent: the plate a folded body (foldedSolid) is of, which stands in its own frame. */
-export type BuiltSolid = Replay & { consumed?: { name: string; steps: Replay["steps"] }[]; bent?: SheetPart };
+/** A solid as the modeller left it (brep replay or replayDrawn), with what its Combines used up. bent: the plate a folded body (foldedSolid) is of, which stands in its own frame. nth: which of the bodies of one bought part it is, from 1, for its names; left out when it is the only one. */
+export type BuiltSolid = Replay & { consumed?: { name: string; steps: Replay["steps"] }[]; bent?: SheetPart; nth?: number };
 /** takes: whether a step that dresses edges could have made a face of that shape; fits: whether two of its own part's faces meet as that needs. */
 type Dress = { label: string; loose: boolean; order: number; takes(s: Surface): boolean; fits(s: Surface, places: Vec3[]): boolean };
 
@@ -531,7 +531,7 @@ export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Ski
       return { label, order, sure: true, loose: loose || !Number.isFinite(alone), surface };
     }
     const might = dress.filter((d) => d.takes(surface)), fit = might.length > 1 ? might.filter((d) => d.fits(surface, [p, ...mids])) : might, from = fit[0] ?? might[0];
-    return from ? { label: from.label, order: from.order, sure: true, loose: from.loose || unknown || fit.length !== 1, surface } : { label: "face", order: Infinity, sure: false, surface };
+    return from ? { label: from.label, order: from.order, sure: true, loose: from.loose || unknown || fit.length !== 1, surface } : { label: part.nth ? `body ${part.nth} face` : "face", order: Infinity, sure: false, surface };
   });
   // The modeller's own seam down a round face has that one face on both sides, and is no edge.
   // Nor is a hair the fold of a bent plate leaves, whose ends and middle are one place.
