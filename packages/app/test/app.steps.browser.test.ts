@@ -745,7 +745,7 @@ test("the editor previews folded flange geometry for the current timeline revisi
     await page.locator('.timeline [data-step="Upper bend"][data-state="off"]').waitFor();
     const canvas = page.locator(".view canvas").first();
     const folded = () => lower.and(page.locator('[title*="Folded preview."][title*="not calibrated"]')).waitFor();
-    const measure = async (pending: ReturnType<typeof reply>, width: number) => {
+    const measure = async (pending: ReturnType<typeof reply>, width: number, from = 0) => {
       const response = await pending;
       assert.ok(response.ok());
       const { solids } = await response.json() as SolidsAnswer;
@@ -760,7 +760,7 @@ test("the editor previews folded flange geometry for the current timeline revisi
       for (let i = 0; i < mesh.positions.length; i += 3) {
         if (mesh.positions[i + 1]! < -1) end.push([mesh.positions[i]!, mesh.positions[i + 2]!]);
       }
-      assert.deepEqual([...new Set(end.map(([x]) => x))].sort((a, b) => a - b), [0, width]);
+      assert.deepEqual([...new Set(end.map(([x]) => x))].sort((a, b) => a - b), [from, width]);
       assert.ok(end.every(([, z]) => Math.abs(z) <= 0.0600), "only the lower edge has the projecting flange");
       assert.ok(mesh.indices.length > 36, "the folded surface has more faces than a box");
       t.diagnostic(JSON.stringify({ width, box, triangles: mesh.indices.length / 3 }));
@@ -792,11 +792,9 @@ test("the editor previews folded flange geometry for the current timeline revisi
     await page.getByRole("button", { name: "Undo changes", exact: true }).press("Enter");
     const partialReply = reply(partial.item);
     await page.getByLabel("Design").selectOption({ label: "Synthetic fixture: Partial bend v1 (saved)" });
-    const noFold = await partialReply;
-    assert.ok(noFold.ok());
-    assert.deepEqual((await noFold.json() as SolidsAnswer).solids, []);
-    await lower.and(page.locator('[data-state="built"][title*="inspect the part before the bend"]')).filter({ hasText: "· up 90°" }).waitFor();
-    await shot("unsupported");
+    await lower.filter({ hasText: "· up 90°" }).waitFor();
+    await measure(partialReply, 12, 1); // stopped 1 in short at its start (step 3.1i)
+    await shot("partial");
 
     const invalid = withLowerBend("Invalid bend", { angle: 0 });
     await page.locator("input[type=file]").setInputFiles({
@@ -1106,10 +1104,12 @@ test("a saved flange version reopens on the timeline and makes its Shop flat pat
     await panel.getByLabel("Your name").fill("Test");
     await panel.getByLabel("Why").fill("Test the developed blank");
     await panel.getByRole("button", { name: "Make them" }).click();
-    await panel.getByText("This Shop run includes the developed laser DXF for Flange Control and omits its 3D exports and drawing sets.", { exact: true }).waitFor({ timeout: 120000 });
+    await panel.getByText("No drawings or pictures of Flange Control: they cannot show a bent plate yet. Its STEP, GLB and STL have it folded, and the Forming folder has a STEP of each bent plate for the forming shop.", { exact: true }).waitFor({ timeout: 120000 });
     const files = (await panel.locator("pre").textContent())!;
     assert.match(files, /Tray 12 x 7\.89\d+ - 16ga - QTY 1\.dxf/);
-    assert.doesNotMatch(files, /\.(?:step|stp|glb|stl)$|^Drawings[\\/]/im);
+    assert.match(files, /Forming[\\/]Tray 12 x 7\.89\d+ - 16ga - QTY 1\.step/);
+    assert.match(files, /Exports[\\/].*\.step/);
+    assert.doesNotMatch(files, /Drawings[\\/]/i);
   } finally { await p.close(); }
 });
 
@@ -1183,7 +1183,7 @@ test("Shop laser DXF matches the edited flange width after Save and fresh reopen
     assert.equal(response.status(), 200, await response.text());
     assert.deepEqual(shopAsk(response), { saved, print: await printOf(saved), by, why: shopWhy });
     const { dir, files } = await response.json() as { dir: string; files: string[] };
-    const note = `This Shop run includes the developed laser DXF for ${item} and omits its 3D exports and drawing sets.`;
+    const note = `No drawings or pictures of ${item}: they cannot show a bent plate yet. Its STEP, GLB and STL have it folded, and the Forming folder has a STEP of each bent plate for the forming shop.`;
     await panel.getByText(note, { exact: true }).waitFor();
     assert.equal(dir, `shop/${customer} ${job} - Run 1`);
     const run = path.join(data, dir);
@@ -1199,7 +1199,8 @@ test("Shop laser DXF matches the edited flange width after Save and fresh reopen
     const exported = JSON.parse(fs.readFileSync(path.join(run, snapshot), "utf8")) as Design;
     assert.equal(exported.version, "v2");
     assert.deepEqual(exported.drawn, successor.drawn);
-    assert.ok(diskFiles.every((file) => !/\.(svg|step|stp|glb|stl)$|^Drawings\//i.test(file)));
+    assert.ok(diskFiles.every((file) => !/\.svg$|^Drawings\//i.test(file)));
+    assert.deepEqual(diskFiles.filter((file) => /\.(step|glb|stl)$/.test(file)).map((file) => file.replace(/^Exports\/.*\./, "Exports ")), ["Exports glb", "Exports step", "Exports stl", "Forming/Tray 13 x 7.8923 - 16ga - QTY 1.step"]);
 
     const bytes = fs.readFileSync(path.join(run, laser));
     const dxf = bytes.toString("utf8");

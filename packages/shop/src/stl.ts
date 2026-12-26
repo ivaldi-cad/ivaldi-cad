@@ -1,14 +1,14 @@
 // STL (binary) of a design, for 3D printing and other CAD. The meshes are the 3D view's own; millimetres (what every
 // slicer assumes), Z up as in the model. Each triangle carries its own flat normal.
-import { isSolid, mesh } from "@gerarden-cad/geom";
-import { requireFoldedGeometry, type Part } from "@gerarden-cad/core";
+import { isSolid } from "@gerarden-cad/geom";
+import type { Part } from "@gerarden-cad/core";
+import { meshOf, type Folds } from "./glb.ts";
 import { solidMesh, type ShopSolid } from "./solids.ts";
 
 const MM = 25.4;
 
-export function stl(parts: Part[], name: string, modelled: readonly ShopSolid[] = []): Uint8Array {
-  requireFoldedGeometry(parts);
-  const meshes = [...parts.filter(isSolid).map(mesh), ...modelled.map(solidMesh)];
+export function stl(parts: Part[], name: string, modelled: readonly ShopSolid[] = [], folds: Folds = new Map()): Uint8Array {
+  const meshes = [...parts.filter(isSolid).map((p) => meshOf(p, folds)), ...modelled.map(solidMesh)];
   const n = meshes.reduce((a, m) => a + m.indices.length / 3, 0);
   const out = new Uint8Array(84 + 50 * n), v = new DataView(out.buffer);
   out.set(new TextEncoder().encode(`${name} (Ivaldi CAD, mm)`.slice(0, 79)));

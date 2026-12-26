@@ -13,7 +13,6 @@ import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { buildDesign, checkDesign, SCHEMA, sketchTools as T, walk, type Design } from "@gerarden-cad/core";
 import { initKernel, replayDrawn, sheetStep, stepOfBodies } from "@gerarden-cad/brep";
-import { exportsOf } from "@gerarden-cad/shop";
 import { readStep } from "../../brep/test/step-file.ts";
 import { looseEnds } from "../../shop/test/dxf-read.ts";
 import type { SolidsAnswer } from "../src/solids.ts";
@@ -84,8 +83,10 @@ test("Shop writes the developed blank from a saved and reopened flange design", 
   assert.equal(zip.subarray(30, nameEnd).toString(), path.basename(bent.name));
   assert.equal(inflateRawSync(zip.subarray(bodyStart, bodyStart + zip.readUInt32LE(18))).toString(), bent.dxf);
   assert.ok(bent.files.some((f) => f.endsWith(".design.json")));
-  assert.ok(bent.files.every((f) => !/\.(step|glb|stl)$|^Drawings[/\\]/i.test(f)));
-  assert.ok(bent.notes.includes("This Shop run includes the developed laser DXF for Tray and omits its 3D exports and drawing sets."));
+  assert.ok(bent.files.every((f) => !/^Drawings[/\\]/i.test(f)));
+  for (const end of [".step", ".glb", ".stl"]) assert.ok(bent.files.some((f) => /^Exports[/\\]/.test(f) && f.endsWith(end)), end);
+  assert.deepEqual(bent.files.filter((f) => /^Forming[/\\]/.test(f)).map((f) => path.basename(f)), [path.basename(bent.name).replace(/dxf$/, "step")]);
+  assert.ok(bent.notes.includes("No drawings or pictures of Tray: they cannot show a bent plate yet. Its STEP, GLB and STL have it folded, and the Forming folder has a STEP of each bent plate for the forming shop."));
 
   // With both lips off the plate comes back down, its underside on Z 0.
   const suppressed = await save(reopened.design, [{ ...plate, at: [0, 0, 0.0598] }, { ...up, off: true }, { ...down, off: true }], false);
@@ -96,7 +97,7 @@ test("Shop writes the developed blank from a saved and reopened flange design", 
   assert.ok(plain.files.some((f) => f.endsWith(".step")));
 });
 
-test("a saved mixed design previews the fold and exports only the named modelled body through free-body STEP", async () => {
+test("a saved mixed design previews the fold, and its Shop STEP has the folded plate and the modelled body by name", async () => {
   const from = { schema: SCHEMA, template: "blank@1", customer: "Synthetic", job: "Mixed export", item: "Tray and block", version: "v1", qty: 1, params: {}, overrides: [] };
   const profile = T.rectangle(T.newSketch("Block profile", "top", [12, 0, 0]), [0, 0], [2, 3]).sketch;
   profile.locks = { ...profile.locks, k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } };
@@ -137,7 +138,6 @@ test("a saved mixed design previews the fold and exports only the named modelled
   const { geom, flat } = tray.sheetMetal;
   const forming = readStep(await sheetStep(geom, flat, tray.name).text()).products;
   assert.deepEqual(forming.map((p) => p.name).sort(), [`${tray.name} / flat`, `${tray.name} / folded`]);
-  await assert.rejects(exportsOf(design), /Folded geometry/);
 
   const shop = await ask({ saved: saved.saved, by: "Test", why: "Mixed export control" });
   const result = await shop.json() as { dir: string; files: string[]; notes: string[]; refusal?: string };
@@ -148,8 +148,11 @@ test("a saved mixed design previews the fold and exports only the named modelled
   assert.match(output, /\r\nLINE\r\n8\r\nBEND\r\n/);
   assert.match(output, /\r\nUP 90\r\n/);
   assert.deepEqual(looseEnds(output, "0"), []);
-  assert.ok(result.files.every((f) => !/\.(step|glb|stl)$|^Drawings[/\\]/i.test(f)));
-  assert.ok(result.notes.includes("This Shop run includes the developed laser DXF for Tray and block and omits its 3D exports and drawing sets."));
+  assert.ok(result.files.every((f) => !/^Drawings[/\\]/i.test(f)));
+  const file = result.files.find((f) => /^Exports[/\\].*\.step$/.test(f))!;
+  assert.deepEqual(readStep(fs.readFileSync(path.join(data, result.dir, file), "utf8")).products.map((p) => p.name).sort(), [`Drawn / ${tray.name}`, "Modelled / Block"]);
+  assert.ok(result.notes.some((n) => n.includes("1 solid is not in the drawings and pictures, as a bent plate stops those, yet: Block.")), result.notes.join("\n"));
+  assert.ok(result.notes.includes("No drawings or pictures of Tray and block: they cannot show a bent plate yet. Its STEP, GLB and STL have it folded, and the Forming folder has a STEP of each bent plate for the forming shop."));
 });
 
 test("Shop puts each solid in the files that can hold it, names those that cannot, and keeps a supported plate's files", async () => {

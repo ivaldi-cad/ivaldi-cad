@@ -51,6 +51,18 @@ const FAILED_NOW: Record<string, string[]> = {
   "19-revolve-full-and-part-turn.json": ["4.3 Nothing floats"], "22-fillet-and-chamfer.json": ["4.3 Nothing floats"],
   "25-hole-row-and-mirror.json": ["4.3 Nothing floats"], "26-combine-cut-and-intersect.json": ["4.3 Nothing floats"],
 };
+/**
+ * Since step 3.1i a bent plate whose lip stops short is folded too. Worked by hand, 16 ga, T = 0.0598, bent round a radius of T: a
+ * bend starts 2 T x tan(half its angle) in from the edge, and its arc is 1.5 T round at half the thickness. The 1.5 in lip stops 2
+ * and 3 in short, so it is 7 long with a slot T x 3 T beside each end. The 2 in lip goes down at 45 degrees along the whole 6.
+ */
+const T = 0.0598, IN = 2 * T * Math.tan(PI / 8), ALONG = Math.SQRT1_2;
+const FOLD = (12 * 6 - 7 * 2 * T - 6 * IN - 2 * T * 3 * T + 7 * (1.5 - 2 * T + PI / 2 * 1.5 * T) + 6 * (2 - IN + PI / 4 * 1.5 * T)) * T;
+const FOLDED_NOW: Record<string, Body[]> = {
+  // Stood on the front plane, up is toward you: the 1.5 in lip ends at Y T - 1.5, and the 2 in one, 2 out along its top face, T thick behind it. The
+  // picture's corners are kept to seven figures.
+  "20-flange-part-way-along-an-edge.json": [{ name: "Base", volume: FOLD, weightLb: FOLD * 0.2836, box: [0, Math.fround(12 + 2 * ALONG), T - 1.5, (2 + T) * ALONG, 0, 6] }],
+};
 /** The one file with steps that do not build: a shop file refuses it, the screen opens it and says which. */
 const KEPT = "17-steps-off-broken-and-waiting.json";
 
@@ -128,7 +140,7 @@ async function sameAsThen(f: string, d: Design) {
     assert.ok(s.mesh.positions.length > 0 && s.mesh.indices.length > 0, `${s.name} has a picture`);
   }
   const bodies = solids.map(({ name, volume, weightLb, box, mesh }) => { const r = rounds(mesh); return { name, volume, weightLb, box, ...(r.length ? { rounds: r } : {}) }; });
-  assert.deepEqual(tidy(bodies), tidy(then.solids), `the modelled parts ${then.answersFrom} made`);
+  assert.deepEqual(tidy(bodies), tidy(FOLDED_NOW[f] ?? then.solids), `the modelled parts ${then.answersFrom} made`);
   // The old lists left the modelled parts out. Since step 2.8b they are on the list and in its weight: the old answer plus its own modelled parts,
   // nothing else. A bent plate is measured with them, but was always on the laser list.
   const { solids: modelled = [], ...list } = cutList(b.parts), old = then.cutList as { weightLb: number };

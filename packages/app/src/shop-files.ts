@@ -43,6 +43,7 @@ const KINDS: { name: string; line: string; files: [RegExp, string | null][] }[] 
   { name: "Saw list and cut lists", line: "What to cut on the saw, and every part of the piece.", files: [[/Saw Cut List\.pdf$/i, "Saw list, to print"], [/Saw Cut List\.html$/i, "Saw list, to read on a screen"], [/Saw Cut List\.csv$/i, "Saw list, for a spreadsheet"], [/ - Cut List( \(QTY \d+\))?\.csv$/i, "Cut list of the piece, for a spreadsheet"]] },
   { name: "Steel and buy lists", line: "What to order, for a spreadsheet.", files: [[/ - Steel list \(.*\)\.csv$/i, "Steel to order"], [/ - Buy list \(.*\)\.csv$/i, "Hardware and the rest to buy"]] },
   { name: "Drawings", line: "To print. Nothing is sent to anybody from here.", files: [[/ - Customer Approval\.pdf$/i, "Approval set, for the customer to sign"], [/^Drawings\/.*\.pdf$/i, "Shop drawings"]] },
+  { name: "Forming files", line: "Each STEP is one bent plate, folded and flat, for the forming shop.", files: [[/^Forming\//i, null]] },
   { name: "3D files", line: "The piece itself, for other programs.", files: [[/\.step$/i, "STEP, for another CAD program"], [/\.glb$/i, "GLB, to look at in 3D"], [/\.stl$/i, "STL, for a program that takes meshes"], [/\.design\.json$/i, "The design, to open in Ivaldi"]] },
   { name: "Other files", line: "", files: [[/^Solids left out\.txt$/i, "The solids the files leave out"], [/^/, null]] },
 ];

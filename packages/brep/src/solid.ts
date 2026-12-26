@@ -13,6 +13,7 @@ import { isSolid, type Solid } from "@gerarden-cad/geom";
 import { runFeatures } from "./features.ts";
 import { measureVolume } from "./volume.ts";
 import { openUp } from "./open-up.ts";
+import { bentPlate, foldInPlace, type BentPlate } from "./sheet-step.ts";
 
 let ready: Promise<void> | null = null;
 /** Loads the OCCT kernel once (about 1 s). */
@@ -33,7 +34,10 @@ export function solid(p: Solid): Shape3D {
   return runFeatures(openUp(p));
 }
 
-export interface Built { part: Solid; shape: Shape3D }
+/** bent: a bent plate's own two shapes, which its shape in place is made from. */
+export interface Built { part: Solid; shape: Shape3D; bent?: BentPlate }
+/** What is not written when a bent plate's shape fails. */
+export const NO_3D = "no STEP, GLB or STL file";
 
 let made = 0;
 /** How many exact solids the kernel has made in this process (for the tests: a design is made once). */
@@ -47,17 +51,24 @@ const kept = new Map<string, Built[]>();
  * The exact solids of these parts, in order. What was made for the same parts (the same content, whichever list holds
  * them) is handed back, never made again: one shop run makes a design's solids once, not once for each file that draws
  * them (architecture review 13 Dec 2026, weak spot 4). The shapes are shared, so a caller that draws from one clones it
- * first, as project() does, and never deletes it.
+ * first, as project() does, and never deletes it. folds: a bent plate is its folded shape, for whoever can take one; without
+ * it such a plate is refused, as the drawings cannot show it yet (step 3.1i).
  */
-export function solids(parts: Part[]): Built[] {
+export function solids(parts: Part[], folds = false): Built[] {
+  if (!folds) requireFoldedGeometry(parts);
   const solid_ = parts.filter(isSolid);
   const key = `${activeRules().key} ${JSON.stringify(solid_)}`; // a part names its stock, and the rules say how thick that is
   const had = kept.get(key);
   if (had) {
     kept.delete(key); kept.set(key, had); // most recent last
-    return had.map((b, i) => ({ part: solid_[i]!, shape: b.shape }));
+    return had.map((b, i) => ({ ...b, part: solid_[i]! }));
   }
-  const out = solid_.map((part) => { made++; return { part, shape: solid(part) }; });
+  const out = solid_.map((part): Built => {
+    made++;
+    if (part.shape !== "sheet" || !part.sheetMetal) return { part, shape: solid(part) };
+    const bent = bentPlate(part.sheetMetal.geom, part.sheetMetal.flat, part.name, NO_3D);
+    return { part, shape: foldInPlace(part, bent, NO_3D), bent };
+  });
   kept.set(key, out);
   if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
   return out.map((b) => ({ ...b }));

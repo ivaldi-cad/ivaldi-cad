@@ -225,10 +225,10 @@ export const WEIGHT_NOTE = `${WEIGHT_COVERS}: bought items (glass, drawer boxes,
 /** Whether weight() knows a part's weight: steel and wood yes, a bought item no (it has no sourced weight). */
 export const isWeighed = (part: Part): boolean => part.shape !== "item";
 
-/** A developed blank alone cannot stand in for the folded shape in an export. */
+/** For whoever cannot take a folded plate yet (drawings, pictures, partFaces): its flat cannot stand in for it. */
 export function requireFoldedGeometry(parts: readonly Part[]): void {
   const bent = parts.find((p) => p.shape === "sheet" && p.sheetMetal);
-  if (bent) throw new Refusal(`Folded geometry for ${bent.name} is unavailable. Use the Shop laser DXF for the developed flat.`);
+  if (bent) throw new Refusal(`Folded geometry for ${bent.name} cannot be shown here yet. The shop files have it: folded in the STEP, GLB and STL, and flat in the laser DXF.`);
 }
 
 /** Weight in lb from the true section (sharp corners). A bought item counts 0: it has no sourced weight (see WEIGHT_NOTE). */

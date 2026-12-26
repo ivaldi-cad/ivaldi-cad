@@ -15,9 +15,12 @@ export const NO_SOLID = {
   saw: "the saw list",
   /** A bought part whose file cannot be read has no shape to show. */
   shape: "the STEP, GLB, STL, drawings and pictures",
-  bent: "the STEP, GLB, STL, drawings and pictures, as a bent plate stops those,",
+  bent: "the drawings and pictures, as a bent plate stops those,",
   rule: "The laser cuts a solid only when it is flat, of one thickness, square cut and from a sheet we have. The saw list has one only when it is a square cornered block with cuts in it or is turned all the way round. The run names any other and says why.",
 } as const;
+
+/** What a run says of a design with a bent plate. */
+export const bentNote = (item: string) => `No drawings or pictures of ${item}: they cannot show a bent plate yet. Its STEP, GLB and STL have it folded, and the Forming folder has a STEP of each bent plate for the forming shop.`;
 
 /** Internal tool exit for a finalized run whose output record could not be confirmed. */
 export const SHOP_RECORDING_FAILED = 3; // CAD: process exit status

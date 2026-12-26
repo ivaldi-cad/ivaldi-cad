@@ -30,10 +30,12 @@ test("folded solid: its box is the folded box, the flange 2 in tall, and the ben
   near(volumeOf(foldedSolid(geom([F("bottom")]))), 12 * ((6 - 0.1196) * t + area), 2e-2);
 });
 
-test("the STEP holds the folded part and the flat pattern, and a partial flange is refused for now", () => {
+test("the STEP holds the folded part and the flat pattern, and a lip stopped 1 in short at both ends is in it too", () => {
   const g = geom([F("bottom")]);
   assert.ok(sheetStep(g, flatPattern(g), "Test tray").size > 1000);
-  assert.throws(() => foldedSolid(geom([F("bottom", 2, "up", 90) as Flange & { from: number }].map((f) => ({ ...f, from: 1, to: 1 })))), /whole edge/);
+  const short = geom([{ ...F("bottom"), from: 1, to: 1 }]);
+  assert.ok(sheetStep(short, flatPattern(short), "Test tray").size > 1000);
+  boxOf(foldedSolid(short)).forEach((v, i) => near(v, foldedBox(short)[i]!));
 });
 
 test("E25 E52: five plate holes, notch and slots through the plate and across a lip remove their exact steel", () => {
