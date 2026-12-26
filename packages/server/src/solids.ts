@@ -183,13 +183,26 @@ function skinOf(facesOf: FacesOf, name: string, part: BuiltSolid, mesh: ShapeMes
   }
 }
 
-/** The skin of a bought part: that of each of its bodies in turn, on the one mesh meshOf makes of them. It has no steps, so every name in it is loose. */
-function boughtSkin(facesOf: FacesOf, name: string, shapes: readonly Shape3D[], meshes: readonly ShapeMesh[]): SentSkin | { noFaces: string } {
+/** Whether the triangles of a flat face are on it, as near as the mesh is fine: the modeller takes a file whose corners are off its faces, and calls it sound. */
+function lies(f: SentSkin["faces"][number], { vertices: p, triangles }: ShapeMesh): boolean {
+  if (f.kind !== "flat") return true;
+  const { at: [x, y, z], normal: [a, b, c] } = f;
+  return f.triangles.every(([first, count]) => {
+    for (let k = 3 * first; k < 3 * (first + count); k++) { const i = 3 * triangles[k]!; if (Math.abs(a * (p[i]! - x) + b * (p[i + 1]! - y) + c * (p[i + 2]! - z)) > SCREEN_MESH.tolerance) return false; } // CAD: three corners a triangle, three numbers a corner
+    return true;
+  });
+}
+
+/** The skin of a bought part: that of each of its bodies in turn, on the one mesh meshOf makes of them. It has no steps, so every name in it is loose. bad: what is wrong with its surface, as the checks have it: then what is out of it, or an edge with one side, cannot be told. */
+function boughtSkin(facesOf: FacesOf, name: string, bad: string | undefined, shapes: readonly Shape3D[], meshes: readonly ShapeMesh[]): SentSkin | { noFaces: string } {
+  const fault = (what: string) => ({ noFaces: `The file of ${name} has a fault (${what}), so its faces cannot be trusted and none of them can be picked.` });
+  if (bad) return fault(bad);
   const all: SentSkin = { faces: [], edges: [], curves: [], corners: [] };
   let from = 0;
   for (const [i, body] of shapes.entries()) {
     const one = skinOf(facesOf, name, { steps: [], body, ...(shapes.length > 1 ? { nth: i + 1 } : {}) }, meshes[i], []);
     if ("noFaces" in one) return one; // some of its faces are never sent as if they were all
+    if (!one.faces.every((f) => lies(f, meshes[i]!))) return fault("its corners do not meet");
     for (const f of one.faces) all.faces.push({ ...f, triangles: f.triangles.map(([first, count]) => [first + from, count]) });
     for (const e of one.edges) all.edges.push(e);
     for (const c of one.curves) all.curves.push(c);
@@ -273,7 +286,7 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
       ready.push(...shapes.map((shape, i) => ({ name, shape, key: JSON.stringify([step.file.sha256, step.file.unit, step.turn, step.at, i]), bought: { bad } })));
       const meshes = shapes.map((shape) => shape.mesh(SCREEN_MESH));
       mesh = meshOf(meshes);
-      skin = facesOf && boughtSkin(facesOf, name, shapes, meshes);
+      skin = facesOf && boughtSkin(facesOf, name, bad, shapes, meshes);
     } catch (e) { if (!(e instanceof Refusal)) throw e; m.unbuilt = e.message; skin = facesOf && skinOf(facesOf, name, { steps: [] }, undefined, []); }
     measures.push(m);
     const { material, weightLb, why } = solidPart(name, materialOf(step), m, step);

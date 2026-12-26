@@ -10,14 +10,14 @@ import type http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Vec3 } from "@gerarden-cad/core";
 import { initKernel } from "@gerarden-cad/brep";
-import { block } from "../../brep/test/outside-files.ts";
+import { block, open, stepText } from "../../brep/test/outside-files.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-faces-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { at, close, less, wall } = await import("./ask-faces.ts");
 const { bought, drilled, faced, facing, none, whole } = await import("./ask-bought.ts");
-const { keptAt } = await import("../src/kept.ts");
+const { fingerprint, keep, keptAt } = await import("../src/kept.ts");
 const { start } = await import("../src/server.ts");
 let server: http.Server, base = "";
 before(async () => { await initKernel(); server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
@@ -79,4 +79,29 @@ test("a part whose file is missing or was changed says it is not built, not that
   fs.writeFileSync(file, copy);
   assert.equal(Object.keys(whole((await faced(base, [part])).solids[0]!)).length, 6);
   fs.writeFileSync(file, copy);
+});
+
+test("E04: a file with an open surface, alone or beside a sound body: it still shows, and says why it has no faces", async () => {
+  // The open block shows its 5 faces, but the 4 edges round the opening have a face on one side only: some of its edges are not sent as if they were all.
+  const gap = { shape: open(block(0, 0, 0, 4, 4, 2), "solid") };
+  for (const [bodies, triangles, why] of [[[gap], 10, "its surface is open"], [[{ shape: block(9, 0, 0, 1, 1, 1) }, gap], 22, "1 of its 2 solids has an open surface"]] as const) {
+    const { solids: [s] } = await faced(base, [await bought("Caster", bodies)]);
+    assert.deepEqual([s!.mesh.indices.length / 3, s!.unbuilt, s!.notChecked], [triangles, undefined, why]);
+    none(s!, `The file of Caster has a fault (${why}), so its faces cannot be trusted and none of them can be picked.`);
+  }
+});
+
+test("E04: a file with a loose surface beside a sound body: the body's faces are sent", async () => {
+  const { solids: [s] } = await faced(base, [await bought("Caster", [{ shape: block(0, 0, 0, 4, 4, 2) }, { shape: open(block(9, 0, 0, 1, 1, 1), "surface") }])]);
+  assert.equal(Object.keys(whole(s!)).length, 6);
+});
+
+test("E04: a file with one corner 1/2 in off its faces: no face is sent with triangles that do not lie on it", async () => {
+  const text = await stepText([{ shape: block(0, 0, 0, 4, 4, 2) }]), off = text.replace(/CARTESIAN_POINT\('',\(4(\.0*)?,4(\.0*)?,2(\.0*)?\)\)/, "CARTESIAN_POINT('',(4.5,4.,2.))");
+  assert.notEqual(off, text);
+  const bytes = new Uint8Array(Buffer.from(off, "latin1"));
+  keep(bytes, "step");
+  const { solids: [s] } = await faced(base, [{ kind: "bought", name: "Caster", file: { name: "part.step", sha256: fingerprint(bytes) } }]);
+  assert.equal(s!.mesh.indices.length / 3, 12);
+  none(s!, "The file of Caster has a fault (its corners do not meet), so its faces cannot be trusted and none of them can be picked.");
 });
