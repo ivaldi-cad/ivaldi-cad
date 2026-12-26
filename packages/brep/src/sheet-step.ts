@@ -64,7 +64,7 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
     const pts = foldedSteel(g).flat.map((p): [number, number] => [p[0], p[1]]);
     for (const f of g.flanges) for (const side of [3, 1]) { // CAD: the edge before this one, and the one after
       const e = f.flange.edge, k = e === "bottom" || e === "top" ? 1 : 0, start = edgePoint(g.plate, e, 0, -f.setback)[k];
-      const q = g.flanges.find((x) => x.flange.edge === EDGES[(EDGES.indexOf(e) + side) % 4]);
+      const q = g.flanges.find((x) => x.flange.edge === EDGES[(EDGES.indexOf(e) + side) % 4]); // CAD: four edges
       if (!q || (side === 1 ? f.flange.to : f.flange.from) || !(side === 1 ? q.flange.from : q.flange.to)) continue; // this one runs to the corner, that one stops
       const wall = side === 1 ? q.a - g.row.t : q.b + g.row.t; // the slot is one thickness wide
       if (Math.abs(edgePoint(g.plate, q.flange.edge, wall, 0)[k] - start) >= HAIR) continue;
@@ -136,7 +136,7 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
  * bends start past the end of the other's lip, they cross over the corner, and what they share is counted once.
  */
 function steelOf(g: SheetGeom, flat: FlatPattern): [number, number] {
-  const mid = g.row.inside_r + g.row.t / 2;
+  const mid = g.row.inside_r + g.row.t / 2; // CAD: half the thickness
   let area = flat.area, shared = 0;
   for (const f of g.flanges) {
     area += (f.b - f.a) * (rad(f.flange.angle) * mid - f.allowance);
@@ -149,7 +149,7 @@ function steelOf(g: SheetGeom, flat: FlatPattern): [number, number] {
     }
   }
   for (const c of g.corners) {
-    const p = g.flanges.find((f) => f.flange.edge === c.after)!, q = g.flanges.find((f) => f.flange.edge === EDGES[(EDGES.indexOf(c.after) + 1) % 4])!;
+    const p = g.flanges.find((f) => f.flange.edge === c.after)!, q = g.flanges.find((f) => f.flange.edge === EDGES[(EDGES.indexOf(c.after) + 1) % 4])!; // CAD: the edge after that one
     shared += Math.max(0, q.setback - (edgeLength(g.plate, c.after) - p.b)) * Math.max(0, p.setback - q.a);
   }
   const stray = LOST * (1 + g.corners.length); // the plate's side of a round relief is drawn in short straight pieces
