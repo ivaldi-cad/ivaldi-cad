@@ -647,7 +647,7 @@ ivaldi save <design.json> part|face|sketch "Name" [--as step|stl] [--face "near"
 
 - part saves its exact shape, where it is in the design: a STEP in inches unless --as says stl, which is in millimetres as every STL of ours. face saves a flat outline, true size in inches, with its holes and cut-outs. sketch saves its lines, arcs and circles in inches, without the guide lines.
 - face with no --face gives the outline the laser cuts: the same file the shop files have, and the flat pattern of a bent plate. --face takes a face by its name, or top, bottom, front, back, left or right when one flat face looks that way. The answer says from which side it is seen; it is never mirrored. A round or bent face has no flat outline, so it is refused, and the answer lists the flat ones.
-- Name is the name of a part, or its number or role from ivaldi parts. When two parts have the name, the answer lists their numbers and saves neither.
+- Name is the name of a part, or its number or role from ivaldi parts. When two parts have the name, the answer lists their numbers and saves neither. A word that is the name of one thing and the number of another saves neither too.
 - What the shop files refuse is refused here too: a design with a step that is not built, or with a check that is FAIL or SKIP. A sketch needs no checks. A part that is turned off or used up in another is named, with why. A bent plate has no STEP or STL yet.
 - It goes beside the design unless --out names another file inside the data folder or the folder this runs in. A file that is there already is never written over. It makes no new version and nothing goes in the job record.
 

@@ -38,7 +38,7 @@ test("an AI writes no part, face or sketch outside the designs folder, by its pa
   for (const dir of away) for (const [what, end] of [["part", "step"], ["face", "dxf"], ["sketch", "dxf"]]) {
     const r = await save({ what, out: path.join(dir, `x.${end}`) });
     assert.ok(r.bad, `${dir}: ${r.text}`);
-    assert.match(r.text, /goes only in .* outside it\. Give out as a \.step, \.stl or \.dxf file in there, or leave it out/);
+    assert.match(r.text, /a file goes only in .* outside it\. Give out as a \.step, \.stl or \.dxf file in there, or leave it out/);
   }
   assert.deepEqual(fs.readdirSync(root, { recursive: true }).sort(), was);
   assert.ok(!fs.existsSync("x.step") && !fs.existsSync("x.dxf"));

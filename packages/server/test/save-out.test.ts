@@ -178,7 +178,15 @@ test("a sketch: every line, arc and circle at its own place, guides left out, an
   at(r.shift, [1, 1], "its own zero point");
   assert.deepEqual(r.holes.map((h) => [h.x, h.y, h.d]), [[1, 1, 0.5]]);
   const { l3: _, ...open } = items;
-  assert.match((await oneFile(design([{ ...sk, items: open }]), { what: "sketch", name: "Tab" })).lines.join("\n"), /not one closed outline/);
+  // A drawing may be open or cross itself; the file says so itself, for it travels without the answer.
+  const crossed = { ...sk, points: { p1: [0, 0], p2: [5, 0], p3: [0, 12], p4: [6, 8] }, items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } } };
+  const told = /not one closed outline, so nothing can be cut from it as it is/;
+  for (const s of [{ ...sk, items: open }, crossed]) {
+    const it = await oneFile(design([s]), { what: "sketch", name: "Tab" });
+    assert.match(it.lines.join("\n"), told);
+    assert.match(text(it.bytes).split("\r\n")[1]!, told);
+  }
+  assert.doesNotMatch(text(one.bytes), told);
   await refused([sk], { what: "sketch", name: "Tub" }, /no sketch called "Tub".*"Tab"/);
   await refused([{ ...sk, off: true }], { what: "sketch", name: "Tab" }, /is turned off/);
   await refused([{ ...sk, items: { l4: items.l4 } }], { what: "sketch", name: "Tab" }, /nothing drawn in it but guide lines/);
@@ -197,7 +205,7 @@ test("what is off, used up, unfinished or fails a check is refused by name, neve
   await refused([PLATE, { kind: "bought", name: "Lost", file: { name: "lost.step", sha256: "0".repeat(64) }, at: [12, 0, 0], weight: 2 }], ask("Lost"), /"?Lost"?.*lost\.step/s);
   // One name for two parts, and one part's name that is another's number.
   const twice = [PLATE, { ...PLATE, name: "d1", at: [6, 0, 0.2392] }];
-  await refused(twice, ask("d1"), /2 parts are called "d1".*d1 \(drawn\.1\), d2 \(drawn\.2\)/);
+  await refused(twice, ask("d1"), /a name of the part "d1 6 x 4", number d2 \(drawn\.2\).*number or role of the part "Plate 6 x 4", number d1 \(drawn\.1\)/);
 });
 
 test("a bent plate: its DXF is the flat the laser cuts, with the bend line; a 3D file or one face of it is refused", { timeout: 120000 }, async () => {
@@ -227,6 +235,69 @@ test("two hundred parts: saving one makes one, and only one, exact solid", { tim
   const one = await oneFile(d, { what: "part", name: "P150", as: "step" });
   assert.equal(solidsMade() - was, 1);
   near((await step(one.bytes)).box[5]!, 0.1196 * 150, "the one that was asked for", 1e-5);
+});
+
+test("a word is first a name, also of what is off, used up or no part; one thing's name that is another's number is refused with both said", { timeout: 120000 }, async () => {
+  const ear = { ...PLATE, name: "Ear", at: [6, 0, 0.1196] }, ask = (name: string) => ({ what: "part" as const, name, as: "stl" as const });
+  // The review's own case: what is off has the name, and a live plate has it as its number, its role or its long name.
+  for (const name of ["d1", "drawn.1", "Ear 6 x 4"]) {
+    await refused([ear, { ...PLATE, name, w: 5, off: true }], ask(name), new RegExp(`"${name.replaceAll(".", "\\.")}" is turned off.*"Ear 6 x 4".*d1.*drawn\\.1`, "s"));
+    await refused([ear, rect(name, [0, 0, 0], 1, 1)], ask(name), /is a sketch, not a part.*"Ear 6 x 4".*d1.*drawn\.1/s);
+  }
+  const two = [...box("Block", [0, 0, 0], 6, 4, 1), ...box("d5", [1, 1, 1], 1, 1, 5), { ...PLATE, name: "Ear", at: [6, 0, 0.1196] }, { kind: "combine", name: "Weld", into: "Block", tool: "d5", op: "join" }];
+  await refused(two, ask("d5"), /"d5" was used up in "Weld".*"Ear 6 x 4".*d5.*drawn\.5/s);
+  // Only when nothing has that name is it a number or a role, and then the answer says whose.
+  const d = design([ear]);
+  for (const name of ["d1", "drawn.1", "Ear"]) {
+    const one = await oneFile(d, ask(name));
+    assert.equal(one.saved, "Ear 6 x 4");
+    assert.match(one.lines.join("\n"), new RegExp(`"${name}" is the part "Ear 6 x 4", number d1\\.`));
+  }
+  assert.doesNotMatch((await oneFile(d, ask("Ear 6 x 4"))).lines.join("\n"), /number d1/);
+});
+
+test("every face a refusal offers is, typed as it stands, the face and the side it says", { timeout: 120000 }, async () => {
+  const bytes = await stepBytes([{ shape: block(0, 0, 0, 1, 2, 3) }]);
+  keep(bytes, "step");
+  const table = design([], { template: "table.leg@1", params: { kind: "end" } }), leg = buildDesign(table).parts.find((p) => p.shape === "linear" && /leg/i.test(p.role))!;
+  const cases: [Design, string, number][] = [
+    [table, leg.id, 6], [design([PLATE]), "Plate", 6], [design([{ ...PLATE, plane: "front", at: [0, 0, 0] }]), "Plate", 6], [design([{ ...PLATE, plane: "side", at: [0, 0, 0] }]), "Plate", 6],
+    [design([{ kind: "bought", name: "Caster", file: { name: "caster.step", sha256: fingerprint(bytes) }, at: [3, 0, 0], turn: [90, 0, 90], weight: 2 }]), "Caster", 6], [design(box("Block", [0, 0, 0], 6, 4, 1)), "Block", 6],
+  ];
+  for (const [d, name, least] of cases) {
+    const said = await oneFile(d, { what: "face", name, face: "bad" }).then(() => "", (e: Error) => e.message), offered = [...said.matchAll(/"([^"]+)" \(seen from ([^)]+)\)/g)].map((m) => [m[1]!, m[2]!] as const);
+    assert.ok(offered.length >= least, `${name}: ${said}`);
+    const faces = new Set<string>();
+    for (const [face, seen] of offered) {
+      const one = await oneFile(d, { what: "face", name, face });
+      assert.equal(one.seen, seen, `${name} ${face}: ${one.lines.join(" ")}`);
+      faces.add(/^The face "([^"]+)"/m.exec(one.lines.join("\n"))![1]!);
+    }
+    assert.equal(faces.size, offered.length, `${name}: ${[...faces].join(", ")}`);
+  }
+});
+
+test("on a disk without links, a write that fails takes away its own half file and never one another save has put there", () => {
+  const folder = path.join(root, "no links"), file = path.join(folder, "one.step"), mine = new Uint8Array(100).fill(1), theirs = new Uint8Array([7, 8, 9]);
+  const real = { linkSync: fs.linkSync, writeFileSync: fs.writeFileSync, copyFileSync: fs.copyFileSync }, disk = fs as unknown as Record<string, unknown>;
+  const full = () => Object.assign(new Error("full"), { code: "ENOSPC" });
+  let meanwhile = () => {}, faults = 1;
+  const breaks = () => { faults--; meanwhile(); throw full(); };
+  disk.linkSync = () => { throw Object.assign(new Error("no links"), { code: "ENOTSUP" }); };
+  disk.writeFileSync = (to: string | number, data: Uint8Array, how: object) => { if (typeof to !== "number" || !faults) return real.writeFileSync(to, data, how); fs.writeSync(to, data.subarray(0, 1)); return breaks(); };
+  disk.copyFileSync = (a: string, b: string, how: number) => { real.copyFileSync(a, b, how); if (faults) breaks(); };
+  try {
+    assert.throws(() => putFile(file, mine), /the disk is full.*Nothing was written/);
+    assert.deepEqual(fs.readdirSync(folder), [], "no half file");
+    // The half file goes, and another save of that name finishes before the first one hears that it failed.
+    faults = 1; meanwhile = () => { fs.renameSync(file, path.join(root, "aside")); putFile(file, theirs); };
+    assert.throws(() => putFile(file, mine), /the disk is full/);
+    assert.deepEqual(new Uint8Array(fs.readFileSync(file)), theirs);
+    assert.throws(() => putFile(file, mine), /is there already/);
+    putFile(path.join(folder, "two.step"), mine);
+    assert.deepEqual(new Uint8Array(fs.readFileSync(path.join(folder, "two.step"))), mine);
+    assert.deepEqual(fs.readdirSync(folder).sort(), ["one.step", "two.step"]);
+  } finally { Object.assign(disk, real); }
 });
 
 test("a file is never written over, and a write that fails leaves nothing behind", () => {

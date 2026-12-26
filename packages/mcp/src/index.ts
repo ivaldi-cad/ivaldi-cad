@@ -133,7 +133,7 @@ function wrongPlace(tool: ToolDef, given: Record<string, unknown>): string {
   const design = given.design as string | undefined;
   const folder = out || design ? path.dirname(path.resolve((out || design)!)) : designFolder({ customer: String(given.customer).trim(), job: String(given.job).trim() });
   if (inside(folder, designsFolder())) return "";
-  return `Nothing was written: through this connector a design goes only in "${designsFolder()}", and ${out ? `"${out}" is` : design ? `"${design}", which its next version would stand beside, is` : `"${folder}" leads`} outside it. `
+  return `Nothing was written: through this connector a ${tool.command === "save" ? "file" : "design"} goes only in "${designsFolder()}", and ${out ? `"${out}" is` : design ? `"${design}", which its next version would stand beside, is` : `"${folder}" leads`} outside it. `
     + `Give out as a ${tool.command === "save" ? ".step, .stl or .dxf" : ".json"} file in there${out && inside(design ? path.dirname(path.resolve(design)) : designsFolder(), designsFolder()) ? ", or leave it out for the usual place" : ""}.`;
 }
 

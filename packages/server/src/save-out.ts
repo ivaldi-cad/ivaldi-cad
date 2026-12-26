@@ -28,30 +28,36 @@ const bytesOf = (text: string) => new TextEncoder().encode(text);
 
 type Found = { part: Part; solid?: undefined } | { solid: SolidPart; part?: undefined };
 
-/** The one part a name stands for: its own name, the name it was drawn under, or its number or role as "ivaldi parts" gives them. */
-function find(design: Design, parts: readonly Part[], solids: readonly SolidPart[], name: string): Found {
-  const drawn = design.drawn ?? [], step = drawn.findIndex((s) => s.name === name), role = `drawn.${step + 1}`;
-  const hits: Found[] = [
-    ...parts.filter((p) => p.name === name || p.id === name || p.role === name || p.role === role).map((part) => ({ part })),
-    ...solids.filter((s) => s.name === name || s.id === name).map((solid) => ({ solid })),
-  ];
-  const [hit] = hits;
-  if (hit && hits.length === 1) return hit;
+/** A part by its name, its number and its role, as "ivaldi parts" gives them. */
+const called = ({ part: p, solid }: Found) => (p ? `"${p.name}", number ${p.id} (${p.role})` : `"${solid.name}", number ${solid.id}`);
+
+/**
+ * The one part a word stands for. It is a name first: a part's own, or that of any drawn step, also one that is off, used up or
+ * makes no part. Only a word that names nothing is a number or a role. One thing's name that is another's number is refused.
+ */
+function find(design: Design, parts: readonly Part[], solids: readonly SolidPart[], word: string): Found {
+  const drawn = design.drawn ?? [], n = drawn.findIndex((s) => s.name === word), step = drawn[n], role = `drawn.${n + 1}`;
+  const all: Found[] = [...parts.map((part) => ({ part })), ...solids.map((solid) => ({ solid }))];
+  const named = all.filter(({ part: p, solid }) => (p ? p.name === word || p.role === role : solid.name === word));
+  const numbered = all.filter((f) => !named.includes(f) && (f.part ? f.part.id === word || f.part.role === word : f.solid.id === word));
+  const idle = step && !named.some((f) => (f.part ? f.part.role === role : true)) ? whyNot(step, drawn) : undefined;
+  const hits = [...named, ...numbered], [hit] = hits;
+  if (hit && hits.length === 1 && !idle) return hit;
+  if (hit && (idle || numbered.length)) throw nothing(`"${word}" can mean more than one thing here, so none was saved. ${[...(idle ? [idle] : []), ...hits.map((f) => `It is ${named.includes(f) ? "a name" : "the number or role"} of the part ${called(f)}.`)].join(" ")} Say the one you want by a word only it has.`);
   if (hit) {
     const each = hits.map((h) => (h.part ? `${h.part.id} (${h.part.role})` : h.solid.id));
-    throw nothing(`${hits.length} parts are called "${name}". Say which by its number: ${each.slice(0, 40).join(", ")}${each.length > 40 ? ` and ${each.length - 40} more` : ""}. ivaldi parts lists each with where it goes.`); // CAD: numbers in one message
+    throw nothing(`${hits.length} parts are called "${word}". Say which by its number: ${each.slice(0, 40).join(", ")}${each.length > 40 ? ` and ${each.length - 40} more` : ""}. ivaldi parts lists each with where it goes.`); // CAD: numbers in one message
   }
-  throw nothing(whyNot(drawn[step], drawn) ?? `There is no part called "${name}" in ${design.item} ${design.version}. ${parts.length + solids.length ? `Its parts: ${quoted([...new Set([...parts, ...solids].map((p) => p.name))])}.` : "It has no parts yet."}`);
+  throw nothing(idle ?? `There is no part called "${word}" in ${design.item} ${design.version}. ${parts.length + solids.length ? `Its parts: ${quoted([...new Set([...parts, ...solids].map((p) => p.name))])}.` : "It has no parts yet."}`);
 }
 /** Why a step of that name is no part to save. */
-function whyNot(s: DrawnStep | undefined, drawn: readonly DrawnStep[]): string | undefined {
-  if (!s) return undefined;
+function whyNot(s: DrawnStep, drawn: readonly DrawnStep[]): string {
   if (s.off) return `"${s.name}" is turned off, so it makes no part. Turn it on first.`;
   if (s.kind === "sketch") return `"${s.name}" is a sketch, not a part. Save it as a sketch.`;
   const used = drawn.find((c) => c.kind === "combine" && !c.off && c.tool === s.name);
   if (used?.kind === "combine") return `"${s.name}" was used up in "${used.name}": it is part of "${used.into}" now. Save "${used.into}".`;
   const into = "into" in s ? s.into : s.kind === "flange" ? s.plate : undefined;
-  return into === undefined ? undefined : `"${s.name}" is a step of "${into}", not a part of its own. Save "${into}".`;
+  return into === undefined ? `"${s.name}" is a step that makes no part.` : `"${s.name}" is a step of "${into}", not a part of its own. Save "${into}".`;
 }
 
 // ---- what may go out
@@ -128,14 +134,23 @@ const SIDES: Record<string, Vec3> = { top: [0, 0, 1], bottom: [0, 0, -1], front:
 type FlatFace = Extract<PartFace, { kind: "flat" }>;
 const looks = (f: FlatFace, side: Vec3) => dot(f.normal, side) > 1 - 1e-9; // CAD: square to the room but for rounding
 
-/** The faces a person can name: their own names, as the screen has them, and from where each is seen. */
-const listed = (skin: Skin) => { const flat = skin.faces.filter((f): f is FlatFace => f.kind === "flat"), most = 24; // CAD: faces in one message
-  return flat.length ? `Its flat faces: ${flat.slice(0, most).map((f) => `"${f.name}" (seen from ${seenFrom(f.normal)})`).join(", ")}${flat.length > most ? ` and ${flat.length - most} more` : ""}.` : "It has no flat face. Save the part as a STEP or an STL."; };
+/** The faces a word means: a side of the room first, and only the flat ones that look that way, else a face's own name. */
+function meant(skin: Skin, word: string): PartFace[] {
+  const side = Object.hasOwn(SIDES, word.toLowerCase()) ? SIDES[word.toLowerCase()] : undefined;
+  return skin.faces.filter((f) => (side ? f.kind === "flat" && looks(f, side) : f.name === word));
+}
 
-/** The one flat face that is meant: a side of the room when one face looks that way, else its own name. */
+/** The flat faces, each by a word that gives it when it is typed (its own name, or its side of the room where that name means another face), and from where it is seen. */
+const listed = (skin: Skin) => {
+  const flat = skin.faces.filter((f): f is FlatFace => f.kind === "flat"), most = 24; // CAD: faces in one message
+  const words = flat.flatMap((f) => { const word = [f.name, ...Object.keys(SIDES)].find((w) => { const hits = meant(skin, w); return hits.length === 1 && hits[0] === f; }); return word ? [`"${word}" (seen from ${seenFrom(f.normal)})`] : []; });
+  const more = flat.length - Math.min(words.length, most);
+  return flat.length ? `Its flat faces: ${words.slice(0, most).join(", ")}${more ? `${words.length ? " and " : ""}${more} more` : ""}.` : "It has no flat face. Save the part as a STEP or an STL.";
+};
+
+/** The one flat face that is meant. */
 function pick(skin: Skin, part: string, face: string): FlatFace {
-  const side = Object.hasOwn(SIDES, face.toLowerCase()) ? SIDES[face.toLowerCase()] : undefined;
-  const hits = side ? skin.faces.filter((f) => f.kind === "flat" && looks(f, side)) : skin.faces.filter((f) => f.name === face), [hit] = hits;
+  const side = Object.hasOwn(SIDES, face.toLowerCase()), hits = meant(skin, face), [hit] = hits;
   if (!hit) throw nothing(`"${part}" has no ${side ? `flat face at its ${face.toLowerCase()}` : `face called "${face}"`}. ${listed(skin)}`);
   if (hits.length > 1) throw nothing(`"${part}" has ${hits.length} faces ${side ? `that look to its ${face.toLowerCase()}` : `called "${face}"`}, so say which by its name. ${listed(skin)}`);
   if (hit.kind !== "flat") throw nothing(`The face "${hit.name}" of "${part}" is round or bent, so it has no flat outline to save as a DXF. Save the part as a STEP or an STL, or one of its flat faces. ${listed(skin)}`);
@@ -233,11 +248,12 @@ function sketchOut(design: Design, name: string): Omit<OneFile, "saved"> {
   const seen = { top: "above", front: "the front", side: "the right" }[sk.plane];
   let open = "", size: number[] = [];
   try { const { outline: { w, h } } = profileOf(sk); size = [w, h]; } catch (e) { if (!(e instanceof Refusal)) throw e; open = e.message.replace(/\.$/, ""); }
+  const uncut = "It is not one closed outline, so nothing can be cut from it as it is"; // in the file too, which travels without the answer
   return {
     file: safeName(`${design.item} ${design.version} - ${name}`, ".dxf"), kind: "dxf", seen, size,
-    bytes: bytesOf(dxfText({ entities, long: 0, short: 0, loops: [] }, `Ivaldi CAD. Sketch ${name}, seen from ${seen}. Inches, layer 0 is the sketch.`)),
+    bytes: bytesOf(dxfText({ entities, long: 0, short: 0, loops: [], ...(open && { note: `${uncut}.` }) }, `Ivaldi CAD. Sketch ${name}, seen from ${seen}. Inches, layer 0 is the sketch.`)),
     lines: [`The sketch "${name}", ${size.length ? `${sizeText(size)} in, ` : ""}${entities.length} line${entities.length === 1 ? "" : "s"}, arcs and circles, true size, seen from ${seen} and not mirrored. Its zero point is the sketch's own.`,
-      ...(guides ? [`${guides} guide line${guides === 1 ? " is" : "s are"} left out.`] : []), ...(open ? [`It is not one closed outline, so nothing can be cut from it as it is: ${open}.`] : [])],
+      ...(guides ? [`${guides} guide line${guides === 1 ? " is" : "s are"} left out.`] : []), ...(open ? [`${uncut}: ${open}.`] : [])],
   };
 }
 
@@ -250,7 +266,7 @@ export async function oneFile(design: Design, ask: Ask): Promise<OneFile> {
   const made = ask.what === "part" ? { file: named("", `.${ask.as}`), ...await part3d(built, found, ask.as) }
     : { file: named(ask.face === undefined ? "" : ` - ${ask.face}`, ".dxf"), ...await outlineOf(built, found, ask.face) };
   const like = parts.filter((p) => p.name === saved).length;
-  return { ...made, saved, lines: [...made.lines, ...(like > 1 ? [`${like} parts of the design have this name; the file is one of them.`] : [])] };
+  return { ...made, saved, lines: [...(ask.name === saved ? [] : [`"${ask.name}" is the part "${saved}", number ${(found.part ?? found.solid).id}.`]), ...made.lines, ...(like > 1 ? [`${like} parts of the design have this name; the file is one of them.`] : [])] };
 }
 
 /**
@@ -268,8 +284,13 @@ export function putFile(file: string, bytes: Uint8Array): void {
     // A link, not a rename: a rename would replace a file put there a moment ago.
     try { fs.linkSync(beside, file); } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e;
-      // A disk that has no links (a USB stick).
-      try { fs.copyFileSync(beside, file, fs.constants.COPYFILE_EXCL); } catch (c) { if ((c as NodeJS.ErrnoException).code !== "EEXIST") fs.rmSync(file, { force: true }); throw c; }
+      // A disk that has no links (a USB stick): written under its own name, and taken away again only while it is still this one.
+      const own = fs.openSync(file, "wx");
+      try { fs.writeFileSync(own, bytes, { flush: true }); } catch (w) {
+        const made = fs.fstatSync(own, { bigint: true }), now = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+        if (now?.dev === made.dev && now.ino === made.ino) fs.rmSync(file, { force: true });
+        throw w;
+      } finally { fs.closeSync(own); }
     }
   } catch (e) {
     if (e instanceof Refusal) throw e;
