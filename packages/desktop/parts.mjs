@@ -6,8 +6,8 @@ import { build } from "esbuild";
 
 // Opened by a name that is put together, so no line of code names the file itself. Of the font only its licence is not read.
 const OPENED = [/^packages\/app\/dist\/(?!.*\.txt$)/, /^fixtures\/beds\/.*\.design\.json$/, /^fixtures\/consoles\/console\.case\.json$/, /^tools\/fonts\/Barlow-\w+\.ttf$/, /^node_modules\/@esbuild\/[^/]+\/esbuild\.exe$/];
-// A file that a line of code names beside itself: a thread, a second program, a picture, the 3D engine.
-const BESIDE = /import\.meta\.dirname, "([^"]+\.\w+)"|new URL\(["']([^"':]+\.\w+)["'],\s*import\.meta\.url\)/g;
+// A file that a line of code names beside itself: a thread, a second program, a picture, the 3D engine, a font of pdfkit's own.
+const BESIDE = /import\.meta\.dirname, "([^"]+\.\w+)"|new URL\(["']([^"':]+\.\w+)["'],\s*import\.meta\.url\)|\brequire[$\w]*\(["'](\.[^"']+\.\w+)["']\)/g;
 
 /** The list for the program in this folder, with the workspace packages still linked in its node_modules. */
 export async function needed(folder) {
@@ -23,11 +23,11 @@ export async function needed(folder) {
     next = [];
     for (const file of Object.keys(metafile.inputs)) {
       found.add(file);
-      for (const [, a, b] of fs.readFileSync(path.join(folder, file), "utf8").matchAll(BESIDE)) {
-        const named = path.posix.join(path.posix.dirname(file), a ?? b);
+      for (const [, a, b, c] of fs.readFileSync(path.join(folder, file), "utf8").matchAll(BESIDE)) {
+        const named = path.posix.join(path.posix.dirname(file), a ?? b ?? c);
         if (found.has(named) || !is(named)) continue;
         found.add(named);
-        if (/\.(ts|m?js)$/.test(named)) next.push(named);
+        if (/\.(ts|[cm]?js)$/.test(named)) next.push(named);
       }
     }
   }

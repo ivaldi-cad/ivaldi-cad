@@ -143,7 +143,7 @@ test("E45: only what Ivaldi reads or starts is looked for: a copy without a test
   // Named by no import: threads, second programs, and what is opened by its name.
   for (const file of ["packages/server/src/modeller-worker.ts", "packages/brep/src/step-in-worker.ts", "packages/render/src/watchdog.ts", "packages/render/blender/render.py",
     "packages/drawings/src/cover-scene.ts", "packages/core/src/rules/told.ts", "packages/core/package.json", "packages/shop/assets/gerarden_logo.png", "tools/shop-files.ts", "tools/fonts/Barlow-Regular.ttf", "fixtures/beds/king.design.json",
-    "node_modules/@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm", "node_modules/replicad-opencascadejs/dist/replicad_single.wasm", "node_modules/playwright-core/package.json", "package-lock.json"]) assert.ok(list.includes(file), file);
+    "node_modules/@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm", "node_modules/replicad-opencascadejs/dist/replicad_single.wasm", "node_modules/playwright-core/package.json", "node_modules/pdfkit/js/standard-fonts/Helvetica.cjs", "package-lock.json"]) assert.ok(list.includes(file), file);
   assert.deepEqual(list.filter((file) => /\.(d\.ts|map|md)$|\/test\//.test(file)), []);
   assert.ok(!list.includes("packages/server/src/beds.ts"), "the bed website's own server, which the program never starts");
 
