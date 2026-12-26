@@ -7,8 +7,9 @@ import type { P2 } from "./outlines.ts";
 import { planeFrame } from "./drawn-common.ts";
 import { Refusal } from "./refusal.ts";
 import { decimal } from "./units.ts";
-import { checkSketch, nextId, type DrawnSketch, type SketchLock } from "./sketch.ts";
+import { checkSketch, lockWords, nextId, type DrawnSketch, type SketchLock } from "./sketch.ts";
 import { arcThrough, circle, line, rectangle, removeLock, slot, type At, type Made } from "./sketch-tools.ts";
+import { letGo, type Edited } from "./sketch-edit.ts";
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const apart = (a: P2, b: P2) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -157,4 +158,39 @@ export async function placeShape(s: DrawnSketch, d: SketchShape, solve: SolveSke
     made.locks.splice(made.locks.indexOf(id), 1);
   }
   return { ...made, sketch: said.sketch, message: said.message };
+}
+
+/**
+ * Trims, extends, breaks or offsets as one change (sketch-edit.ts, sketch-offset.ts), through the solver: what comes back solves where it was drawn, with
+ * no lock too many. A point no line ends at any more goes, unless the sketch would get looser without it: then it stays, for what is
+ * measured to it. The sketch given is never changed; a refusal changes nothing.
+ */
+export async function editShape<E extends Edited>(s: DrawnSketch, edit: (s: DrawnSketch) => E, solve: (s: DrawnSketch) => Promise<Awaited<ReturnType<SolveSketch>> & { loose: string[] }>): Promise<E & { message: string; dof: number }> {
+  const was = await solve(s), what = `"${s.name}"`;
+  if (was.status !== "solved") throw new Refusal(`${what} is not right yet, so nothing in it can be cut: ${was.message}`);
+  let made = edit(was.sketch), said = await solve(made.sketch);
+  const full = said;
+  for (const p of made.bare) {
+    // One goes with the others that only hung on it, and none does when something still drawn would be looser.
+    for (let out = [p]; out.every((x) => made.bare.includes(x));) {
+      const less = letGo(made, out, was.sketch), now = await solve(less.sketch), looser = now.loose.filter((id) => !full.loose.includes(id));
+      if (now.status === "solved" && (full.status !== "solved" || (now.dof! <= full.dof! && !looser.length))) { made = less; said = now; }
+      if (now.status !== "solved" || !looser.length) break;
+      out = [...out, ...looser];
+    }
+  }
+  if (said.status !== "solved") throw new Refusal(`${what}: the locks do not hold with that change. ${said.message}`);
+  // What the locks say twice since the change: the new locks first, then the old ones. Each goes only where nothing gets looser.
+  for (const id of [...made.locks.toReversed(), ...Object.keys(made.sketch.locks!).filter((k) => !made.locks.includes(k))]) {
+    if (!said.redundant.includes(id) || was.redundant.includes(id)) continue;
+    const without = removeLock(made.sketch, id), again = await solve(without);
+    if (again.status !== "solved" || again.dof !== said.dof) continue;
+    const words = lockWords(made.sketch.locks![id]!);
+    made = { ...made, sketch: without, locks: made.locks.filter((k) => k !== id), ...(made.locks.includes(id) ? {} : { off: [...made.off, { id, was: words }] }) };
+    said = again;
+  }
+  // The change was worked out where the sketch stands, so nothing may move. Where it does, the locks mean something else than what was drawn.
+  const far = Object.entries(said.sketch.points).find(([id, p]) => apart(p, made.sketch.points[id]!) > 1e-4); // CAD: inches, the last place a size is typed to
+  if (far) throw new Refusal(`${what}: that change would pull ${far[0]} out of place, so it is not made.`);
+  return { ...made, sketch: said.sketch, message: said.message, dof: said.dof! };
 }
