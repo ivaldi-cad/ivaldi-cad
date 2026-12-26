@@ -7,7 +7,7 @@
 // flat-faced steel and wood.
 import { isSolid, look, LOOKS, mesh, type HouseLook, type Mesh, type Solid } from "@gerarden-cad/geom";
 import { cutList, requireFoldedGeometry, type Part } from "@gerarden-cad/core";
-import type { Built } from "@gerarden-cad/brep";
+import { forPlate, NO_3D, type Built } from "@gerarden-cad/brep";
 import { solidMesh, solidName, type ShopSolid } from "./solids.ts";
 
 export const INCH = 0.0254;
@@ -43,7 +43,7 @@ export const solidLook = (s: ShopSolid): HouseLook => SOLID_LOOKS.get(s.line.mat
 
 /** The meshes of a design's bent plates, by the part's id, from the exact solids its STEP has: one shape for all three files. solidMesh reads a solid's name and shapes, no more. */
 export type Folds = ReadonlyMap<string, Pick<Mesh, "positions" | "indices">>;
-export const foldMeshes = (built: readonly Built[]): Folds => new Map(built.flatMap(({ part, shape }) => (part.shape === "sheet" && part.sheetMetal ? [[part.id, solidMesh({ line: { name: part.name }, shapes: [shape] } as unknown as ShopSolid)] as const] : [])));
+export const foldMeshes = (built: readonly Built[]): Folds => new Map(built.flatMap(({ part, shape }) => (part.shape === "sheet" && part.sheetMetal ? [[part.id, forPlate(part.name, part.sheetMetal.geom, NO_3D, () => solidMesh({ line: { name: part.name }, shapes: [shape] } as unknown as ShopSolid))] as const] : [])));
 /** A part's mesh. A bent plate's is its fold; without it the plate is refused, for its flat would be a lie. */
 export function meshOf(p: Solid, folds: Folds): Pick<Mesh, "positions" | "indices"> {
   const fold = folds.get(p.id);

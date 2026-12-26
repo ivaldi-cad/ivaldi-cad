@@ -8,10 +8,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildDesign, cutList, isWeighed, SCHEMA, sketchTools as S, solidsWith, walk, weight, type Design } from "@gerarden-cad/core";
+import { getOC, makeBox } from "replicad";
 import { initKernel } from "@gerarden-cad/brep";
 import { solidsOf } from "../../server/src/solids.ts";
 import { readStep } from "../../brep/test/step-file.ts";
-import { cutListCSV, exportsOf, formingFiles, glb, laserPack, shopSolids, stl } from "../src/index.ts";
+import { cutListCSV, exportsOf, formingFiles, glb, laserPack, shopSolids, stl, type Bents } from "../src/index.ts";
 import { looseEnds } from "./dxf-read.ts";
 
 const T = 0.1196, PI = Math.PI;
@@ -140,7 +141,11 @@ function cutMiddles(dxf: string, w: number, h: number) {
   return out.map(([x, y, l]) => [x! + w / 2, y! + h / 2, l!]).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
 }
 const pieces = (drawn: unknown[], qty = 1) => { const { design: d, parts } = buildDesign(design(drawn, qty)); return [{ design: d, parts }]; };
-const forming = async (ps: Parameters<typeof laserPack>[0]) => { const pack = laserPack(ps); return { pack, files: await formingFiles(ps, pack) }; };
+const forming = async (ps: Parameters<typeof laserPack>[0]) => {
+  const pack = laserPack(ps), bents: Bents[] = [];
+  for (const p of ps) bents.push((await exportsOf(p.design)).bent);
+  return { pack, files: await formingFiles(ps, pack, bents) };
+};
 
 test("E33 E39: the forming shop's file is the plate folded and its flat beside it, both sound and by name, the flat the outline the laser cuts, closed", async () => {
   // A lip stopped 1 in short at both ends, a hole and a round ended slot in it, a hole and a square slot in the plate, and a notch.
@@ -177,7 +182,7 @@ test("E33: two plates the same are one forming file with the laser file's quanti
   assert.deepEqual(files.map((f) => f.name.replace(".step", ".dxf")), pack.files.map((f) => f.name));
   const flats = files.map((f) => readStep(new TextDecoder().decode(f.step)).products[1]!.box);
   for (const [i, w, h] of [[0, 12, 6 + 2], [1, 10, 5 + 1.5]] as const) boxIs(flats[i]!, [w + 1, 2 * w + 1, 0, h - 4 * T + PI / 2 * 1.4 * T, 0, T], 1e-6, files[i]!.name);
-  assert.deepEqual(await formingFiles(pieces([plate("Flat")]), laserPack(pieces([plate("Flat")]))), [], "a flat plate has none");
+  assert.deepEqual((await forming(pieces([plate("Flat")]))).files, [], "a flat plate has none");
 });
 
 test("E33: two pieces of a job each have a plate called Tray, of two sizes: each forming file has the fold and the flat of its own", async () => {
@@ -204,4 +209,20 @@ test("E57: two bent plates of one name are told apart in the GLB, and each has t
 test("a GLB or an STL asked for with no folds is refused by the plate's name, never made with its flat", () => {
   const { parts } = buildDesign(design([plate("Tray"), lip("Tray")]));
   for (const make of [glb, stl]) assert.throws(() => make(parts, "Tray"), /Tray 12 x 6/);
+});
+
+test("E08: a bent plate whose mesh fails is refused by its name, with the first cause kept", async () => {
+  let shape = makeBox([0, 0, 0], [1, 1, 1]) as object;
+  while (!Object.hasOwn(shape, "mesh")) shape = Object.getPrototypeOf(shape) as object;
+  const of = shape as { mesh: unknown }, real = of.mesh, stop = new Error("the modeller stopped");
+  of.mesh = () => { throw stop; };
+  try {
+    await assert.rejects(exportsOf(design([plate("Tray"), lip("Tray")])), (e: Error) => /^"Tray 12 x 6" folded into a shape that could not be proven right, so no STEP, GLB or STL file was written/.test(e.message) && e.cause === stop);
+  } finally { of.mesh = real; }
+});
+
+test("the forming shop's file is made of the shapes the design's own files have: nothing is folded again for it", async () => {
+  const ps = pieces([plate("Tray"), lip("Tray"), plate("Side", { at: [20, 0, 1], w: 8 }), lip("Side")]), { bent } = await exportsOf(ps[0]!.design), fuse = getOC().BRepAlgoAPI_Fuse.prototype, real = fuse.Shape;
+  fuse.Shape = () => { throw new Error("folded again"); };
+  try { assert.equal((await formingFiles(ps, laserPack(ps), [bent])).length, 2); } finally { fuse.Shape = real; }
 });

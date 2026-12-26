@@ -5,8 +5,8 @@
 // inside that notch the shape is over the part, never under it: the safe side, at worst a clash that is not there. On 3/16
 // plate it is up to 0.05 in over with bends to 90 degrees, and up to 0.6 in with one past that (135 beside a shallow one). Cut
 // the relief into the bend when a part has to sit in that notch.
-import { cast, CompoundSketch, getOC, makeCompound, Plane, Transformation, draw, type Compound, type Sketch, type Drawing, type Shape3D } from "replicad";
-import { cross, EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type Corner, type CutSheet, type FlangeGeom, type FlatPattern, type SheetGeom, type SheetPart } from "@gerarden-cad/core";
+import { cast, CompoundSketch, getOC, iterTopo, makeCompound, makeLine, Plane, Transformation, draw, type Compound, type Sketch, type Drawing, type Shape3D } from "replicad";
+import { cross, EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type Corner, type CutSheet, type Edge, type FlangeGeom, type FlatPattern, type SheetGeom, type SheetPart } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 import { stepOfBodies } from "./solid.ts";
 import { measureVolume } from "./volume.ts";
@@ -152,28 +152,98 @@ function steelOf(g: SheetGeom, flat: FlatPattern): [number, number] {
   return [(area - shared) * g.row.t - stray, area * g.row.t + stray];
 }
 
-/** The folded part, if the modeller made one valid solid of it with the right amount of steel; else refused by name. That does not say each hole is in its place. */
-function provenFold(g: SheetGeom, flat: FlatPattern, name: string, files: string): Shape3D {
-  const no = () => new Refusal(`"${name}" folded into a shape that could not be proven right, so ${files} was written. You could try a small change to where one of its flanges stops, or to its angle or height.`);
-  const s = foldedSolid(g), [least, most] = steelOf(g, flat);
-  if (((s as Partial<Compound>).solids?.length ?? 1) !== 1) throw no(); // a lone solid has no list of its own
-  const check = new (getOC().BRepCheck_Analyzer)(s.wrapped);
-  try { if (!check.IsValid()) throw no(); } finally { check.delete(); }
+type P3 = [number, number, number];
+/** A line along the middle of the thickness, across a cut and PAST beyond its walls, and where it comes through the steel's surface. */
+interface Crossing { from: P3; to: P3; walls: P3[] }
+const PAST = 0.01; // CAD: in, under half the least steel the laser may leave between two cuts (0.0625)
+const PLACE = 1e-5; // CAD: in, how near its place a wall must be
+
+/** Two lines through the middle of each hole, slot and notch, worked out from the design's own numbers: on the fold, or on the flat. */
+function crossings(g: CutSheet, folded: boolean): Crossing[] {
+  const t = g.row.t, on = (e: Edge) => g.flanges.find((f) => f.flange.edge === e), grown = (e: Edge) => (folded ? 0 : on(e)?.grow ?? 0);
+  const left = grown("left"), low = grown("bottom"); // a flat starts at the end of its lips
+  const at = (e: Edge | undefined, x: number, y: number): P3 => {
+    if (!e) return [x + left, y + low, t / 2]; // CAD: half the thickness
+    const f = on(e)!, A = rad(f.flange.angle), mid = g.row.inside_r + t / 2, leg = y - f.setback; // CAD: half the thickness
+    const [u, v] = edgePoint(g.plate, e, x, folded ? -f.setback + mid * Math.sin(A) + leg * Math.cos(A) : y - f.deduction);
+    const z = folded ? t + g.row.inside_r - mid * Math.cos(A) + leg * Math.sin(A) : t / 2; // CAD: half the thickness
+    return [u + left, v + low, folded && f.flange.way === "down" ? t - z : z];
+  };
+  const out: Crossing[] = [];
+  for (const { edge: e, x, y, w, h } of g.cuts ?? []) {
+    const a = w / 2, b = h / 2; // CAD: from the middle of a cut to its walls
+    out.push({ from: at(e, x - a - PAST, y), to: at(e, x + a + PAST, y), walls: [at(e, x - a, y), at(e, x + a, y)] });
+    out.push({ from: at(e, x, y - b - PAST), to: at(e, x, y + b + PAST), walls: [at(e, x, y - b), at(e, x, y + b)] });
+  }
+  for (const { edge, at: s, w, depth } of g.notches ?? []) {
+    const { w: W, h: H } = g.plate, long = edge === "left" || edge === "right" ? H : W;
+    const from = (along: number, deep: number) => (edge === "bottom" ? at(undefined, along, deep) : edge === "top" ? at(undefined, along, H - deep) : edge === "left" ? at(undefined, deep, along) : at(undefined, W - deep, along));
+    const a = s - w / 2, b = s + w / 2, half = depth / 2; // CAD: from the middle of a notch to its walls
+    out.push({ from: from(a - PAST, half), to: from(b + PAST, half), walls: [a, b].filter((p) => p > PLACE && p < long - PLACE).map((p) => from(p, half)) }); // a notch at a corner has no wall there
+    out.push({ from: from(s, half), to: from(s, depth + PAST), walls: [from(s, depth)] });
+  }
+  return out;
+}
+
+/**
+ * Stops, saying why, unless the shape is one valid solid with steel between the two bounds, and each cut is where the design has it: its
+ * two lines come through the surface at its walls and nowhere else, so there is nothing in its middle and steel past its walls. The other
+ * way about, a plug with air all round it, would be a solid of its own. It says nothing of a slot's corners.
+ */
+function prove(s: Shape3D, [least, most]: readonly [number, number], cuts: Crossing[]): void {
+  const oc = getOC();
+  if (((s as Partial<Compound>).solids?.length ?? 1) !== 1) throw new Error("It is not one solid."); // a lone solid has no list of its own
+  const check = new oc.BRepCheck_Analyzer(s.wrapped);
+  try { if (!check.IsValid()) throw new Error("The modeller says it is not sound."); } finally { check.delete(); }
   const v = measureVolume(s);
-  if (!(v > least && v < most)) throw no();
-  return s;
+  if (!(v > least && v < most)) throw new Error(`It has ${v} cubic in of steel, not ${least} to ${most}.`);
+  if (!cuts.length) return;
+  const lines = makeCompound(cuts.map((c) => makeLine(c.from, c.to)));
+  const section = new oc.BRepAlgoAPI_Section(lines.wrapped, s.wrapped, false), range = new oc.Message_ProgressRange();
+  try {
+    section.Build(range);
+    const walls = cuts.flatMap((c) => c.walls), met = new Set<number>();
+    for (const vertex of iterTopo(section.Shape(), "vertex")) {
+      const p = oc.BRep_Tool.Pnt(vertex), at: P3 = [p.X(), p.Y(), p.Z()], i = walls.findIndex((w) => Math.hypot(w[0] - at[0], w[1] - at[1], w[2] - at[2]) < PLACE);
+      p.delete();
+      if (i < 0) throw new Error(`A line across a cut meets steel at ${at.join(", ")}, where the design has none.`);
+      met.add(i);
+    }
+    const lost = walls.find((_, i) => !met.has(i));
+    if (lost) throw new Error(`A cut has no wall at ${lost.join(", ")}.`);
+  } finally { section.delete(); range.delete(); lines.delete(); }
 }
 
-/** A bent plate's proven fold where the design puts it: the kernel's own frame change, from the plate's flat frame to its place. */
-export function foldInPlace(p: SheetPart): Shape3D {
-  const { o, x, y } = p.place, { geom, flat } = p.sheetMetal!;
-  const fold = provenFold(geom, flat, p.name, "no STEP, GLB or STL file");
-  return cast(new Transformation().coordSystemChange({ origin: [...o], xDir: [...x], zDir: [...cross(x, y)] }, "reference").transform(fold.wrapped)) as Shape3D;
+/** Does one piece of work on a bent plate's solid. Whatever goes wrong in it is one refusal by the plate's name, with the first cause kept on it. */
+export function forPlate<T>(name: string, g: CutSheet, files: string, work: () => T): T {
+  try { return work(); } catch (cause) {
+    const kinds = [g.cuts?.some((c) => c.hole) && "holes", g.cuts?.some((c) => !c.hole) && "slots", g.notches?.length && "notches"].filter(Boolean);
+    const cuts = kinds.length ? `, or to one of its ${kinds.join(", ").replace(/, (?=\w+$)/, " or ")}` : "";
+    throw new Refusal(`"${name}" folded into a shape that could not be proven right, so ${files} was written. You could try a small change to where one of its flanges stops, or to its angle or height${cuts}.`, { cause });
+  }
 }
 
-/** The STEP the forming shop gets: the folded part and, clear beside it, the flat pattern, one named product each. Refused if the fold is not one valid solid with the right amount of steel. */
-export function sheetStep(g: SheetGeom, f: FlatPattern, name: string): Blob {
-  const folded = provenFold(g, f, name, "no STEP file");
-  const beside = folded.boundingBox.bounds[1][0] + 1; // CAD: 1 in to the right of the fold, a flat starts at X 0
-  return stepOfBodies([{ name: `${name} / folded`, shape: folded }, { name: `${name} / flat`, shape: flatSolid(f, g.row.t).translate(beside, 0, 0) }]);
+/** A bent plate's two proven shapes: folded, in the plate's own frame, and its flat pattern clear beside that. */
+export interface BentPlate { readonly folded: Shape3D; readonly flat: Shape3D }
+
+/** Makes both shapes of a bent plate and proves them, or refuses by its name. files: what is not written then. */
+export function bentPlate(g: CutSheet, f: FlatPattern, name: string, files: string): BentPlate {
+  return forPlate(name, g, files, () => {
+    const folded = foldedSolid(g), flat = flatSolid(f, g.row.t), steel = f.area * g.row.t;
+    prove(folded, steelOf(g, f), crossings(g, true));
+    prove(flat, [steel - LOST, steel + LOST], crossings(g, false));
+    return { folded, flat: flat.translate(folded.boundingBox.bounds[1][0] + 1, 0, 0) }; // CAD: 1 in to the right of the fold, a flat starts at X 0
+  });
 }
+
+/** A proven fold where the design puts the plate: the kernel's own frame change, from the plate's flat frame to its place. */
+export function foldInPlace(p: SheetPart, { folded }: BentPlate, files: string): Shape3D {
+  const { o, x, y } = p.place;
+  return forPlate(p.name, p.sheetMetal!.geom, files, () => cast(new Transformation().coordSystemChange({ origin: [...o], xDir: [...x], zDir: [...cross(x, y)] }, "reference").transform(folded.wrapped)) as Shape3D);
+}
+
+/** The STEP the forming shop gets: the folded part and, clear beside it, the flat pattern, one named product each. */
+export const formingStep = (p: BentPlate, name: string): Blob => stepOfBodies([{ name: `${name} / folded`, shape: p.folded }, { name: `${name} / flat`, shape: p.flat }]);
+
+/** The same from a plate's numbers. Refused by its name if either shape cannot be proven. */
+export const sheetStep = (g: SheetGeom, f: FlatPattern, name: string): Blob => formingStep(bentPlate(g, f, name, "no STEP file"), name);

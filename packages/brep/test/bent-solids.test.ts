@@ -3,7 +3,7 @@
 // lip, and is a quarter ring from T to 2 T.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import { getOC, type Shape3D } from "replicad";
+import { CompoundSketch, getOC, makeBox, makeCylinder, Sketch, Transformation, type Shape3D } from "replicad";
 import { checkDrawn, drawnParts, flatPattern, placement, Refusal, sheetGeom, type Part, type SheetPart } from "@gerarden-cad/core";
 import { boxOf, foldedSolid, initKernel, sheetStep, solid, solids, volumeOf } from "../src/index.ts";
 import { readStep } from "./step-file.ts";
@@ -101,4 +101,82 @@ test("the forming shop's file has the flat clear beside the fold, 1 in to the ri
     near(plan[0]!, fold[1]! + 1, 1e-6, "the gap");
     near(plan[1]! - plan[0]!, flat.w, 1e-6); near(plan[3]! - plan[2]!, flat.h, 1e-6);
   }
+});
+
+/** Runs work with one of the modeller's own steps standing in for itself. */
+function stood<T>(of: object, step: string, fake: (real: (...a: unknown[]) => unknown, self: unknown, a: unknown[]) => unknown, work: () => T): T {
+  const on = of as Record<string, unknown>, was = on[step] as (...a: unknown[]) => unknown, own = Object.hasOwn(of, step);
+  on[step] = function (this: unknown, ...a: unknown[]) { return fake(was, this, a); };
+  try { return work(); } finally { if (own) on[step] = was; else delete on[step]; }
+}
+const refused = (work: () => unknown, what: string) => assert.throws(work, (e: Error) => e instanceof Refusal && /^"Tray.*" folded into a shape that could not be proven right, so no STEP.* was written\./.test(e.message), what);
+const EDGES = ["bottom", "right", "top", "left"];
+
+test("E08: a hole the modeller lost is found in the fold and in the flat, however small it is beside what four corners may add", () => {
+  // Four corners may add 0.0005 cubic in. A 1/16 in hole is 0.00037.
+  const [p] = build(plate({ holes: [{ x: 3, y: 3, d: 0.0625 }] }), ...EDGES.map((e) => lip(e))) as [SheetPart], { geom, flat } = p.sheetMetal!;
+  assert.ok(sheetStep(geom, flat, "Tray").size > 1000);
+  for (const [what, nth] of [["the fold", 1], ["the flat", 2]] as const) {
+    let n = 0;
+    refused(() => stood(CompoundSketch.prototype, "extrude", (real, self, a) => (++n === nth ? (self as { sketches: { extrude: (t: unknown) => unknown }[] }).sketches[0]!.extrude(a[0]) : real.apply(self, a)), () => sheetStep(geom, flat, "Tray")), what);
+    assert.ok(n >= nth, what);
+  }
+});
+
+test("E08: a small hole lost from a lip is found on any edge, up or down and at any angle, and so are a lip's hole and a notch cut a hundredth out of place", () => {
+  let kind = Object.getPrototypeOf(foldedSolid(build(plate(), lip("bottom"))[0]!.sheetMetal!.geom)) as object;
+  while (!Object.hasOwn(kind, "cut")) kind = Object.getPrototypeOf(kind) as object;
+  for (const edge of EDGES) for (const [angle, way] of [[90, "up"], [37, "down"], [60, "up"]] as const) {
+    const what = `${edge} ${angle} ${way}`, small = { holes: [{ x: 2.5, y: 1, d: 0.0625 }] };
+    const four = build(plate(), ...EDGES.map((e) => lip(e, { angle, way, ...(e === edge ? small : {}) })))[0]!.sheetMetal!;
+    assert.ok(sheetStep(four.geom, four.flat, "Tray").size > 1000, what);
+    refused(() => stood(kind, "cut", (_real, self) => self, () => sheetStep(four.geom, four.flat, "Tray")), `${what}, lost`);
+    // The notch is cut first, on the edge across from the lip, then the lip's hole.
+    const one = build(plate({ notches: [{ edge: EDGES[(EDGES.indexOf(edge) + 2) % 4]!, at: 3, w: 1, depth: 0.5 }] }), lip(edge, { angle, way, ...small }))[0]!.sheetMetal!, side = edge === "left" || edge === "right";
+    assert.ok(sheetStep(one.geom, one.flat, "Tray").size > 1000, what);
+    for (const nth of [1, 2]) {
+      let n = 0;
+      refused(() => stood(kind, "cut", (real, self, a) => real.apply(self, ++n === nth ? [(a[0] as Shape3D).translate(side ? 0 : 0.01, side ? 0.01 : 0, 0)] : a), () => sheetStep(one.geom, one.flat, "Tray")), `${what}, cut ${nth} moved`);
+    }
+  }
+});
+
+test("E08: a hole of the right size a hundredth of an inch out of its place is found in the fold and in the flat, and so is a thread of steel left across it", () => {
+  const { geom, flat } = build(plate({ holes: [{ x: 3, y: 3, d: 0.5 }] }), lip("bottom"))[0]!.sheetMetal!;
+  // The fold's plate starts where its bend does, 2 T in. The flat is one plate, its hole as much higher as the lip adds.
+  const up = 2 - 4 * T + PI / 2 * 1.4 * T;
+  const pierced = (nth: number, x: number) => (nth === 1 ? makeBox([0, 2 * T, 0], [12, 6, T]) : makeBox([0, 0, 0], [12, 6 + up, T])).cut(makeCylinder(0.25, T, [x, nth === 1 ? 3 : 3 + up, 0], [0, 0, 1]) as unknown as Shape3D);
+  const made = (nth: number, shape: () => unknown) => { let n = 0; return stood(CompoundSketch.prototype, "extrude", (real, self, a) => (++n === nth ? shape() : real.apply(self, a)), () => sheetStep(geom, flat, "Tray")); };
+  for (const nth of [1, 2]) {
+    assert.ok(made(nth, () => pierced(nth, 3)).size > 1000);
+    refused(() => made(nth, () => pierced(nth, 3.01)), `moved, ${nth}`);
+  }
+  // 0.001 wide it is 0.00006 cubic in, less than the steel is held to.
+  refused(() => made(1, () => pierced(1, 3).fuse(makeBox([3.1, 2.7, 0], [3.101, 3.3, T]) as unknown as Shape3D)), "a thread");
+});
+
+test("E08: a flat that came back half as thick is not written beside a fold that is right", () => {
+  const { geom, flat } = build(plate(), lip("bottom"))[0]!.sheetMetal!;
+  let n = 0; // the plate, its lip, then the flat
+  refused(() => stood(Sketch.prototype, "extrude", (real, self, a) => real.apply(self, ++n === 3 ? [T / 2] : a), () => sheetStep(geom, flat, "Tray")), "half the flat");
+  assert.equal(n, 3);
+});
+
+test("E08: whatever step the modeller stops in, the plate is refused by its name and the first cause is kept", () => {
+  const [p] = build(plate({ holes: [{ x: 3, y: 3, d: 0.5 }] }), lip("bottom")) as [SheetPart], stop = new Error("the modeller stopped");
+  for (const [what, of, step, nth] of [
+    ["the fold", getOC().BRepAlgoAPI_Fuse.prototype, "Shape", 1], ["the flat", CompoundSketch.prototype, "extrude", 2],
+    ["the look at it", getOC().BRepCheck_Analyzer.prototype, "IsValid", 1], ["its place", Transformation.prototype, "coordSystemChange", 1],
+  ] as const) {
+    let n = 0;
+    assert.throws(() => stood(of, step, (real, self, a) => { if (++n === nth) throw stop; return real.apply(self, a); }, () => fold(p)),
+      (e: Error) => e instanceof Refusal && e.message.includes(`"${p.name}" folded into a shape that could not be proven right`) && e.cause === stop, what);
+  }
+});
+
+test("a plate with holes, slots or notches is told to try a change to those too", () => {
+  const words = (more: More, onLip: More = {}) => { try { stood(getOC().BRepCheck_Analyzer.prototype, "IsValid", () => false, () => { const { geom, flat } = build(plate(more), lip("bottom", onLip))[0]!.sheetMetal!; sheetStep(geom, flat, "Tray"); }); } catch (e) { return (e as Error).message.split("You could try ")[1]; } return "nothing"; };
+  assert.equal(words({}), "a small change to where one of its flanges stops, or to its angle or height.");
+  assert.equal(words({ slots: [{ x: 3, y: 3, w: 1, h: 0.5, r: 1e-8 }] }), "a small change to where one of its flanges stops, or to its angle or height, or to one of its slots.");
+  assert.equal(words({ notches: [{ edge: "top", at: 6, w: 1, depth: 0.5 }] }, { holes: [{ x: 3, y: 1, d: 0.5 }], slots: [{ x: 6, y: 1, w: 1, h: 0.5, r: 0 }] }), "a small change to where one of its flanges stops, or to its angle or height, or to one of its holes, slots or notches.");
 });

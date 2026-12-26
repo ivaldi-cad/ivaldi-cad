@@ -26,7 +26,7 @@ import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, plainOf, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
 import { boughtShapes, readAll } from "../packages/server/src/bought.ts";
 import { onlyIfBuilt } from "../packages/server/src/solids.ts";
-import { bentNote, cutListCSV, exportName, exportsOf, formingFiles, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, shopSolids, zip, NO_SOLID, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type Shape, type ShopRun, type ShopSolid } from "@gerarden-cad/shop";
+import { bentNote, cutListCSV, exportName, exportsOf, formingFiles, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, shopSolids, zip, NO_SOLID, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Exports, type Piece, type Shape, type ShopRun, type ShopSolid } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
 const EM = String.fromCharCode(0x2014);
@@ -196,8 +196,11 @@ const put = (rel: string, data: string | Buffer, piece?: Piece) => {
 let dir: string;
 try {
   const pack = laserPack(pieces, job);
-  // Made before the first file is written: a bent plate whose fold cannot be proven stops the run here, by its name (step 3.1i).
-  const forming = await formingFiles(pieces, pack);
+  // Every solid of every piece is made here, once, before the first file is written: a bent plate that cannot be proven stops the
+  // run by its name, and the forming shop's files are made of the very shapes the STEP, GLB and STL have (step 3.1i).
+  const made: Exports[] = [];
+  for (const pc of pieces) made.push(await exportsOf(pc.design, pc.solids));
+  const forming = await formingFiles(pieces, pack, made.map((e) => e.bent));
   const laser = [...pack.files.map((f) => ({ name: f.name, data: f.text })), { name: "ProNest_Part_List.csv", data: pack.csv }];
   for (const f of laser) put(path.join("Laser", f.name), f.data);
   put(path.join("Laser", `${job} - Laser DXFs.zip`), zip(laser));
@@ -215,8 +218,8 @@ try {
   put(`${job} - Steel list (Kyle and Tone).csv`, orderCSV(o.kyleTone));
   put(`${job} - Buy list (Brandon).csv`, orderCSV(o.brandon));
   notes.push(...notPrinted(pieces, { job: title, subtitle, saw, "drawn by": drawn }));
-  for (const pc of pieces) {
-    const e = await exportsOf(pc.design, pc.solids);
+  for (const [i, pc] of pieces.entries()) {
+    const e = made[i]!;
     put(path.join("Exports", `${e.base}.step`), Buffer.from(e.step), pc);
     put(path.join("Exports", `${e.base}.glb`), Buffer.from(e.glb), pc);
     put(path.join("Exports", `${e.base}.stl`), Buffer.from(e.stl), pc);
