@@ -3,9 +3,10 @@
 // The slot that frees a stopped lip is one thickness wide and reaches one thickness past the bend's start.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import { getOC, importSTEP, type Shape3D } from "replicad";
-import { Refusal, checkDrawn, drawnParts, type SheetPart } from "@gerarden-cad/core";
+import { getOC, importSTEP, makeBox, makeCylinder, type Shape3D } from "replicad";
+import { Refusal, checkDrawn, drawnParts, sheetGeom, type SheetPart } from "@gerarden-cad/core";
 import { foldedSolid, initKernel, sheetStep, stepOfBodies, volumeOf } from "../src/index.ts";
+import { readStep } from "./step-file.ts";
 
 before(() => initKernel());
 
@@ -81,4 +82,82 @@ test("E08: a folded part the modeller says is not sound is never written to a ST
   const real = getOC().BRepCheck_Analyzer.prototype, was = real.IsValid;
   real.IsValid = () => false;
   try { assert.throws(() => sheetStep(geom, flat, "Tray"), /"Tray".*no STEP file was written/); } finally { real.IsValid = was; }
+});
+
+test("E08: a folded part the modeller has lost steel from is never written, though what is left is one valid solid", () => {
+  // Seen before step 2.9j: four lips at 53.13 degrees came back as one valid solid of 10 faces, with no plate in it.
+  const { geom, flat } = bent([plate(12, 6, "sheet 11ga"), lip("bottom", "up", 90)]);
+  const real = getOC().BRepAlgoAPI_Fuse.prototype, was = real.Shape, block = makeBox([0, 0, 0], [12, 6, 0.1196]).wrapped;
+  real.Shape = () => block;
+  try {
+    assert.deepEqual(look(foldedSolid(geom)), [1, true, 6]);
+    assert.throws(() => sheetStep(geom, flat, "Tray"), /"Tray".*no STEP file was written/);
+  } finally { real.Shape = was; }
+});
+
+/** The flat's steel, and what the fold adds: its arcs run at half the thickness, and the blank is cut for 0.4 of it (the shop's bend row). */
+const steel = ({ geom, flat }: ReturnType<typeof bent>, t: number) =>
+  (flat.area + geom.flanges.reduce((sum, f) => sum + (f.b - f.a) * f.flange.angle * Math.PI / 180 * 0.1 * t, 0)) * t;
+
+/** Angles whose bend starts less than 0.0000005 in short of the slot at the least stop our own message asks for, by gauge. */
+const HAIRS = [["sheet 7ga", 0.1793, [25, 86]], ["sheet 11ga", 0.1196, [61, 53.13]], ["sheet 14ga", 0.0747, [81, 85]], ["sheet 16ga", 0.0598, [71.5, 81.69]]] as const;
+const EDGE = ["bottom", "right", "top", "left"] as const;
+const WAYS = [["up", "down"], ["down", "up"], ["up", "up"], ["down", "down"]] as const;
+
+test("the quick part of the sweep: every gauge that bends, each corner, both ends, both orders, at the least stop and a little past it", () => {
+  let n = 0;
+  for (const c of [0, 1, 2, 3]) for (const end of ["from", "to"] as const) for (const [k, past] of [0, 0.00001, 0.0001, 0.001].entries()) for (const swap of [false, true]) {
+    const [stock, t, hairs] = HAIRS[(c + k) % 4]!, angle = hairs[n % 2]!, [runs, stops] = WAYS[(n >> 1) % 4]!;
+    const least = Math.ceil((2 * t * Math.tan(angle * Math.PI / 360) + t) * 1e4) / 1e4, stop = +(least + past).toFixed(5);
+    // A lip starts at the corner before it: the one that stops at its start stands after the one that runs to that corner.
+    const [run, short] = end === "from" ? [EDGE[c]!, EDGE[(c + 1) % 4]!] : [EDGE[(c + 1) % 4]!, EDGE[c]!];
+    const lips = [lip(run, runs, angle), lip(short, stops, n % 3 ? 90 : 43.43, { [end]: stop })];
+    const sheet = bent([plate(20, 12, stock), ...(swap ? lips.reverse() : lips)]), what = `${stock}, ${run} at ${angle}, ${short} ${end} ${stop}, ${swap}`;
+    const s = foldedSolid(sheet.geom, true);
+    assert.deepEqual(look(s).slice(0, 2), [1, true], what);
+    near(volumeOf(s), steel(sheet, t), 1e-6, what);
+    n++;
+  }
+  assert.equal(n, 64);
+});
+
+test("E08: with holes, a slot and a notch in the plate and holes in both lips, the forming shop's file holds one sound piece, by its name", async () => {
+  const cuts = { holes: [{ x: 5, y: 1, d: 0.5 }], slots: [{ x: 7, y: 1, w: 1, h: 0.5, r: 0.25 }] };
+  const base = plate(20, 12, "sheet 11ga", { holes: [{ x: 6, y: 6, d: 1 }], slots: [{ x: 12, y: 6, w: 2, h: 0.5, r: 0 }], notches: [{ edge: "bottom", at: 8, w: 1, depth: 0.5 }] });
+  const lips = [{ ...BACK, ...cuts }, { ...left(), ...cuts }];
+  for (const list of [lips, [...lips].reverse()]) {
+    const { geom, flat } = bent([base, ...list]), plain = bent([plate(20, 12, "sheet 11ga"), BACK, left()]);
+    // Each lip loses a 1/2 in hole and a 1 x 1/2 slot with round ends, 1/4 and a 1/2 in circle; the plate a 1 in hole, 2 x 1/2 and 1 x 1/2.
+    const lost = 2 * (Math.PI / 16 + 0.25 + Math.PI / 16) + Math.PI / 4 + 1 + 0.5, folded = steel(plain, 0.1196) - lost * 0.1196;
+    const text = await sheetStep(geom, flat, "Tray").text();
+    assert.deepEqual(readStep(text).products.map((p) => p.name).sort(), ["Tray / flat", "Tray / folded"]);
+    getOC().Interface_Static.SetCVal("xstep.cascade.unit", "MM");
+    const both = ((await importSTEP(new Blob([text]))) as unknown as { solids: Shape3D[] }).solids;
+    assert.deepEqual(both.map(valid), [true, true]);
+    [folded, flat.area * 0.1196].forEach((v, i) => near(volumeOf(both[i]!) / 25.4 ** 3, v, 1e-5, `body ${i}`)); // CAD: read in millimetres
+  }
+});
+
+test("E10: a hole drilled after the lips are joined, beside the slot, takes its own steel and leaves one sound piece", () => {
+  const s = foldedSolid(bent([plate(20, 12, "sheet 11ga"), BACK, left()]).geom, true);
+  // 1/4 in through the plate, its middle 0.4 in along and 0.4 in in from the corner: 0.15 in clear of the bends and the slot's floor.
+  const drilled = s.cut(makeCylinder(0.125, 1, [0.4, 11.6, -0.5], [0, 0, 1])) as Shape3D;
+  assert.deepEqual(look(drilled), [1, true, 23]);
+  near(volumeOf(s) - volumeOf(drilled), Math.PI / 64 * 0.1196, 1e-7);
+});
+
+test("four lips, each at 53.13 degrees and three of them stopped at the least, 0.2392, beside the next: one valid solid with all its steel", async () => {
+  const edges = [...EDGE].reverse();
+  for (const list of [EDGE, edges]) for (const ways of [["up", "down"], ["up", "up"]] as const) {
+    const sheet = bent([plate(20, 12, "sheet 11ga"), ...list.map((e) => lip(e, ways[EDGE.indexOf(e) % 2]!, 53.13, e === "bottom" ? {} : { from: 0.2392 }))]);
+    const s = foldedSolid(sheet.geom, true);
+    await sound(s, "four lips", 45);
+    near(volumeOf(s), steel(sheet, 0.1196), 1e-3); // the round relief where the front and left lips both run full is a hair over (sheet-step.ts)
+  }
+});
+
+test("a plate with no lips is its own plain plate, in the file too", () => {
+  const { geom, flat } = bent([plate(12, 6, "sheet 11ga"), lip("bottom", "up", 90)]), none = sheetGeom(geom.row, { w: 12, h: 6 }, []);
+  assert.deepEqual(look(foldedSolid(none)), [1, true, 6]);
+  assert.ok(sheetStep(none, flat, "Plate").size > 1000);
 });

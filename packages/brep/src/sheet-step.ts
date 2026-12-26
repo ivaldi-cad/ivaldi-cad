@@ -11,8 +11,10 @@ import { CompoundSketch, getOC, makeCompound, Plane, draw, type Compound, type S
 import { EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type FlatPattern, type SheetGeom, type CutSheet } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 import { stepOfBodies } from "./solid.ts";
+import { measureVolume } from "./volume.ts";
 
 const HAIR = 1e-6; // CAD: in, the modeller loses a strip under 0.0000005 in wide and keeps every wider one (step 2.9j)
+const LOST = 1e-4; // CAD: cubic in, far under the smallest lip, far over what measuring a volume strays by
 const rad = (d: number) => (d * Math.PI) / 180; // CAD: degrees to radians
 
 /** All the interior loops in one face. Recutting a growing solid for each hole is quadratic. */
@@ -40,8 +42,8 @@ function crossSection(g: SheetGeom, i: number, bend?: number): Drawing {
   return (bend === undefined ? arc.lineTo(out(q1)).lineTo(out(p1)).lineTo(p1) : arc.lineTo(p1)).threePointsArcTo(p0, at(R, A / 2)).close();
 }
 
-/** The folded part as one solid: base at Z 0 and plate thickness t, flanges rising (up) or dropping (down) at their angle. partWay: for the checks, take a flange that does not run its whole edge. */
-export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
+/** The folded part as one solid: base at Z 0 and plate thickness t, flanges rising (up) or dropping (down) at their angle. partWay: for the checks, take a flange that does not run its whole edge. pieces: gets what was joined, the bends round a corner relief apart, as they may lie over the rest. */
+export function foldedSolid(g: CutSheet, partWay = false, pieces?: { joined: Shape3D[]; over: Shape3D[] }): Shape3D {
   const { w, h } = g.plate, t = g.row.t;
   const cut = { bottom: 0, right: 0, top: 0, left: 0 };
   let whole = true;
@@ -75,6 +77,7 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
       : n.edge === "left" ? rect(0, x, n.depth, y) : rect(w - n.depth, x, w, y);
     body = body.cut(notch.sketchOnPlane("XY").extrude(t) as unknown as Shape3D);
   }
+  pieces?.joined.push(body);
   g.flanges.forEach((f, i) => {
     const e = f.flange.edge;
     const [ox, oy] = edgePoint(g.plate, e, f.b, 0), [sx, sy] = edgePoint(g.plate, e, f.b + 1, 0), [nx, ny] = edgePoint(g.plate, e, f.b, 1);
@@ -99,6 +102,7 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
       tools.push(roundRect(c.w, c.h, c.r).sketchOnPlane(plane).extrude(t) as unknown as Shape3D);
     }
     if (tools.length) leg = leg.cut(tools.length === 1 ? tools[0]! : makeCompound(tools) as Shape3D);
+    pieces?.joined.push(leg);
     body = body.fuse(leg);
     if (!partWay && whole) return;
     // Beside a corner relief the flat's circle comes back toward the corner as the bend starts, so the steel reaches further
@@ -107,22 +111,28 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
     for (const [after, from, to] of [[EDGES[(EDGES.indexOf(e) + 3) % 4], f.a, -1], [e, f.b, 1]] as const) { // CAD: the corner before this edge, and the one after
       const c = g.corners.find((x) => x.after === after);
       const extra = c ? Math.sqrt(c.r ** 2 - f.d ** 2) - Math.sqrt(c.r ** 2 - (f.setback - f.d) ** 2) : 0;
-      if (extra > 1e-6) body = body.fuse(run(Math.min(from, from + to * extra), Math.max(from, from + to * extra), far)); // CAD: 1e-6 in, far under what the check reads
+      if (!(extra > 1e-6)) continue; // CAD: 1e-6 in, far under what the check reads; past 90 degrees it can be no number
+      const more = run(Math.min(from, from + to * extra), Math.max(from, from + to * extra), far);
+      pieces?.over.push(more);
+      body = body.fuse(more);
     }
   });
   return body;
 }
 
-/** Whether the modeller made one valid solid of it. */
-function onePiece(s: Shape3D): boolean {
-  if (((s as Partial<Compound>).solids?.length ?? 1) !== 1) return false; // a lone solid has no list of its own
+/** The folded part, if the modeller made one valid solid of it with all its steel. It can lose the plate and still call the rest valid. */
+function wholeFold(g: SheetGeom): Shape3D | undefined {
+  const pieces = { joined: [] as Shape3D[], over: [] as Shape3D[] }, s = foldedSolid(g, false, pieces);
+  if (((s as Partial<Compound>).solids?.length ?? 1) !== 1) return undefined; // a lone solid has no list of its own
   const check = new (getOC().BRepCheck_Analyzer)(s.wrapped);
-  try { return check.IsValid(); } finally { check.delete(); }
+  try { if (!check.IsValid()) return undefined; } finally { check.delete(); }
+  const sum = (list: Shape3D[]) => list.reduce((v, p) => v + measureVolume(p), 0), least = sum(pieces.joined), v = measureVolume(s);
+  return v > least - LOST && v < least + sum(pieces.over) + LOST ? s : undefined;
 }
 
-/** The STEP the forming shop gets: the folded part and, beside it, the flat pattern, one named product each. Refused if the fold is not one valid solid. */
+/** The STEP the forming shop gets: the folded part and, beside it, the flat pattern, one named product each. Refused if the fold is not one valid solid with all its steel. */
 export function sheetStep(g: SheetGeom, f: FlatPattern, name: string): Blob {
-  const folded = foldedSolid(g);
-  if (!onePiece(folded)) throw new Refusal(`"${name}" did not fold into one sound piece, so no STEP file was written. Change where one of its flanges stops, or its angle, by a little and try again.`);
+  const folded = wholeFold(g);
+  if (!folded) throw new Refusal(`"${name}" did not fold into one sound piece, so no STEP file was written. Change where one of its flanges stops, or its angle, by a little and try again.`);
   return stepOfBodies([{ name: `${name} / folded`, shape: folded }, { name: `${name} / flat`, shape: flatSolid(f, g.row.t) }]);
 }
