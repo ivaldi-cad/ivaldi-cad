@@ -5,14 +5,14 @@ import path from "node:path";
 import { build } from "esbuild";
 
 // Opened by a name that is put together, so no line of code names the file itself. Of the font only its licence is not read.
-const OPENED = [/^packages\/app\/dist\/(?!.*\.txt$)/, /^fixtures\/beds\/.*\.design\.json$/, /^fixtures\/consoles\/console\.case\.json$/, /^tools\/fonts\/Barlow-\w+\.ttf$/, /^node_modules\/@esbuild\/[^/]+\/esbuild\.exe$/];
+const OPENED = [/^packages\/app\/dist\/(?!.*\.txt$)/, /^fixtures\/beds\/.*\.design\.json$/, /^fixtures\/consoles\/console\.case\.json$/, /^tools\/fonts\/Barlow-\w+\.ttf$/, /^node_modules\/@esbuild\/[^/]+\/esbuild\.exe$/, /^node_modules\/playwright-core\/browsers\.json$/];
 // A file that a line of code names beside itself: a thread, a second program, a picture, the 3D engine, a font of pdfkit's own.
 const BESIDE = /import\.meta\.dirname, "([^"]+\.\w+)"|new URL\(["']([^"':]+\.\w+)["'],\s*import\.meta\.url\)|\brequire[$\w]*\(["'](\.[^"']+\.\w+)["']\)/g;
 
 /** The list for the program in this folder, with the workspace packages still linked in its node_modules. */
 export async function needed(folder) {
   const found = new Set(["package.json", "package-lock.json"]), is = (file) => fs.existsSync(path.join(folder, file));
-  for (const at of ["packages/app/dist", "fixtures", "tools/fonts", "node_modules/@esbuild"]) if (is(at)) for (const name of fs.readdirSync(path.join(folder, at), { recursive: true })) {
+  for (const at of ["packages/app/dist", "fixtures", "tools/fonts", "node_modules/@esbuild", "node_modules/playwright-core"]) if (is(at)) for (const name of fs.readdirSync(path.join(folder, at), { recursive: true })) {
     const file = path.posix.join(at, name.replaceAll(path.sep, "/"));
     if (OPENED.some((names) => names.test(file))) found.add(file);
   }
