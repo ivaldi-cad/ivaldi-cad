@@ -120,7 +120,7 @@ test("E04: corners, edges or faces that do not meet by over 0.01 in, on a flat f
     ["the same in millimetres", changed(await stepText([{ shape: block(0, 0, 0, 4, 4, 2) }], "mm"), [/\(101\.6,101\.6,50\.8\)/g, "(114.3,101.6,50.8)"]), 0.5],
     ["the seam of a hole, 1/2 in out along the top", changed(await stepText([{ shape: drilled() }]), [point(1.25, 1, 1), point(1.75, 1, 1)]), 0.5],
     ["the seam of a round bar 2 in across, 1/2 in out along its end", changed(await stepText([{ shape: makeCylinder(1, 2) }]), [/\(1\.,[^,()]*,2\.\)/g, "(1.5,0.,2.)"]), 0.5],
-    ["the wall of a round bar, 2.6 in across between ends of 2", changed(await stepText([{ shape: makeCylinder(1, 2) }]), [/(CYLINDRICAL_SURFACE\('',#\d+,)1\.\)/g, "$11.3)"]), 0.3],
+    ["the wall of a round bar, 2.6 in across between ends of 2", changed(await stepText([{ shape: makeCylinder(1, 2) }]), [/(?<=CYLINDRICAL_SURFACE\('',#\d+,)1\.\)/g, "1.3)"]), 0.3],
     ["one body of two", changed(await stepText([{ shape: block(9, 0, 0, 1, 1, 1) }, { shape: block(0, 0, 0, 4, 4, 2) }]), [point(4, 4, 2), point(4.5, 4, 2)]), 0.5],
     ["a corner 0.011 in off", changed(await plain(), [point(4, 4, 2), point(4.011, 4, 2)]), 0.011]];
   const said: [string, string | undefined][] = [];

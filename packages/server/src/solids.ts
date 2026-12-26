@@ -289,7 +289,7 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
   for (const step of bought) {
     stop();
     const { name } = step, m: SolidMeasure = { name, volume: null, box: null, made: "bought" };
-    let mesh = { positions: [] as number[], indices: [] as number[] }, bodies: Parameters<typeof boughtSkin>[4] = [];
+    let mesh = { positions: [] as number[], indices: [] as number[] }, bodies: { shape: Shape3D; mesh: ShapeMesh }[] = [];
     try {
       const { shapes, box, volume, bad } = boughtShapes(step, files.get(name)!);
       Object.assign(m, { box, bad, volume: bad ? null : volume });
