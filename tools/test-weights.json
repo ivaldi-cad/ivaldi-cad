@@ -315,6 +315,7 @@
  "packages/mcp/test/flange-tools.test.ts": 1,
  "packages/mcp/test/mcp.test.ts": 1,
  "packages/mcp/test/named-size.test.ts": 4,
+ "packages/mcp/test/odd-words.test.ts": 1,
  "packages/mcp/test/open-commands.test.ts": 3,
  "packages/mcp/test/progress.test.ts": 237,
  "packages/mcp/test/render-turn.test.ts": 3,

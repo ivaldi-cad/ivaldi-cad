@@ -22,20 +22,18 @@ import { onlyIfBuilt } from "../packages/server/src/solids.ts";
 
 const USAGE = "Usage: node tools/render.ts <design.json | model.glb> [--preset approval|lit|staged] [--view iso-left|front|iso-right|back|all] [--out dir] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--frame WxDxH] [--look walnut=oak] [--mattress] [--keep]";
 const args = process.argv.slice(2);
-const flags: Record<string, string> = {};
+const flags: Record<string, string> = Object.create(null); // so "--__proto__" is an option typed, and refused
 const files: string[] = [];
+const OPTIONS = ["preset", "view", "out", "width", "samples", "device", "keep", "frame", "look", "mattress"];
+const refuse = (words: string): never => { console.error(`${words}\n${USAGE}`); process.exit(2); };
 for (let i = 0; i < args.length; i++) {
-  const a = args[i]!;
-  if (a === "--keep") flags.keep = "yes";
-  else if (a === "--mattress") flags.mattress = "yes";
-  else if (a.startsWith("--")) {
-    const v = args[++i];
-    if (v === undefined) { console.error(`${a} needs a value.\n${USAGE}`); process.exit(2); }
-    flags[a.slice(2)] = v;
-  } else files.push(a);
+  const a = args[i]!, name = a.slice(2);
+  if (!a.startsWith("--")) { files.push(a); continue; }
+  if (!OPTIONS.includes(name)) refuse(`Unknown option ${a}.`);
+  if (name in flags) refuse(`${a} is given twice; give it once.`);
+  flags[name] = a === "--keep" || a === "--mattress" ? "yes" : args[++i] ?? refuse(`${a} needs a value.`);
 }
-const unknown = Object.keys(flags).filter((k) => !["preset", "view", "out", "width", "samples", "device", "keep", "frame", "look", "mattress"].includes(k));
-if (files.length !== 1 || unknown.length) { console.error((unknown.length ? `Unknown option --${unknown[0]}.\n` : "") + USAGE); process.exit(2); }
+if (files.length !== 1) { console.error(USAGE); process.exit(2); }
 
 const preset = (flags.preset ?? "approval") as Preset;
 if (!PRESETS.includes(preset)) { console.error(`No preset "${preset}"; there is: ${PRESETS.join(", ")}.`); process.exit(2); }

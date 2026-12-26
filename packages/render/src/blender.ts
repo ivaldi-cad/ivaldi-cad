@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { bedPicket, buildDesign, checkDesign, requireFoldedGeometry, templateKind, type Design, type PanelPart, type Part } from "@gerarden-cad/core";
+import { bedPicket, buildDesign, checkDesign, requireFoldedGeometry, shortened, templateKind, type Design, type PanelPart, type Part } from "@gerarden-cad/core";
 import { LOOKS, isSolid, mesh } from "@gerarden-cad/geom";
 import { INCH } from "@gerarden-cad/shop";
 import { checkFits, FRAME_SIZE, frameSizeFor, framingBox, SENSOR_MM, showSide, viewCamera, type Box, type Side, type Vec3, type View } from "./framing.ts";
@@ -52,16 +52,17 @@ export function parseLookSwap(text: string): Record<string, string> {
   for (const it of items) {
     const m = /^([\w-]+)\s*=\s*([\w-]+)$/.exec(it);
     if (!m) throw new Error(`a look swap is look=look, for example walnut=oak, not "${it}"`);
-    if (m[1]! in out) throw new Error(`the look "${m[1]}" is swapped twice`);
+    checkLookSwap({ [m[1]!]: m[2]! });
+    if (Object.hasOwn(out, m[1]!)) throw new Error(`the look "${m[1]}" is swapped twice`);
     out[m[1]!] = m[2]!;
   }
-  return checkLookSwap(out);
+  return out;
 }
 
 /** Refuses a swap from or to a look that is not a house look. */
 export function checkLookSwap(swap: Record<string, string>): Record<string, string> {
   for (const [a, b] of Object.entries(swap)) for (const l of [a, b]) {
-    if (!(l in LOOKS)) throw new Error(`"${l}" is not a house look (${Object.keys(LOOKS).join(", ")})`);
+    if (!Object.hasOwn(LOOKS, l)) throw new Error(`"${shortened(l)}" is not a house look (${Object.keys(LOOKS).join(", ")})`);
   }
   return swap;
 }
@@ -416,7 +417,7 @@ export async function renderGlb(file: string | Uint8Array, o: RenderOptions & Gl
   const side = o.side ?? (x.side === "back" || x.side === "front" ? x.side : "front");
   const frame = o.frame ?? (Array.isArray(x.frame) ? (x.frame as Vec3) : undefined);
   const item = o.item ?? [x.customer, [x.item, x.version].filter(Boolean).join(" ")].filter(Boolean).join(" - ");
-  const bad = glbLooks(bytes).filter((l) => !(l in LOOKS));
+  const bad = glbLooks(bytes).filter((l) => !Object.hasOwn(LOOKS, l));
   if (bad.length) throw new Error(`the GLB uses ${bad.map((l) => `"${l}"`).join(", ")}, not house looks (${Object.keys(LOOKS).join(", ")})`);
   if (o.mattress && o.preset === "staged") throw new Error(STAGED_MATTRESS);
   const mattress = o.mattress ? glbMattress(x) : undefined;

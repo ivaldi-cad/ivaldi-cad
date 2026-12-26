@@ -20,7 +20,7 @@
 // front), Z up, floor at 0. Pedestal 1 stands at the left with its bracket arms toward the middle;
 // pedestal 2 is the same pedestal turned half round about the table's centre, as in the NMFR model.
 import { decimal, dimensionSize, fraction } from "../units.ts";
-import { Refusal, type Build } from "../design.ts";
+import { Refusal, shortened, type Build } from "../design.ts";
 import { FINISH_WORDS, placement, type Box, type ItemBody, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { isButcherBlock, slabRefusal, stock, TOP_WOODS as ALL_TOPS } from "../stock.ts";
 import { band } from "../band.ts";
@@ -103,7 +103,7 @@ function readParams(p: Record<string, unknown>): Params {
   const d = defaults();
   const size = p.size ?? d.size;
   if (size === "14ft") throw new Refusal("A 14 ft conference table is a different build (split 1.5 boards on a 144 x 32 subframe, tables.md): it is not this template yet. Pick 8ft, 10ft or 12ft.");
-  if (typeof size !== "string" || !(size in SIZES)) throw new Refusal(`Pick a size: ${Object.keys(SIZES).join(", ")}.`);
+  if (typeof size !== "string" || !Object.hasOwn(SIZES, size)) throw new Refusal(`Pick a size: ${Object.keys(SIZES).join(", ")}${typeof size === "string" ? `, not "${shortened(size)}"` : ""}.`);
   const top = p.top_wood ?? d.top_wood;
   const noSlab = typeof top === "string" ? slabRefusal(top) : undefined;
   if (noSlab) throw new Refusal(noSlab);

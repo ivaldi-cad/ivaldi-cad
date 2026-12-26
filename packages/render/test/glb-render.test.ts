@@ -40,7 +40,7 @@ function volume(p: ArrayLike<number>, idx: ArrayLike<number>): number {
   return v;
 }
 
-test("a GLB from plain meshes reads back to the same inch bounds, Z up, with one material per house look", () => {
+test("a GLB from plain meshes reads back to the same inch bounds, Z up, with one material per house look", async () => {
   const meshes = [boxMesh("slab", "walnut", [3, 80, 28], [77, 82, 49]), boxMesh("post", "raw", [-1, 83, 0], [3, 87, 51])];
   const bytes = meshGlb(meshes, "test", LOOKS, { customer: "Test", frame: [86, 91, 55] });
   const b = glbBounds(bytes);
@@ -53,6 +53,9 @@ test("a GLB from plain meshes reads back to the same inch bounds, Z up, with one
   const post = j.nodes[1];
   assert.ok(Math.abs(j.accessors[2].max[1] + post.translation[1] - 51 * 0.0254) < 1e-6, "the top of the post is 51 in up the file's Y");
   assert.throws(() => meshGlb([boxMesh("pull", "stainless-sparkle", [0, 0, 0], [1, 1, 1])], "x", LOOKS), /not a house look/);
+  assert.throws(() => meshGlb([boxMesh("pull", "constructor", [0, 0, 0], [1, 1, 1])], "x", LOOKS), /has look "constructor", which is not a house look/);
+  // Staged with a mattress is refused next, so nothing here starts Blender.
+  await assert.rejects(renderGlb(meshGlb([boxMesh("pull", "constructor", [0, 0, 0], [1, 1, 1])], "x", { constructor: LOOKS.raw }), { view: "front", out: path.join(os.tmpdir(), "ivaldi-never-written.png"), preset: "staged", mattress: true }), /the GLB uses "constructor", not house looks/);
   assert.throws(() => meshGlb([{ name: "bad", look: "raw", positions: [0, 0, 0], indices: [0, 0, 5] }], "x", LOOKS), /outside its 1 points/);
 });
 

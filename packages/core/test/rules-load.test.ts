@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import gerarden from "../src/rules/gerarden.json" with { type: "json" };
 import sources from "../src/rules/gerarden.sources.json" with { type: "json" };
-import { ALWAYS_RUN, CHECK_IDS, GERARDEN, loadRuleSet, NUMBER_SCHEMA, Refusal, STOCK } from "../src/index.ts";
+import { ALWAYS_RUN, CHECK_IDS, GERARDEN, loadRuleSet, NUMBER_SCHEMA, Refusal, shortened, STOCK } from "../src/index.ts";
 import { useRules } from "../src/rules/active.ts";
 import { Waiting } from "../src/rules/load.ts";
 import { STOCK_NUMBERS } from "../src/rules/schema.ts";
@@ -186,6 +186,63 @@ test("a check's code that is blank or has spaces round it is refused with its li
   badCode((s, code) => { ruleOf(s, "door.catch").code = code; }, 'rule "door.catch" code', "");
   badCode((s, code) => { Object.assign(ruleOf(s, "door.catch"), { code, on: false }); }, 'rule "door.catch" code', "");
   badCode((s, code) => { ruleOf(s, "base.z0").code = code; }, 'rule "base.z0" code', "");
+});
+// Step AI3f. A space that is not the plain one, or a mark nobody sees, looks right on the screen and never matches what is typed.
+test("a code with a space or a mark in it that nobody can type is refused with its line, wherever a file has one; a plain space is fine", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-rule-code-")), file = path.join(dir, "shop.json");
+  const places: [string, string, (s: J, code: string) => void][] = [
+    ["numbers.TOE.rule", ', or "" for none', (s, code) => { s.numbers.TOE.rule = code; }],
+    ["machines.saw.SAW_KERF.rule", ', or "" for none', (s, code) => { s.machines.saw.SAW_KERF.rule = code; }],
+    ["tables.BENDS.rule", ', or "" for none', (s, code) => { s.tables = { BENDS: { rule: code, rows: [] } }; }],
+    ['rule "door.catch" code', "", (s, code) => { ruleOf(s, "door.catch").code = code; }],
+  ];
+  const SPACES = [0xa0, 0x1680, 0x2002, 0x2009, 0x202f, 0x205f, 0x3000], BLANKS = [0x34f, 0x115f, 0x2800, 0x3164, 0xfe0f, 0xffa0, 0xe0100]; // no-break, thin and wide spaces; marks and letters that are drawn as nothing
+  const ZERO = [0xad, 0x61c, 0x200b, 0x200c, 0x200d, 0x200e, 0x202e, 0x2060, 0xfeff]; // a soft hyphen, direction marks, zero width: no file could hold these before either
+  try {
+    for (const [where, tail, put] of places) {
+      for (const point of [...SPACES, ...BLANKS, ...ZERO]) {
+        const s = set(), code = `CG${String.fromCodePoint(point)}1`; put(s, code);
+        const text = JSON.stringify(s, null, 2), line = text.slice(0, text.indexOf(`: ${JSON.stringify(code)}`)).split("\n").length;
+        const said = ZERO.includes(point) ? `Rule set gerarden: ${where} has a character that does not print; write it in plain letters.`
+          : `Rule set gerarden: ${where} is "CG?1", where ? is a space or a mark nobody can type; write the rule code in plain letters and plain spaces${tail}.`;
+        fs.writeFileSync(file, text);
+        assert.throws(() => readSet(file), { message: `${said} That is line ${line} of "${file}".` }, point.toString(16));
+      }
+      for (const code of ["CG 1", "R1, R2", "Règle 4"]) loads((s) => put(s, code));
+      const s = set(); put(s, ` ${"R".repeat(5000)}`);
+      refused(() => loadRuleSet(s), `is " ${"R".repeat(59)}..."; write`, /no spaces round it/);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+// The review of 292: an emoji is typed as one key, so the marks inside it are no odd marks; the same marks by themselves are.
+const HEART = "\u2764\ufe0f", KEYCAP = "1\ufe0f\u20e3", STAR = "\u2b50\ufe0f", FAMILY = "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}", FIRE = "\u2764\ufe0f\u200d\u{1f525}", ENGLAND = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+test("a code may hold a whole emoji; a hidden mark that belongs to no emoji is refused beside one too", () => {
+  const code = (c: string) => (s: J) => { s.numbers.TOE.rule = c; };
+  for (const emoji of [HEART, KEYCAP, STAR, FAMILY, FIRE, ENGLAND]) {
+    assert.equal(loads(code(`CG${emoji}1`)).entry("TOE").rule, `CG${emoji}1`);
+    refused(() => { const s = set(); code(`CG${emoji}1\ufe0f`)(s); loadRuleSet(s); }, `numbers.TOE.rule is "CG${emoji}1?", where ?`, /nobody can type/);
+    refused(() => { const s = set(); code(`CG${emoji}\u3000 1`)(s); loadRuleSet(s); }, `is "CG${emoji}? 1", where ?`, /nobody can type/);
+    for (const loose of ["1\u200d", "\u200d1", "\u200b1", "1\u{e0067}"]) refused(() => { const s = set(); code(`CG${emoji}${loose}`)(s); loadRuleSet(s); }, "numbers.TOE.rule", /does not print/);
+  }
+  refused(() => { const s = set(); code(`CG${HEART}\ufe0f1`)(s); loadRuleSet(s); }, `is "CG${HEART}?1", where ?`, /nobody can type/);
+});
+test("the odd mark is in what is shown of a long code", () => {
+  const says = (code: string, shown: string) => refused(() => { const s = set(); s.numbers.TOE.rule = code; loadRuleSet(s); }, `numbers.TOE.rule is "${shown}", where ? is`, /nobody can type/);
+  const R = (n: number) => "R".repeat(n), NB = "\u00a0";
+  says(`${R(59)}${NB}1`, `${R(59)}?...`);
+  says(`${R(60)}${NB}1`, `...${R(20)}?1`);
+  says(`${R(5000)}${NB}${"S".repeat(5000)}`, `...${R(20)}?${"S".repeat(39)}...`);
+  says(`${R(60)}${FAMILY}${R(19)}${NB}1`, `...${FAMILY}${R(19)}?1`);
+});
+test("a long word is counted and cut in what a reader sees as one character, and dots say something was left out", () => {
+  const E = "e\u0301", GRIN = "\u{1f600}";
+  for (const one of ["x", E, GRIN, HEART, FAMILY]) {
+    for (const n of [0, 1, 31, 60]) assert.equal(shortened(one.repeat(n)), one.repeat(n), `${one} ${n}`);
+    for (const n of [61, 5000]) assert.equal(shortened(one.repeat(n)), `${one.repeat(60)}...`, `${one} ${n}`);
+  }
+  assert.equal(shortened(`${"x".repeat(59)}${E}`), `${"x".repeat(59)}${E}`);
+  assert.equal(shortened(`${"x".repeat(59)}${E}y`), `${"x".repeat(59)}${E}...`);
+  assert.ok(shortened(`e${"\u0301".repeat(100_000)}`).length < 1100, "one letter under endless accents is cut too");
 });
 test("a check with no code, or one that is not text, is refused on the line of the code, or of the check when it has none", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-rule-code-")), file = path.join(dir, "shop.json");

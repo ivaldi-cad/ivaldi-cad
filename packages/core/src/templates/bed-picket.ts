@@ -10,7 +10,7 @@ import { v } from "../constants.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
 import { decimal, dimensionSize, EPS, fraction } from "../units.ts";
-import { Refusal, type Build, type CustomerNotes } from "../design.ts";
+import { Refusal, shortened, type Build, type CustomerNotes } from "../design.ts";
 import {
   cross, faceToward, placement, type Box, type EndCut, type Feature, type Finish, type ItemPart, type LinearPart,
   type Part, type Placement, type SheetPart, type BoardPart, type Vec3, FINISH_WORDS,
@@ -90,8 +90,8 @@ function num(p: Record<string, unknown>, k: string, fallback: number): number {
 export function readParams(p: Record<string, unknown>): Params {
   const known = new Set(["size", "head_h", "foot_h", "rail_z", "pickets", "slats", "finish"]);
   for (const k of Object.keys(p)) if (!known.has(k)) throw new Refusal(`The picket bed has no setting called "${k}".`);
-  if (typeof p.size !== "string" || !(p.size in SIZES)) {
-    throw new Refusal(`Pick a bed size: ${Object.keys(SIZES).join(", ")}.`);
+  if (typeof p.size !== "string" || !Object.hasOwn(SIZES, p.size)) {
+    throw new Refusal(`Pick a bed size: ${Object.keys(SIZES).join(", ")}${typeof p.size === "string" ? `, not "${shortened(p.size)}"` : ""}.`);
   }
   const size = p.size as Size;
   if (typeof p.finish !== "string" || !FINISHES.includes(p.finish as Finish)) {
