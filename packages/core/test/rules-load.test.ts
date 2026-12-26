@@ -187,6 +187,18 @@ test("a check's code that is blank or has spaces round it is refused with its li
   badCode((s, code) => { Object.assign(ruleOf(s, "door.catch"), { code, on: false }); }, 'rule "door.catch" code', "");
   badCode((s, code) => { ruleOf(s, "base.z0").code = code; }, 'rule "base.z0" code', "");
 });
+test("a check with no code, or one that is not text, is refused on the line of the code, or of the check when it has none", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-rule-code-")), file = path.join(dir, "shop.json");
+  try {
+    for (const code of ["", 7, undefined]) {
+      const s = set(); ruleOf(s, "door.catch").code = code;
+      const text = JSON.stringify(s, null, 2), lines = text.split("\n"), check = lines.findIndex((l) => l.includes('"check": "door.catch"'));
+      const line = code === undefined ? lines.lastIndexOf("    {", check) + 1 : lines.findIndex((l, i) => i > check && l.includes('"code":')) + 1;
+      fs.writeFileSync(file, text);
+      assert.throws(() => readSet(file), (e: unknown) => e instanceof Refusal && /needs its code/.test(e.message) && e.message.endsWith(`That is line ${line} of "${file}".`), String(code));
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test("name places", () => {
   const named = (name: string) => (s: J) => { ruleOf(s, "carcass.toe").name = name; };
   bad(named("Toe {TOE}"), "{TOE}", /no format/);
