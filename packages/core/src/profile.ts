@@ -333,7 +333,7 @@ function squareOn(g: Seg, o: Seg): P2[] {
   return [t, t + Math.PI].filter((x) => onBend(b, x)).map((x) => onCircle(b, x));
 }
 /** The least distance between two lines or arcs that do not meet, and where: at an end of one, or where both are square to the line between them. */
-function nearestPair(e: Seg, f: Seg): { d: number; p: P2; q: P2 } {
+export function nearestPair(e: Seg, f: Seg): { d: number; p: P2; q: P2 } {
   let best = { d: Infinity, p: e.a, q: f.a };
   for (const p of [e.a, e.b, ...squareOn(e, f)]) { const q = nearestOn(f, p), d = dist(p, q); if (d < best.d) best = { d, p, q }; }
   for (const q of [f.a, f.b, ...squareOn(f, e)]) { const p = nearestOn(e, q), d = dist(p, q); if (d < best.d) best = { d, p, q }; }
