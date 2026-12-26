@@ -54,7 +54,10 @@ const LEG_KINDS: Readonly<Record<string, string>> = { coffee: "Coffee Table", en
  * a "Dresser" with more, as the website and Etsy sell them.
  */
 export function shownName(template: string, params?: Record<string, unknown>): string {
-  if (template === "table.leg@1") return LEG_KINDS[typeof params?.kind === "string" ? params.kind : "coffee"] ?? CATALOGUE[template]!.shown;
+  if (template === "table.leg@1") {
+    const kind = typeof params?.kind === "string" ? params.kind : "coffee";
+    return Object.hasOwn(LEG_KINDS, kind) ? LEG_KINDS[kind]! : CATALOGUE[template]!.shown;
+  }
   const bays = templateKind(template) === "case" && Array.isArray(params?.bays) ? (params.bays as Record<string, unknown>[]) : [];
   if (bays.some((b) => b && typeof b === "object" && b.sink)) return "Vanity";
   const faces = bays.map((b) => (b?.drawers as { faces?: unknown } | undefined)?.faces);

@@ -38,7 +38,7 @@ const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1
 export function meshGlb(meshes: LookMesh[], name: string, looks: Record<string, LookValues>, extras: Record<string, unknown> = {}): Uint8Array {
   if (!meshes.length) throw new Error("no meshes to write");
   for (const m of meshes) {
-    if (!(m.look in looks)) throw new Error(`"${m.name}" has look "${m.look}", which is not a house look (${Object.keys(looks).join(", ")})`);
+    if (!Object.hasOwn(looks, m.look)) throw new Error(`"${m.name}" has look "${m.look}", which is not a house look (${Object.keys(looks).join(", ")})`);
     if (m.positions.length % 3 || m.indices.length % 3 || !m.indices.length) throw new Error(`"${m.name}" is not a triangle mesh`);
     const n = m.positions.length / 3;
     for (let i = 0; i < m.indices.length; i++) {

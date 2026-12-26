@@ -6,7 +6,7 @@ import { Refusal } from "./refusal.ts";
 import { activeRules } from "./rules/active.ts";
 import { resolveSizes, type NamedSize } from "./sizes.ts";
 
-export { Refusal } from "./refusal.ts";
+export { Refusal, shortened } from "./refusal.ts";
 
 export const SCHEMA = "gerarden-cad/design@1";
 

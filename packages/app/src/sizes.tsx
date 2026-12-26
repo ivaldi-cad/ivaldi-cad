@@ -28,6 +28,7 @@ export function SizesTable({ design, onChange, bad, setBad }: {
     }
   };
   const setAt = (name: string, patch: Partial<NamedSize>) => run(() => withSize(design, name, patch));
+  const wrong = (name: string) => (Object.hasOwn(bad, name) ? bad[name] : undefined); // a size may be called "constructor"
   const clear = (name: string) => {
     const next = { ...bad };
     delete next[name];
@@ -41,9 +42,9 @@ export function SizesTable({ design, onChange, bad, setBad }: {
         {templateSizes(design).map(([k, v]) => <tr class="from-template"><th title={SAY.template}>{k}</th><td class="hint">{SAY.template}</td><td>{v}</td><td /><td /><td /></tr>)}
         {rows.map((r) => (
           <tr key={r.name} data-name={r.name}>
-            <th><input disabled={!!bad[r.name]} aria-label={`Name of ${r.name}`} defaultValue={r.name} onChange={(e) => { const to = (e.target as HTMLInputElement).value; run(() => renamed(design, r.name, to), r.name); }} /></th>
-            <td><input key={r.value} aria-label={`Value of ${r.name}`} {...invalidSize(!!bad[r.name])}
-              defaultValue={bad[r.name]?.text ?? show(r.value)} onChange={(e) => {
+            <th><input disabled={!!wrong(r.name)} aria-label={`Name of ${r.name}`} defaultValue={r.name} onChange={(e) => { const to = (e.target as HTMLInputElement).value; run(() => renamed(design, r.name, to), r.name); }} /></th>
+            <td><input key={r.value} aria-label={`Value of ${r.name}`} {...invalidSize(!!wrong(r.name))}
+              defaultValue={wrong(r.name)?.text ?? show(r.value)} onChange={(e) => {
                 const input = e.currentTarget;
                 try {
                   const text = input.value.trim();
@@ -57,7 +58,7 @@ export function SizesTable({ design, onChange, bad, setBad }: {
                   setBad({ ...bad, [r.name]: { text: input.value, message: (error as Error).message } });
                 }
               }} />
-              {bad[r.name] && <p class="refusal" role="alert">{bad[r.name]!.message}</p>}
+              {wrong(r.name) && <p class="refusal" role="alert">{wrong(r.name)!.message}</p>}
             </td>
             <td title={exactly(r.comes)}>{comesTo(r.comes)}</td>
             <td><input key={r.note} aria-label={`Note on ${r.name}`} defaultValue={r.note ?? ""} onChange={(e) => setAt(r.name, { note: (e.target as HTMLInputElement).value })} /></td>

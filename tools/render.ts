@@ -22,7 +22,7 @@ import { onlyIfBuilt } from "../packages/server/src/solids.ts";
 
 const USAGE = "Usage: node tools/render.ts <design.json | model.glb> [--preset approval|lit|staged] [--view iso-left|front|iso-right|back|all] [--out dir] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--frame WxDxH] [--look walnut=oak] [--mattress] [--keep]";
 const args = process.argv.slice(2);
-const flags: Record<string, string> = {};
+const flags: Record<string, string> = Object.create(null); // so "--__proto__" is an option typed, and refused
 const files: string[] = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i]!;

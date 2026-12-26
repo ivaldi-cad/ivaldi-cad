@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, madeText, weightCovers, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkRange, checkSavedShells, cutList, drawnAsTyped, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, madeText, weightCovers, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkRange, checkSavedShells, cutList, drawnAsTyped, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, shortened, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { fails, isSolid, runChecks, stepChecks, verdict, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -204,10 +204,13 @@ export async function main(argv: string[]): Promise<number> {
   return r.exit;
 }
 
+/** Own names only: "in" also finds what every object has, such as "constructor". */
+function mustBeCommand(word: string): void {
+  if (!Object.hasOwn(COMMANDS, word)) throw new Refusal(`"${shortened(word)}" is not an ivaldi command. Commands: ${Object.keys(COMMANDS).join(", ")}. Try "ivaldi help".`);
+}
+
 function dispatch(command: string, rest: string[], opts: RunOptions): Promise<Answer> | Answer {
-  if (!(command in COMMANDS)) {
-    throw new Refusal(`"${command}" is not an ivaldi command. Commands: ${Object.keys(COMMANDS).join(", ")}. Try "ivaldi help".`);
-  }
+  mustBeCommand(command);
   // shop passes its options straight to its tool; render reads tools/render.ts's options itself.
   if (command === "shop") return shop(rest);
   if (command === "render") return render(rest, opts);
@@ -487,8 +490,8 @@ function readParams(t: TemplateInfo, pairs: string[], sizes: readonly NamedSize[
     if (eq <= 0) throw new Refusal(`Give each change as name=value (for example foot_h=26), not "${pair}".`);
     const name = pair.slice(0, eq).trim(), raw = pair.slice(eq + 1).trim();
     const p = t.params.find((x) => x.name === name);
-    if (!p && t.notYet?.[name]) throw new Refusal(t.notYet[name]!);
-    if (!p) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${name}". Its settings: ${t.params.map((x) => x.name).join(", ")}. See "ivaldi templates ${t.id}".`);
+    if (!p && t.notYet && Object.hasOwn(t.notYet, name)) throw new Refusal(t.notYet[name]!);
+    if (!p) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${shortened(name)}". Its settings: ${t.params.map((x) => x.name).join(", ")}. See "ivaldi templates ${t.id}".`);
     if (name in out) throw new Refusal(`"${name}" is given twice; give it once.`);
     if (p.kind === "inches") {
       const names = formulaNames(raw);
@@ -579,7 +582,7 @@ function help(a: Args): Answer {
     const text = guide();
     return { json: { guide: text, commands: Object.entries(COMMANDS).map(([n, i]) => ({ name: n, summary: i.summary, usage: i.usage, details: i.details, examples: i.examples })) }, text };
   }
-  if (!(name in COMMANDS)) throw new Refusal(`"${name}" is not an ivaldi command. Commands: ${Object.keys(COMMANDS).join(", ")}.`);
+  mustBeCommand(name);
   const i = COMMANDS[name]!;
   const text = commandGuide(name);
   return { json: { name, summary: i.summary, usage: i.usage, details: i.details, examples: i.examples, guide: text }, text };
@@ -1088,7 +1091,7 @@ async function render(rest: string[], o: RunOptions): Promise<Answer> {
   await onlyIfBuilt(design);
   const R = await import("@gerarden-cad/render");
   const usage = `Usage: ${COMMANDS.render!.usage}`;
-  const flags: Record<string, string> = {};
+  const flags: Record<string, string> = Object.create(null); // so "--__proto__" is an option typed, and refused
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (i === at[0] || !a.startsWith("--")) continue;
@@ -1098,7 +1101,7 @@ async function render(rest: string[], o: RunOptions): Promise<Answer> {
     flags[a.slice(2)] = v;
   }
   const unknown = Object.keys(flags).find((k) => !RENDER_OPTIONS.includes(k));
-  if (unknown) throw new Refusal(`Unknown option --${unknown}.\n${usage}`);
+  if (unknown) throw new Refusal(`Unknown option --${shortened(unknown)}.\n${usage}`);
   const preset = (flags.preset ?? "approval") as Preset;
   if (!R.PRESETS.includes(preset)) throw new Refusal(`No preset "${preset}"; there is: ${R.PRESETS.join(", ")}.`);
   const viewArg = flags.view ?? "all";

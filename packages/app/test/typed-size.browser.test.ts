@@ -336,6 +336,20 @@ test("A plate width and a template setting keep the same named formula", async (
   await p.close();
 });
 
+test("a size called constructor is a size like any other: not marked wrong, and it can be renamed and changed", async () => {
+  const p = await open("save");
+  await box(p, "Name of Gap").fill("constructor");
+  await box(p, "Name of Gap").blur();
+  assert.ok(await box(p, "Name of constructor").isEnabled());
+  assert.notEqual(await box(p, "Value of constructor").getAttribute("aria-invalid"), "true");
+  assert.equal(await p.getByRole("alert").count(), 0);
+  await reject(p, "Value of constructor");
+  await box(p, "Value of constructor").fill("3");
+  await box(p, "Value of constructor").blur();
+  assert.equal(await p.getByRole("alert").count(), 0);
+  await p.close();
+});
+
 test("Save names the refused size and waits for a correction or a cleared box", async () => {
   const p = await open("save");
   const span = box(p, "Value of Span"), gap = box(p, "Value of Gap");

@@ -15,6 +15,7 @@ test("every template a design can use has a shown name and its catalogue listing
   assert.equal(shownName("bed.platform@1"), "Modern Industrial Platform Bed");
   assert.equal(shownName("case.console@1"), "Media Console, Credenza or Coffee Bar");
   assert.equal(shownName("no.such@1"), "no.such@1");
+  for (const odd of ["constructor", "toString", "__proto__"]) assert.deepEqual([shownName(odd), shownName("table.leg@1", { kind: odd })], [odd, "Coffee, End or Sofa Table"], "a word every object knows is no kind of ours");
 });
 
 test("the catalogue carries no money and no em dash", () => {
