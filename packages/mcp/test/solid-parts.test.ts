@@ -10,6 +10,7 @@ import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-solid-parts-"));
 process.env.IVALDI_DATA = data;
+fs.mkdirSync(path.join(data, "designs")); // the one place the connector writes a design
 process.env.IVALDI_BACKUP = "off";
 const { run } = await import("@gerarden-cad/cli");
 const { createServer } = await import("../src/index.ts");
@@ -48,7 +49,7 @@ const inside = new Client({ name: "ivaldi-test", version: "0.0.0" });
 await inside.connect(d);
 const internal = async (name: string, args: Record<string, unknown>) => (await inside.callTool({ name, arguments: args })) as unknown as Answer;
 const write = (item: string, drawn: unknown[]) => {
-  const f = path.join(data, `${item} v1.json`);
+  const f = path.join(data, "designs", `${item} v1.json`);
   fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
   return f;
 };
@@ -93,7 +94,7 @@ test("a design with nothing drawn has no overall size, not an endless one", asyn
   const r = await run(["parts", write("Empty Foot", [])]);
   assert.match(r.text, /: 0 parts, 0\.0 lb \(steel and wood only\)$/);
   assert.equal(r.json.overall, null);
-  assert.match((await run(["precedents", "--near", path.join(data, "Empty Foot v1.json")])).text, /no parts with a size/);
+  assert.match((await run(["precedents", "--near", path.join(data, "designs", "Empty Foot v1.json")])).text, /no parts with a size/);
 });
 
 test("price names each solid it leaves out and gives no whole price, by command and by connector", async () => {
