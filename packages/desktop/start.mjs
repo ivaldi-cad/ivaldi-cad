@@ -5,10 +5,10 @@ import path from "node:path";
 import util from "node:util"; // whole: an old Node has no parseEnv, and has to get as far as the message that says so
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const packaged = fs.existsSync(path.join(ROOT, ".ivaldi-offline"));
 const marker = path.join(ROOT, ".ivaldi-installed");
 // What the installer wrote there is the test copy's name and port (copies.mjs); the real copy's marker is empty.
 const installed = fs.existsSync(marker) && { name: "Ivaldi CAD", ...JSON.parse(fs.readFileSync(marker, "utf8") || "{}") };
+const LIST = ".ivaldi-offline", offline = fs.existsSync(path.join(ROOT, LIST)), packaged = offline || !!installed;
 
 /** The ports the test copy must leave alone: the real copy's usual one, and the one it is set to. */
 async function realPorts(outside) {
@@ -17,6 +17,23 @@ async function realPorts(outside) {
   // shortcut: a real copy installed in a folder of the person's own choice is not looked at, ask Windows where it is when someone does that and gives it port 5179.
   try { own = util.parseEnv(fs.readFileSync(path.join(process.env.LOCALAPPDATA, "Programs", REAL.name, ".env"), "utf8")).PORT; } catch (e) { if (e.code !== "ENOENT") throw e; }
   return [REAL.port, Number(outside || own || REAL.port)];
+}
+
+/** Stops with the name of every kind of part that is not there. The list is the packager's (parts.mjs). */
+function lookForParts() {
+  // Windows takes a name in other capitals for the same file, and some programs copy it that way.
+  const named = process.platform === "win32" ? (name) => name.toLowerCase() : (name) => name;
+  // Folder by folder: asking for hundreds of files one at a time takes five times as long.
+  const inside = new Map(), there = (file) => {
+    const folder = path.dirname(file);
+    if (!inside.has(folder)) try { inside.set(folder, new Set(fs.readdirSync(path.join(ROOT, folder)).map(named))); } catch (e) { if (e.code !== "ENOENT") throw e; inside.set(folder, new Set()); }
+    return inside.get(folder).has(named(path.basename(file)));
+  };
+  const gone = (offline ? fs.readFileSync(path.join(ROOT, LIST), "utf8") : LIST).split("\n").filter((file) => file && !there(file)), kinds = {};
+  if (!gone.length) return;
+  for (const file of gone) kinds[/\.ttf$/.test(file) ? "a font" : file.startsWith("packages/app/dist/") ? "the page" : /\/planegcs\//.test(file) ? "the sketch solver" : /\/replicad/.test(file) ? "the 3D engine" : "a program file"] ??= file;
+  const words = Object.entries(kinds).map(([kind, file]) => `${kind} (${file})`), more = gone.length - words.length;
+  throw new Error(`a part of it is missing: ${words.join(", ")}${more ? `, and ${more} more ${more > 1 ? "files" : "file"}` : ""}. ${installed ? "Run Ivaldi CAD Setup again." : "Extract the whole ZIP again."}`);
 }
 
 function linkPackages() {
@@ -38,11 +55,7 @@ try {
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || (major === 22 && minor < 18)) throw new Error("Install Node.js 22.18 or newer from nodejs.org.");
   if (packaged) {
-    for (const file of ["index.html", "app.js", "app.css", "style.css", "favicon.svg", "worker.js"]) {
-      if (!fs.existsSync(path.join(ROOT, "packages/app/dist", file))) {
-        throw new Error(installed ? "The installed app is incomplete. Run Ivaldi CAD Setup again." : "The offline package is incomplete. Extract the whole ZIP again.");
-      }
-    }
+    lookForParts();
     linkPackages();
   } else if (!fs.existsSync(path.join(ROOT, "node_modules/esbuild/package.json"))) {
     throw new Error("Install the checkout dependencies with npm ci from the repository folder, then launch again.");

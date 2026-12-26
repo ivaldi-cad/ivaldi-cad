@@ -1,5 +1,5 @@
 // What the Windows job makes shop files of, on screen (smoke-update.mjs) and once more on Linux (shop-set.mjs).
-const own = (item, drawn) => ({ schema: "gerarden-cad/design@1", customer: "Installer test", job: "Shop", item, version: "v1", qty: 2, template: "blank@1", params: {}, overrides: [], drawn });
+const own = (item, drawn, qty = 2) => ({ schema: "gerarden-cad/design@1", customer: "Installer test", job: "Shop", item, version: "v1", qty, template: "blank@1", params: {}, overrides: [], drawn });
 // On the plate, which is a quarter inch thick.
 const sketch = (name, points, items, locks) => ({ kind: "sketch", name, plane: "top", at: [0, 0, 0.25], points, items, locks });
 
@@ -24,6 +24,15 @@ export const OWN = [
   ]),
 ];
 
+/**
+ * The plate drawn on screen with Windows set to each of these (E45). Its 1-1/2 is typed as a fraction, its 1.5 with a point:
+ * where a comma is the decimal sign, both must still be the one size, and the files the same as the ones made in English.
+ */
+export const LANGUAGES = ["de-DE", "ja-JP"];
+export const DRAWN = LANGUAGES.map((language) => own(`Plate f\u00FCr ${language}`, [
+  { kind: "plate", name: "Plate", stock: "plate 1/4", plane: "front", at: [6, 0, 0], w: 6, h: 1.5, r: 0.25, holes: [{ x: 1.5, y: 0.75, d: 0.375 }], slots: [] },
+], 1));
+
 // The files of every design here that depend on nothing in it: the lists, the saw list, the zip for the laser and the design itself.
 const papers = (job, piece, count = "") => [
   `${piece} - Cut List${count}.csv`, `${job} - Buy list (Brandon).csv`, `${job} - Steel list (Kyle and Tone).csv`, ...["csv", "html", "pdf"].map((kind) => `${job} - Saw Cut List.${kind}`),
@@ -42,4 +51,8 @@ export const FILES = {
   ],
   // A bent part has no 3D files and no drawings yet.
   "Bent tray": [...papers("Installer test Shop", "Installer test - Bent tray v1", " (QTY 2)"), "Laser/Tray 12 x 8.859 - 16ga - QTY 2.dxf"],
+  ...Object.fromEntries(DRAWN.map(({ item }) => [item, [
+    ...papers("Installer test Shop", `Installer test - ${item} v1`), ...models(`Installer test - ${item} v1`), "Laser/Plate 6 x 1.5 - 0.25in - QTY 1.dxf",
+    `Drawings/Installer test - ${item} v1 - Customer Approval.pdf`, `Drawings/Installer test - ${item} v1 - Shop Drawing (QTY 1).pdf`,
+  ]])),
 };

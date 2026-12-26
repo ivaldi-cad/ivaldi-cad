@@ -1,20 +1,23 @@
 // Run by smoke-update.ps1 with an installed version's own Node, as the new Windows user:
-//   node.exe smoke-update.mjs <phase> <address the firewall must block> <launcher> <its port> <its data folder> [<the test copy's launcher>]
+//   node.exe smoke-update.mjs <phase> <address the firewall must block> <launcher> <its port> <its data folder> [<more>]
 // set     saves a design and changes the settings on screen
 // check   every setting is as it was left, and every saved design opens
 // more    the same, then saves a second version and makes its shop files, all on screen
 // shop    makes the shop files of two more designs, a drilled solid and a bent tray, put among the saved ones as files
+// draw    draws a plate, saves it and makes its shop files, all on screen, with Windows in the language <more>
+// missing the program in the folder <more> names each part that is taken out of it; they stay out, for Setup to put back
 // broken  nothing starts
-// beside  the real copy and the test copy open at once, each with its own designs and settings
+// beside  the real copy and the test copy, of which <more> is the launcher, open at once, each with its own designs and settings
 // Edge keeps one profile between phases, as a person's browser does: the screen keeps its settings there.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { FILES, OWN, SUPPLIED } from "./shop-designs.mjs";
+import { DRAWN, FILES, LANGUAGES, OWN, SUPPLIED } from "./shop-designs.mjs";
 import { EDGE, nodeIsBlocked, start } from "./smoke-app.mjs";
 
-const [phase, blocked, launcher, port, data, testLauncher] = process.argv.slice(2);
+const [phase, blocked, launcher, port, data, more] = process.argv.slice(2);
 process.env.TZ = "UTC"; // for the program too: the day on its papers is the one shop-set.mjs works out
 await nodeIsBlocked(blocked);
 
@@ -24,7 +27,30 @@ if (phase === "broken") {
   process.exit();
 }
 
-const edge = await chromium.launchPersistentContext(path.join(import.meta.dirname, "edge"), { ...EDGE, serviceWorkers: "block", viewport: { width: 1400, height: 900 } });
+if (phase === "missing") {
+  const parts = {
+    "packages/app/dist/app.js": "the page", "tools/fonts/Barlow-Regular.ttf": "a font",
+    "node_modules/@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm": "the sketch solver",
+    "node_modules/replicad-opencascadejs/dist/replicad_single.wasm": "the 3D engine", "runtime/node.exe": "",
+  };
+  const beside = (file) => path.join(import.meta.dirname, path.basename(file));
+  for (const [file, name] of Object.entries(parts)) {
+    fs.renameSync(path.join(more, file), beside(file));
+    const running = start(launcher), words = name ? `Ivaldi CAD could not start: a part of it is missing: ${name} (${file}). Run Ivaldi CAD Setup again.` : "The installed Node.js runtime is missing. Run Ivaldi CAD Setup again.";
+    try { await assert.rejects(running.said, (error) => { console.log(`Without ${file}: ${error.message.trim()}`); return error.message.includes(words); }); } finally { await running.stop(); }
+    fs.renameSync(beside(file), path.join(more, file));
+  }
+  for (const file of Object.keys(parts)) fs.renameSync(path.join(more, file), beside(file)); // moved, because Windows deletes no node.exe that runs
+  process.exit();
+}
+
+if (phase === "draw") {
+  // What Edge makes of Windows' settings by itself is only said: the page below is told the language, as a German Windows would.
+  const asIs = await chromium.launch(EDGE), page = await asIs.newPage();
+  console.log(`${more}: with these settings Edge by itself has ${await page.evaluate(() => `${navigator.languages}, and writes ${(1234.5).toLocaleString()} and ${new Date(0).toLocaleDateString()}`)}.`);
+  await asIs.close();
+}
+const edge = await chromium.launchPersistentContext(path.join(import.meta.dirname, "edge"), { ...EDGE, ...(phase === "draw" && { locale: more }), serviceWorkers: "block", viewport: { width: 1400, height: 900 } });
 
 /** Opens the copy on its own port, from its own .env, and gives its page to `use`. `outside` is a PORT set for the whole computer. */
 async function open(copy, use, outside) {
@@ -117,7 +143,7 @@ try {
   }
   if (phase === "beside") {
     await open(launcher, async (page, url) => {
-      await open(testLauncher, async (copy, testUrl) => {
+      await open(more, async (copy, testUrl) => {
         assert.equal(new URL(url).port, port);
         assert.equal(new URL(testUrl).port, "5179");
         assert.match(await copy.title(), /TEST COPY/);
@@ -162,6 +188,50 @@ try {
       for (const design of OWN) {
         await page.getByLabel("Design", { exact: true }).selectOption({ label: `${design.customer}: ${design.item} ${design.version} (saved)` });
         await shopFiles(page, design);
+      }
+    });
+  }
+  if (phase === "draw") {
+    const design = DRAWN[LANGUAGES.indexOf(more)], [plate] = design.drawn;
+    // Asked of the programs that run Ivaldi, not of this one: Node loads this file in each before anything else.
+    const ask = path.join(import.meta.dirname, "language.mjs"), answers = path.join(import.meta.dirname, "languages.txt");
+    fs.writeFileSync(ask, `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(answers)}, JSON.stringify([process.argv[1], Intl.DateTimeFormat().resolvedOptions().locale, (1.5).toLocaleString()]) + "\\n");`);
+    process.env.NODE_OPTIONS = `--import ${pathToFileURL(ask)}`;
+    await open(launcher, async (page) => {
+      assert.equal(await page.evaluate(() => navigator.language), more, "the page is not in this language");
+      await page.locator("[data-new-scratch]").click();
+      for (const key of ["customer", "job", "item"]) await page.locator(`#new-${key}`).fill(design[key]);
+      await page.getByRole("button", { name: "Start drawing" }).click();
+      await page.locator(".sketch-view").waitFor();
+      const type = async (label, text, reads) => {
+        const box = page.getByLabel(label, { exact: true });
+        await box.fill(text);
+        await box.press("Enter");
+        assert.equal(await box.inputValue(), reads, `${label}, typed as ${text}`);
+      };
+      await type("Name", plate.name, plate.name);
+      await page.getByLabel("Material", { exact: true }).selectOption(plate.stock);
+      await type("Width", "6", "6");
+      await type("Height", "1-1/2", "1-1/2");
+      await page.getByRole("button", { name: "Add a hole" }).click();
+      await type("Hole 1 x", "1.5", "1-1/2");
+      await type("Hole 1 y", ".75", "3/4");
+      await type("Hole 1 size", "3/8", "3/8");
+      await page.getByRole("button", { name: "Make it a part" }).click();
+      await page.getByLabel("Your name", { exact: true }).fill("Installer test");
+      await page.getByLabel("Why", { exact: true }).fill(`Check the first job with Windows in ${more}`);
+      await page.getByRole("button", { name: "Save as v1" }).click();
+      await page.locator(".saved", { hasText: /^Saved v1 / }).waitFor();
+      const saved = JSON.parse(fs.readFileSync(path.join(data, "designs", design.customer, design.job, `${design.item} v1.json`), "utf8"));
+      console.log(JSON.stringify(saved));
+      assert.deepEqual(saved, design);
+      await shopFiles(page, design);
+      const said = fs.readFileSync(answers, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      for (const [program, file] of [["Ivaldi's server", "start.mjs"], ["the program that makes the shop files", "shop-files.ts"]]) {
+        const its = said.filter(([started]) => path.basename(started ?? "") === file).map(([, ...language]) => language);
+        console.log(`${program} itself runs in ${its.map((language) => language.join(" and writes ")).join("; ")}.`);
+        assert.ok(its.length, `${program} did not say its language`);
+        for (const language of its) assert.deepEqual(language, [more, { "de-DE": "1,5", "ja-JP": "1.5" }[more]], program);
       }
     });
   }

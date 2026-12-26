@@ -30,6 +30,20 @@ test("a drawn plate gets its own laser file, with its four holes and its slot, a
   assert.match(p.csv, /Mounting Plate 4x4/);
 });
 
+// Danish puts "Aa" behind Z. The files and the list Kyle gets are in the English order on every computer (step 4.17d).
+test("the laser files and the ProNest list keep their order on a computer in another language", (t) => {
+  const sorted = String.prototype.localeCompare, names = ["Zinc Plate", "Aa Rail", "Cap Plate"];
+  const order = () => {
+    const design = { ...structuredClone(king), drawn: names.map((name) => ({ ...PLATE, name })) }, p = laserPack([{ design, parts: buildDesign(design).parts }]);
+    return { files: p.files.map((f) => f.name), csv: p.csv };
+  };
+  const english = order();
+  t.mock.method(String.prototype, "localeCompare", function (this: string, other: string, language: string = "da", how?: Intl.CollatorOptions) { return sorted.call(this, other, language, how); });
+  assert.ok("Aa Rail".localeCompare("Zinc Plate") > 0, "the computer is in Danish");
+  assert.deepEqual(order(), english);
+  assert.deepEqual(english.files.map((f) => names.find((n) => f.startsWith(n))).filter(Boolean), ["Aa Rail", "Cap Plate", "Zinc Plate"]);
+});
+
 test("a drawn plate whose steel is too thin to cut writes no laser files", () => {
   assert.throws(() => pack({ ...PLATE, holes: [{ x: 0.2, y: 2, d: 0.375 }], slots: [] }), (e: unknown) => e instanceof Refusal && /too thin|under the .* the laser can cut/.test((e as Error).message));
 });

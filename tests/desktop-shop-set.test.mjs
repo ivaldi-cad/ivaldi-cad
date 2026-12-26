@@ -10,7 +10,7 @@ import zlib from "node:zlib";
 import { buildDesign, intentOf } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 import { PaperDocument, zip } from "@gerarden-cad/shop";
-import { FILES, OWN, SUPPLIED } from "../packages/desktop/shop-designs.mjs";
+import { DRAWN, FILES, OWN, SUPPLIED } from "../packages/desktop/shop-designs.mjs";
 import { apart, compare, dayOf, readPdf } from "../packages/desktop/shop-set.mjs";
 import { designs } from "../packages/server/src/server.ts";
 
@@ -128,7 +128,7 @@ test("the designs of the Windows job hold plates, holes, boards, wood, a solid a
   assert.ok(has("sheet") && has("linear") && has("panel") && parts.some((p) => p.holes?.length), "the one that comes with Ivaldi");
   const steps = OWN.flatMap((d) => d.drawn);
   assert.ok(["extrude", "hole", "plate", "flange"].every((kind) => steps.some((s) => s.kind === kind)));
-  for (const d of [supplied.design, ...OWN]) {
+  for (const d of [supplied.design, ...OWN, ...DRAWN]) {
     const b = buildDesign(d);
     assert.deepEqual(failed(runChecks(b.parts, intentOf(b.design))), [], d.item);
   }
@@ -142,7 +142,7 @@ test("the day on the papers is worked out in UTC, and one more than a day off to
 
 test("the command makes every set here, says what is not the same and ends badly", { timeout: 180000 }, (t) => {
   // What was handed over has the design of every set and nothing else.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-handed-")), all = [SUPPLIED.as, ...OWN];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-handed-")), all = [SUPPLIED.as, ...OWN, ...DRAWN];
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   all.forEach(({ customer, item, version }, i) => {
     fs.mkdirSync(path.join(root, `Run ${i}/Exports`), { recursive: true });

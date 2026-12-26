@@ -10,6 +10,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { door, listing, marker, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
+import { needed } from "../packages/desktop/parts.mjs";
 import { judge, LARGEST, start as doubleClick, understand, watch } from "../packages/desktop/smoke-app.mjs";
 import { buildDesign } from "@gerarden-cad/core";
 import { designs } from "../packages/server/src/server.ts";
@@ -25,12 +26,14 @@ function folder(t) {
 }
 const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
+/** Every file in a folder, one on a line, as the packager's list has them. */
+const every = (root) => fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(root, path.join(e.parentPath, e.name)).replaceAll(path.sep, "/")).filter((file) => !file.startsWith(".ivaldi-")).sort().join("\n");
+
 /** An installed copy whose app only says what start.mjs gave it. */
 function install(home, copy, id = "11111111") {
   const root = path.join(home, "v", id);
   for (const file of ["index.html", "app.js", "app.css", "style.css", "favicon.svg", "worker.js"]) put(path.join(root, "packages/app/dist", file), "");
   put(path.join(root, "package-lock.json"), '{"packages":{}}');
-  put(path.join(root, ".ivaldi-offline"), "");
   put(path.join(root, ".ivaldi-installed"), marker(copy));
   for (const file of ["start.mjs", "copies.mjs", "still-starting.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
   put(path.join(root, "packages/desktop/launch.mjs"), `export async function main() {
@@ -38,6 +41,7 @@ function install(home, copy, id = "11111111") {
     console.log(JSON.stringify({ data, backup, port, cwd: process.cwd() }));
     return !process.env.QA_REOPENED;
   }`);
+  put(path.join(root, ".ivaldi-offline"), every(root));
   return { root, start: path.join(root, "packages/desktop/start.mjs") };
 }
 async function start(app, env = {}) {
@@ -99,14 +103,96 @@ test("E58: the person's own .env stays with the program, and means the same fold
   assert.equal(fs.readFileSync(path.join(home, ".env"), "utf8"), "PORT=5999\nIVALDI_DATA=my designs\nIVALDI_BACKUP=off\n");
 });
 
-test("a version without the new screen's style file says it is not complete, and one from before that file still starts", async (t) => {
+test("E45: a part of the program that is missing is named at the start, one of each kind, and an older version is asked only for its own parts", async (t) => {
   const root = folder(t), home = path.join(root, "Programs", REAL.name), env = { LOCALAPPDATA: path.join(root, "Local") };
-  const now = install(home, REAL, "22222222"), before = install(home, REAL, "11111111");
-  for (const app of [now, before]) fs.rmSync(path.join(app.root, "packages/app/dist/app.css"));
-  await assert.rejects(start(now, env), /The installed app is incomplete. Run Ivaldi CAD Setup again./);
-  // Each version is asked by the start.mjs in its own folder, and the one from before has never heard of app.css.
-  fs.writeFileSync(before.start, fs.readFileSync(before.start, "utf8").replace('"app.css", ', ""));
+  const now = install(home, REAL, "22222222"), before = install(home, REAL, "11111111"), list = path.join(now.root, ".ivaldi-offline");
+  const parts = {
+    "the page": "packages/app/dist/app.css", "a font": "tools/fonts/Barlow-Regular.ttf",
+    "the sketch solver": "node_modules/@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm",
+    "the 3D engine": "node_modules/replicad-opencascadejs/dist/replicad_single.wasm", "a program file": "packages/desktop/copies.mjs",
+  };
+  for (const file of Object.values(parts)) if (!fs.existsSync(path.join(now.root, file))) put(path.join(now.root, file), "");
+  fs.rmSync(list);
+  put(list, every(now.root));
+  const says = (words) => assert.rejects(start(now, env), (error) => { assert.equal(error.stderr, `Ivaldi CAD could not start: a part of it is missing: ${words}\n`); return error.code === 1; });
+  await start(now, env);
+  for (const [name, file] of Object.entries(parts)) {
+    const at = path.join(now.root, file);
+    fs.renameSync(at, at + ".gone");
+    await says(`${name} (${file}). Run Ivaldi CAD Setup again.`);
+    fs.renameSync(at + ".gone", at);
+  }
+  // The list itself gone: an installed copy is still one, and is not told to run npm.
+  fs.renameSync(list, list + ".gone");
+  await says("a program file (.ivaldi-offline). Run Ivaldi CAD Setup again.");
+  fs.renameSync(list + ".gone", list);
+  // A whole folder gone, and a second kind with it: each kind once, and how many more.
+  fs.rmSync(path.join(now.root, "packages/app"), { recursive: true });
+  fs.rmSync(path.join(now.root, parts["the 3D engine"]));
+  await says(`the 3D engine (${parts["the 3D engine"]}), the page (packages/app/dist/app.css), and 5 more files. Run Ivaldi CAD Setup again.`);
+  fs.rmSync(path.join(now.root, ".ivaldi-installed"));
+  await says(`the 3D engine (${parts["the 3D engine"]}), the page (packages/app/dist/app.css), and 5 more files. Extract the whole ZIP again.`);
   assert.equal((await start(before, env)).data, path.join(env.LOCALAPPDATA, "Ivaldi CAD", "data"));
+});
+
+test("E45: only what Ivaldi reads or starts is looked for: a copy without a test script or a note is a whole one, and each file it reads is asked for", async (t) => {
+  const root = folder(t), env = { LOCALAPPDATA: path.join(root, "Local") }, app = install(path.join(root, "Programs", REAL.name), REAL);
+  // Of this checkout, as the packager asks it of the program it packs.
+  // The page is only there when it was built, which the update job on GitHub never does: one file of it stands for it.
+  const list = [...new Set([...(await needed(path.resolve(desktop, "../.."))).split("\n"), "packages/app/dist/index.html"])];
+  assert.deepEqual(list.filter((file) => file.startsWith("packages/desktop/")), ["copies", "launch", "reopen", "start", "still-starting"].map((name) => `packages/desktop/${name}.mjs`));
+  // Named by no import: threads, second programs, and what is opened by its name.
+  for (const file of ["packages/server/src/modeller-worker.ts", "packages/brep/src/step-in-worker.ts", "packages/render/src/watchdog.ts", "packages/render/blender/render.py",
+    "packages/drawings/src/cover-scene.ts", "packages/core/src/rules/told.ts", "packages/core/package.json", "packages/shop/assets/gerarden_logo.png", "tools/shop-files.ts", "tools/fonts/Barlow-Regular.ttf", "fixtures/beds/king.design.json",
+    "node_modules/@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm", "node_modules/replicad-opencascadejs/dist/replicad_single.wasm", "node_modules/playwright-core/package.json", "node_modules/playwright-core/browsers.json", "node_modules/pdfkit/js/standard-fonts/Helvetica.cjs", "package-lock.json"]) assert.ok(list.includes(file), file);
+  assert.deepEqual(list.filter((file) => /\.(d\.ts|map|md)$|\/test\//.test(file)), []);
+  assert.ok(!list.includes("packages/server/src/beds.ts"), "the bed website's own server, which the program never starts");
+
+  const mine = new Set(every(app.root).split("\n")), nobodys = ["packages/desktop/smoke-update.ps1", "packages/desktop/shop-set.mjs", "node_modules/three/README.md", "node_modules/three/examples/jsm/loaders/STLLoader.js"];
+  for (const file of [...list, ...nobodys]) if (!mine.has(file)) put(path.join(app.root, file), "");
+  put(path.join(app.root, "package-lock.json"), '{"packages":{}}');
+  put(path.join(app.root, ".ivaldi-offline"), list.join("\n"));
+  await start(app, env);
+  for (const file of nobodys) fs.rmSync(path.join(app.root, file));
+  await start(app, env);
+  // All of them gone but the one that looks: every one is counted, so every one is asked for.
+  for (const file of list) if (file !== "packages/desktop/start.mjs") fs.rmSync(path.join(app.root, file));
+  await assert.rejects(start(app, env), (error) => {
+    const kinds = error.stderr.match(/\((?:packages|node_modules|tools|fixtures|package)[^)]*\)/g).length, more = Number(error.stderr.match(/and (\d+) more files/)[1]);
+    return kinds === 5 && kinds + more === list.length - 1;
+  });
+});
+
+test("E45: on Windows a name in other capitals is the same file, and elsewhere it is not", async (t) => {
+  const root = folder(t), env = { LOCALAPPDATA: path.join(root, "Local") }, app = install(path.join(root, "Programs", REAL.name), REAL), page = path.join(app.root, "packages/app/dist");
+  fs.renameSync(path.join(page, "app.css"), path.join(page, "APP.CSS"));
+  if (process.platform === "win32") {
+    fs.renameSync(page, path.join(path.dirname(page), "Dist"));
+    await start(app, env);
+  } else await assert.rejects(start(app, env), /missing: the page \(packages\/app\/dist\/app\.css\)/);
+});
+
+/** Runs lines of PowerShell with the functions of new-user.ps1, and answers what they print. */
+const powershell = async (lines, env) => (await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `$ErrorActionPreference = 'Stop'; . '${path.join(desktop, "new-user.ps1")}'; ${lines}`],
+  { env: { ...process.env, ...env }, windowsHide: true })).stdout.trim().split(/\r?\n/);
+
+test("the Windows job is red when one part failed, also one that had printed PASSED", async (t) => {
+  if (process.platform !== "win32") return t.diagnostic("Windows only");
+  const says = { both: "PASSED\nPASSED", one: "PASSED", "a part that failed after it": "PASSED\nPASSED\nFAILED, part update: The installer test failed for Zoe" };
+  assert.deepEqual(await powershell(`foreach ($said in ($env:SAYS | ConvertFrom-Json)) { try { Assert-AllPassed $said 2; 'green' } catch { "red: $_" } }`, { SAYS: JSON.stringify(Object.values(says)) }), [
+    "green", "red: 1 of the 2 parts passed", "red: FAILED, part update: The installer test failed for Zoe"]);
+});
+
+test("Windows counts as German only when every part of it is, and the one that asks ended well", async (t) => {
+  if (process.platform !== "win32") return t.diagnostic("Windows only");
+  const right = "de-DE; 1,5; 03.12.2026; 0407:00000407; Germany";
+  const answers = [["0", right], ["0", "en-US; 1,5; 03.12.2026; 0407:00000407; Germany"], ["0", "de-DE; 1.5; 03.12.2026; 0407:00000407; Germany"], ["0", "de-DE; 1,5; 12/3/2026; 0407:00000407; Germany"],
+    ["0", "de-DE; 1,5; 03.12.2026; 0409:00000409; Germany"], ["0", "de-DE; 1,5; 03.12.2026; 0407:00000407; United States"], ["0", ""], ["1", right]];
+  // Nothing of this computer is set: the commands that would are ones that do nothing, and the one that asks gives the answer above.
+  const nothing = ["Set-WinCultureFromLanguageListOptOut", "Set-WinUserLanguageList", "Set-WinUILanguageOverride", "Set-WinHomeLocation", "Set-Culture"].map((name) => `function ${name} {}`).join("; ");
+  const said = await powershell(`${nothing}; function powershell.exe { $global:LASTEXITCODE = [int]$answer[0]; $answer[1]; 'the rest' }
+    foreach ($answer in ($env:ANSWERS | ConvertFrom-Json)) { try { Set-Language 'de-DE' 94 850 '${right}' 6>$null; 'green' } catch { 'red' } }`, { ANSWERS: JSON.stringify(answers) });
+  assert.deepEqual(said, ["green", ...answers.slice(1).map(() => "red")]);
 });
 
 test("a version counts as one to go back to only once it has started by itself", async (t) => {

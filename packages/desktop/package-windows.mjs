@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { needed } from "./parts.mjs";
 
 if (process.platform !== "win32") throw new Error("Build the offline ZIP on Windows.");
 
@@ -11,6 +12,8 @@ const archive = path.join(output, "ivaldi-cad-windows.zip");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "Ivaldi Windows package "));
 const stage = path.join(work, "Ivaldi CAD");
 const source = path.join(work, "source.zip");
+// What builds and tests the program. Nobody needs it in the program itself.
+const builders = ["smoke-*", "shop-*.mjs", "package-*.mjs", "parts.mjs", "new-user.ps1", "test-launcher.ps1", "windows-installer.iss"].map((name) => `:(exclude)packages/desktop/${name}`);
 
 function run(command, args, cwd = root) {
   execFileSync(command, args, { cwd, stdio: "inherit", windowsHide: true });
@@ -20,7 +23,7 @@ try {
   fs.mkdirSync(stage);
   // Export committed sources and public fixtures, excluding the working tree and local data.
   run("git", ["archive", "--format=zip", `--output=${source}`, "HEAD", "--",
-    "package.json", "package-lock.json", "THIRD_PARTY.md", "packages", ":(exclude)packages/*/test/*", "fixtures/beds", "fixtures/consoles",
+    "package.json", "package-lock.json", "THIRD_PARTY.md", "packages", ":(exclude)packages/*/test/*", ...builders, "fixtures/beds", "fixtures/consoles",
     "tools/shop-files.ts", "tools/rename-settled.ts", "tools/fonts"]);
   run("tar.exe", ["-xf", source, "-C", stage]);
   const { packages } = JSON.parse(fs.readFileSync(path.join(stage, "package-lock.json"), "utf8"));
@@ -42,7 +45,10 @@ try {
   const unlicensed = shipped.filter((name) => !fs.readdirSync(path.join(stage, name)).some((file) => /^(licen[cs]e|copying)/i.test(file)));
   if (unlicensed.length) throw new Error(`No licence file in: ${unlicensed.join(", ")}`);
   console.log(`${shipped.length} npm packages shipped, each with its licence file.`);
-  fs.writeFileSync(path.join(stage, ".ivaldi-offline"), "");
+
+  const read = await needed(stage), idle = fs.readdirSync(path.join(stage, "packages/desktop")).filter((file) => /\.(mjs|ps1|iss)$/.test(file) && !read.includes(`packages/desktop/${file}\n`));
+  if (idle.length) throw new Error(`In the program, and Ivaldi reads or starts none of it: ${idle.join(", ")}`);
+  fs.writeFileSync(path.join(stage, ".ivaldi-offline"), read);
 
   // Workspace junctions point into the staging folder. The launcher recreates them after extraction.
   for (const [name, workspace] of Object.entries(packages)) {

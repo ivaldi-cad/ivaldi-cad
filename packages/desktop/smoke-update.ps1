@@ -47,7 +47,7 @@ if (-not $ExpectedSid) {
         try { Test-NewUser "Zo$([char]0xEB) M$([char]0xFC)ller $([guid]::NewGuid().ToString("N").Substring(0, 5))" $using:PSCommandPath $using:files $using:address 8 "-Part $part" }
         catch { "FAILED, part ${part}: $($_.Exception.Message) $($_.ScriptStackTrace)" }
     } | Tee-Object -Variable said
-    Assert-True (@([regex]::Matches(($said -join "`n"), "(?m)^PASSED\r?$")).Count -eq 2) "The two parts did not both pass"
+    Assert-AllPassed ($said -join "`n") 2
     Copy-Item -LiteralPath $sets -Destination "out/shop-sets" -Recurse
     return
 }
@@ -225,6 +225,8 @@ if ($Part -eq "beside") {
     Assert-OpenVersionStays
     # That was a bad update, and now another: the step back skips the one that never started.
     Install "newer" "update after broken"
+    # Every part this takes out is there again after the next Setup: the version is opened below.
+    Invoke-Screen "missing" (Get-Version $real.App)
     Step-Back $real.App
     Install "newer" "update again"
     Assert-Kept "Four updates and two steps back"
@@ -247,8 +249,10 @@ if ($Part -eq "beside") {
     foreach ($path in $real.Shortcut,$real.Back,$real.Registered) { Assert-True (Test-Path -LiteralPath $path) "Taking out the test copy took $path" }
     Assert-Kept "Taking out the test copy"
     Invoke-Screen "check"
-    # Last, because the version from before cannot open these two.
+    # Last, because the version from before cannot open these.
+    Set-Language "ja-JP" 122 932 "ja-JP; 1.5; 2026/12/03; 0411:{03B5835F-F03C-411B-9CE2-AA23E1171E36}{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}; Japan"
     Invoke-Screen "shop"
+    Invoke-Screen "draw" "ja-JP"
     Save-Sets
     "PASSED"
     return
@@ -318,7 +322,6 @@ $newer = Get-Version $real.App
 Assert-True ($newer -eq $half) "The update opens $newer"
 Assert-Kept "The update"
 Invoke-Screen "more"
-Save-Sets
 # A design as a still newer version would save it. Neither version here can open it, and both must say so and leave it.
 $bed = Join-Path $real.Data "designs\Installer test\Smoke\Sample bed v1.json"
 $text = [IO.File]::ReadAllText($bed).Replace("gerarden-cad/design@1", "gerarden-cad/design@2").Replace('"Sample bed"', '"Newer bed"')
@@ -348,6 +351,10 @@ Invoke-Screen "check"
 Install "newer" "update again"
 Assert-Kept "The update, once more,"
 Invoke-Screen "check"
+Set-Language "de-DE" 94 850 "de-DE; 1,5; 03.12.2026; 0407:00000407; Germany"
+Invoke-Screen "draw" "de-DE"
+Save-Sets
+$saved = Get-Saved $mine
 # From here on the version from before step 4.6 is two updates old, and the step back is to the newer one.
 Install "broken" "broken over newer"
 Step-Back $newer
