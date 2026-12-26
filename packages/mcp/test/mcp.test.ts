@@ -182,8 +182,10 @@ test("refusals come back as tool errors in plain words: from the command, from t
 
 test("the design loop through the tools: new, set, override, compare, history, each with who and why; no money anywhere", { timeout: 360000 }, async () => {
   const c = await connect();
-  // Inside the data folder: the connector writes a design nowhere else but the Ivaldi CAD folder (QA H1).
-  const dir = fs.mkdtempSync(path.join(process.env.IVALDI_DATA!, "t-"));
+  // In the designs folder: the connector writes a design nowhere else (step AI1, one-place.test.ts).
+  const designs = path.join(process.env.IVALDI_DATA!, "designs");
+  fs.mkdirSync(designs, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(designs, "t-"));
   const v1 = path.join(dir, "Bed King v1.json");
   const made = await call(c, "ivaldi_new", {
     template: "bed.picket@1", params: { size: "king", finish: "gold-satin" }, customer: "Test Customer", job: "King bed", item: "Bed King",
