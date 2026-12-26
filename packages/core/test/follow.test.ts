@@ -2,7 +2,7 @@
 // The block is 6 x 4 and 1 thick, its corner at 0, 0, 0: l1 is its front (Y 0), l2 its right (X 6), l3 its back (Y 4), l4 its left (X 0).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildAround, buildDesign, canMove, checkKept, checkRange, deleteSize, renameSize, resolveSizes, SCHEMA, stepList, type Design, type DrawnStep, type SheetPart } from "../src/index.ts";
+import { buildAround, buildDesign, canMove, checkKept, checkRange, deleteSize, renameSize, resolveSizes, SCHEMA, standOn, stepList, type Design, type DrawnStep, type SheetPart } from "../src/index.ts";
 
 type P2 = [number, number];
 type Step = Record<string, unknown> & { kind: string; name: string };
@@ -154,4 +154,43 @@ test('"on" written wrong is refused, never read as something else', () => {
   ];
   for (const [on, words] of bad) assert.throws(() => checkKept(design([...block(), plate(on)])), words);
   assert.throws(() => checkKept(design([...block(), outline("Shape", rect(2, 2), [0, 0, 1]), { kind: "plate", name: "Plate", stock: "sheet 11ga", sketch: "Shape", on: good }])), /"Plate" sits where "Shape" is drawn, so it takes no on of its own/);
+});
+
+const FACES = ["Block > near", "Block > far", "Block > l1", "Block > l2", "Block > l3", "Block > l4"].map((name) => ({ name }));
+const put = (drawn: readonly Step[], name = "Plate", face = "Block > near", faces: { name: string; loose?: boolean }[] = FACES) => standOn(drawn as unknown as DrawnStep[], name, face, faces) as unknown as Step;
+
+test("standOn holds a step where it is drawn, from the nearest straight side each way, the left and the bottom where two are as near", () => {
+  const free = (at: number[], more = {}) => plate(undefined, { on: undefined, at, ...more });
+  assert.deepEqual(put([...block(), free([2, 1, 1])]).on, { face: "Block > near", left: side("Block > l4", 2), bottom: side("Block > l1", 1) });
+  assert.deepEqual(put([...block(), free([5, 3.123, 1])]).on, { face: "Block > near", right: side("Block > l2", 1), top: side("Block > l3", 0.877) });
+  assert.deepEqual(put([...block(), free([3, 2, 1])]).on, { face: "Block > near", left: side("Block > l4", 3), bottom: side("Block > l1", 2) });
+  assert.deepEqual(put([...block(), free([-0.25, 0, 1])]).on, { face: "Block > near", left: side("Block > l4", -0.25), bottom: side("Block > l1", 0) });
+  // Kept to 4 decimals, as a sketch put on a face by hand is: it comes to lie right on it.
+  assert.deepEqual(put([...block([0, 0, 0], 6, 4, 1 / 3), free([2, 1, 0.3333])]).at, [2, 1, 1 / 3]);
+  // The sides of the solid's own step, not those of a boss that happens to be nearer; and only sides that are still there.
+  const boss = [...block(), outline("Post", rect(3, 3), [2, 0.5, 1]), push("Boss", "Post", { op: "join", into: "Block", way: "toward" }), free([2, 1, 1])];
+  assert.deepEqual(put(boss, "Plate", "Block > near", [...FACES, { name: "Boss > l4" }, { name: "Boss > l1" }]).on, { face: "Block > near", left: side("Block > l4", 2), bottom: side("Block > l1", 1) });
+  assert.deepEqual(put(boss, "Plate", "Block > near beside Block > l4", [...FACES.filter((f) => f.name !== "Block > l4").map((f) => f.name === "Block > near" ? { name: "Block > near beside Block > l4" } : f)]).on, { face: "Block > near", right: side("Block > l2", 4), bottom: side("Block > l1", 1) });
+});
+
+test("a sketch put on a face looks out of it, unless that would turn a plate made from it over", () => {
+  const dot: Step = { kind: "sketch", name: "Dot", plane: "top", at: [0, 0, 1], points: { p1: [1, 1] }, items: { o1: { circle: "p1", d: 0.5 } } };
+  assert.equal(put([...block(), dot], "Dot").toward, true);
+  assert.equal("toward" in put([...block(), { ...dot, at: [0, 0, 0] }], "Dot", "Block > far"), false);
+  assert.equal(put([...block(), { ...dot, at: [0, 0, 0], toward: true }], "Dot", "Block > far").toward, false);
+  const cut: Step = { kind: "plate", name: "Cover", stock: "sheet 11ga", sketch: "Dot" };
+  assert.throws(() => put([...block(), dot, cut], "Dot"), /^Refusal: "Dot" cannot stand on Block > near: Cover, made from it, goes the other way, into the solid\. Turn its thickness round first\.$/);
+  assert.equal(put([...block(), { ...dot, toward: true }, cut], "Dot").toward, true);
+});
+
+test("standOn never holds a step to a face it does not lie on, or to a name nothing is sure of", () => {
+  const free = plate(undefined, { on: undefined }), cannot = (drawn: Step[], words: RegExp, face = "Block > near", faces = FACES as { name: string; loose?: boolean }[]) => assert.throws(() => put(drawn, "Plate", face, faces), words);
+  cannot([...block(), free], /"Plate" cannot stand on Block > top: the solid has no face of that name\./, "Block > top");
+  cannot([...block(), free], /"Plate" cannot stand on Block > near #1: nothing says for certain which face that will be after a change\./, "Block > near #1", [{ name: "Block > near #1", loose: true }]);
+  cannot([...block(), { ...free, at: [2, 1, 1.25] }], /"Plate" cannot stand on Block > near: it lies 0\.25 in off it\./);
+  cannot([...block(), free], /"Plate" cannot stand on Block > l1: that is on the front, and it is drawn on the top plane\./, "Block > l1");
+  cannot([...block(), { ...free, toward: false }], /"Plate" cannot stand on Block > near: its thickness goes the other way, into the solid\. Turn its thickness round first\./);
+  cannot([...block(), free], /"Plate" cannot stand on Block > near: it has no straight side, square to the room, to measure from on the left or the right\./, "Block > near", FACES.filter((f) => !/l[24]/.test(f.name)));
+  cannot([free, ...block()], /"Plate" cannot stand on Block > near: no step called Block comes before it\./);
+  assert.throws(() => put([...block(), free], "Block"), /only a plate or a sketch/);
 });

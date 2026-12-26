@@ -1,11 +1,14 @@
 // WORKLIST C1: the extrude steps of a drawn list, as the features the kernel builds. A sketch's closed loops (core
 // profileOf) are the region; the sketch's own place and plane say where it sits, so a solid is exactly where it was drawn.
-import { BOX_CLEARANCE, COUNTERSINK, cross, decimal, planeFrame, profileOf, waitsWords, type DrawnHoleStep, type DrawnSketch, type DrawnStep, type Seg, type Vec3 } from "@gerarden-cad/core";
+import { BOX_CLEARANCE, COUNTERSINK, cross, decimal, drawnParts, isHeld, planeFrame, standing, stepInName, stock, waitsWords, type DrawnHoleStep, type DrawnSketch, type DrawnStep, type Held, type PanelPart, type SheetPart, type Vec3 } from "@gerarden-cad/core";
 import { replayStep, type Feature, type Replay } from "./features.ts";
 import { faceWords, type FaceSide } from "@gerarden-cad/core/sketch-face";
 import { makeCylinder, type Shape3D } from "replicad";
 import { interference } from "./measure.ts";
 import { coneDepth } from "./read.ts";
+import { facesOf } from "./faces.ts";
+import { footing, holesOff, isOver, lostWords, regionOf, SAME, slabOn, type Footing } from "./follow.ts";
+import { solid } from "./solid.ts";
 
 /** A Hole step keeps its counterbore or countersink here for replayTopped. The modeller's own steps do not know them, and refuse them. */
 type DrawnFeature = Feature & { sourceName: string } & Pick<DrawnHoleStep, "counterbore" | "countersink">;
@@ -52,19 +55,17 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
         ...(e.counterbore && { counterbore: e.counterbore }), ...(e.countersink && { countersink: e.countersink }) });
       continue;
     }
-    const pr = profileOf(sk), [a, b] = pr.shift;
-    const loop = (l: readonly Seg[]) => ({ loop: l });
-    const region = { outer: loop(pr.outline.outer), holes: [...pr.outline.holes.map(loop), ...pr.holes.map((h) => ({ circle: { x: h.x, y: h.y, r: h.d / 2 } }))] }; // round holes are kept apart from cut-out loops
+    const { region, origin: corner, shift: [a, b] } = regionOf(sk);
     const into = e.op === undefined || e.op === "new" ? e.name : e.into!;
     if (e.kind === "revolve") {
       // The plane sits at the profile's box corner, so the sketch's own origin is at (-a, -b) of it; the axis runs through that.
-      const plane = { origin: [0, 1, 2].map((k) => sk.at[k]! + a * x[k]! + b * y[k]!) as unknown as [number, number, number], x: [...x] as [number, number, number], normal: [...n] as [number, number, number] };
+      const plane = { origin: corner, x: [...x] as [number, number, number], normal: [...n] as [number, number, number] };
       (parts[into] ??= []).push({ sourceName: e.name, op: "revolve", plane, region, axis: { origin: [-a, -b], dir: e.axis === "x" ? [1, 0] : [0, 1] }, angle: e.angle ?? 360, mode: e.op ?? "new" });
       continue;
     }
     // Start at the sketch's box corner, moved back along n by the part of the distance that goes away from n.
     const back = ({ away: e.distance, both: e.distance / 2, toward: 0 })[e.way ?? "away"];
-    const origin = [0, 1, 2].map((k) => sk.at[k]! + a * x[k]! + b * y[k]! - back * n[k]!) as unknown as [number, number, number];
+    const origin = corner.map((v, k) => v - back * n[k]!) as unknown as [number, number, number];
     const feature: DrawnFeature = {
       sourceName: e.name, op: "extrude", plane: { origin, x: [...x], normal: [...n] }, depth: e.distance, mode: e.op ?? "new",
       region,
@@ -179,13 +180,38 @@ function waitsOn(drawn: readonly DrawnStep[], at: number, part: string): string 
   })?.name;
 }
 
-/** A Combine sees both parts at its place in the drawn list. Keep consumed history for the Timeline. `trial` is waitsOn's own look ahead. */
-export function replayDrawn(drawn: readonly DrawnStep[], trial = false) {
-  const lists = extrudeFeatures(drawn);
+/**
+ * A Combine sees both parts at its place in the drawn list. Keep consumed history for the Timeline. A step made from a sketch that
+ * stands on a face is made only if that face is there (follow.ts). `trial` is waitsOn's own look ahead.
+ */
+export function replayDrawn(given: readonly DrawnStep[], trial = false) {
+  const { drawn, lost } = standing(given), lists = extrudeFeatures(drawn);
   const bySource = new Map(Object.entries(lists).flatMap(([name, list]) => list.map((f) => [f.sourceName, { name, f }] as const)));
   type Part = Replay<DrawnFeature> & { consumed?: { name: string; steps: Replay<DrawnFeature>["steps"] }[] };
   const parts = new Map<string, Part>();
   const consumed = new Map<string, { owner: string; by: string }>();
+  const skins = new WeakMap<Shape3D, ReturnType<typeof facesOf>>();
+  /** The solid that has the face of that name now, a used up one's in the part that used it. */
+  const owner = (face: string): Part => { let { name } = bySource.get(drawn.find((s) => face.startsWith(`${stepInName(s.name)} > `))!.name)!; while (consumed.has(name)) name = consumed.get(name)!.owner; return parts.get(name)!; };
+  const skinned = (face: string) => { const part = owner(face), { body } = part; let skin = body && skins.get(body); if (!skin) { skin = facesOf(part, drawn); if (body) skins.set(body, skin); } return { ...skin, body }; };
+  type Stop = { status: "broken" | "skipped"; message: string };
+  /** The solid the face is of, when a step of it failed: what stands on it waits. */
+  const stuck = (face: string): Stop | undefined => { const s = owner(face).steps.find((s) => s.status !== "ok"); return s && { status: "skipped", message: waitsWords(s.feature.sourceName, s.status === "broken" ? "broken" : "waits") }; };
+  /** Why a step that stands on a face, or one made from a sketch that does, cannot be. off: what is wrong with where it lies on what is left of the face. */
+  const stop = (d: Held, off: (feet: Footing) => string | undefined): Stop | undefined => {
+    const gone = lost.get(d.name)?.message, waits = gone === undefined ? stuck(d.on!.face) : undefined;
+    if (waits) return waits;
+    const feet = gone ?? footing(d, skinned), message = typeof feet === "string" ? feet : off(feet);
+    return message === undefined ? undefined : { status: "broken", message };
+  };
+  const noneOf = (d: Held, what: string) => lostWords(d, "the face it stands on", d.on!.face, `none of ${what} is on what is left of it`);
+  const lies = (sk: DrawnSketch, f: DrawnFeature) => (feet: Footing) => (f.op === "drill" ? holesOff(sk, feet, everyHole(f), openAt(sk.on!.face)) : isOver(slabOn(sk, feet.looks), feet) ? undefined : noneOf(sk, "its outline"));
+  /** How far from a place its face is open already: the widest hole drilled before down the very same line. */
+  const openAt = (face: string) => (at: Vec3) => {
+    const part = owner(face), drills = [...part.steps, ...(part.consumed ?? []).flatMap((c) => c.steps)].flatMap(({ status, feature: f }) => (status === "ok" && f.op === "drill" ? [f as DrawnFeature & Drill] : []));
+    return Math.max(0, ...drills.flatMap((f) => { const { origin, x, normal } = f.plane, y = cross(normal, x), rel = at.map((v, k) => v - origin[k]!), [u, v] = [x, y].map((a) => rel[0]! * a[0] + rel[1]! * a[1] + rel[2]! * a[2]);
+      return everyHole(f).filter((c) => Math.hypot(c.x - u!, c.y - v!) <= SAME).map((c) => Math.max(c.d, f.counterbore?.d ?? 0, f.countersink?.d ?? 0) / 2); })); // CAD: a radius is half a diameter
+  };
   for (const [at, step] of drawn.entries()) {
     if (step.off) continue;
     const entry = bySource.get(step.name);
@@ -198,8 +224,10 @@ export function replayDrawn(drawn: readonly DrawnStep[], trial = false) {
       part.steps.push({ feature: f, status: "broken", message: `${name} was already consumed by ${gone.by} into ${gone.owner}, so it is no longer a part of its own.` });
       continue;
     }
+    const sk = "sketch" in step && drawn.find((s): s is DrawnSketch => s.kind === "sketch" && s.name === step.sketch), off = sk && isHeld(sk) && (part.steps.at(-1)?.status ?? "ok") === "ok" ? stop(sk, lies(sk, f)) : undefined;
     const tool = f.op === "combine" ? parts.get(f.tool) : undefined;
-    if (f.counterbore || f.countersink) replayTopped(part, f, (step as DrawnHoleStep).sketch, name);
+    if (off) part.steps.push({ feature: f, ...off });
+    else if (f.counterbore || f.countersink) replayTopped(part, f, (step as DrawnHoleStep).sketch, name);
     else replayStep(part, f, tool?.steps.at(-1)?.status === "ok" ? tool.body ?? undefined : undefined);
     const last = part.steps.at(-1)!;
     if (last.status === "broken" && !trial) {
@@ -209,12 +237,24 @@ export function replayDrawn(drawn: readonly DrawnStep[], trial = false) {
     if (f.op === "combine" && part.steps.at(-1)?.status === "ok") {
       consumed.set(f.tool, { owner: name, by: f.sourceName });
       tool!.body = null;
+      (part.consumed ??= []).push({ name: f.tool, steps: tool!.steps }, ...(tool!.consumed ?? []));
     }
   }
-  for (const [tool, { owner }] of consumed) {
-    const history = parts.get(tool)!;
-    (parts.get(owner)!.consumed ??= []).push({ name: tool, steps: history.steps }, ...(history.consumed ?? []));
-    parts.delete(tool);
+  // A plate is no step of a solid, and core has made it already. One that has lost its face is told of by the solid it stood on, which
+  // then reads as not built, so nothing goes to the shop; its body is there to be looked at.
+  if (!trial) {
+    const stops = drawn.flatMap((step, i) => {
+      if (step.kind !== "plate" || step.off) return [];
+      const made = "sketch" in step ? drawn.findIndex((s) => s.kind === "sketch" && s.name === step.sketch) : i, d = drawn[made], was = (given[made] as Held).at;
+      if (!isHeld(d)) return [];
+      const p = drawnParts(d === step ? [step] : [d, step], 1)[0] as SheetPart | PanelPart, { x, y, o } = p.place, at = (v: readonly number[]) => v.map(decimal).join(", "); // CAD: ids count from 1
+      const why = stop(d, (feet) => (was.some((v, k) => Math.abs(v - d.at[k]!) > SAME) ? `"${step.name}" was placed at ${at(was)} before the sketches were worked out, and ${d.on!.face} puts it at ${at(d.at)} now. Save the design, which works them out.`
+        : isOver(solid(p), feet) ? undefined : noneOf(d, d === step ? "its steel" : "its outline")));
+      const feature: DrawnFeature = { sourceName: step.name, op: "extrude", mode: "new", plane: { origin: o, x, normal: cross(x, y) }, region: { outer: { rect: [0, 0, p.w, p.h] } }, depth: (stock(p.stock) as { t: number }).t }; // a drawn plate is sheet or wood, and both have a thickness
+      return why ? [{ part: owner(d.on!.face), row: { feature, ...why } }] : [];
+    });
+    for (const { part, row } of stops) part.steps.push(row);
   }
+  for (const tool of consumed.keys()) parts.delete(tool);
   return parts;
 }

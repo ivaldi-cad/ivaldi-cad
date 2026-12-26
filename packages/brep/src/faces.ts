@@ -18,7 +18,7 @@
 // The last item of a sketch deleted and another drawn gets the same id again (core nextId), and so the same name.
 //
 // Only types come from the modeller, so plates and members (partFaces) can be read in a browser.
-import { cross, EDGES, edgeLength, edgePoint, onSketch, placement, profileOf, requireFoldedGeometry, stock, toWorld, type DrawnSketch, type DrawnStep, type CutSheet, type Edge, type LinearPart, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core";
+import { cross, EDGES, edgeLength, edgePoint, onSketch, placement, profileOf, requireFoldedGeometry, standing, stepInName, stock, toWorld, type DrawnSketch, type DrawnStep, type CutSheet, type Edge, type LinearPart, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core";
 import { loopArea, pointInPolygon, segPoints, sweep, type P2, type Seg } from "@gerarden-cad/core/outlines";
 import { pieces, sectionOf, type ModelEdge, type Solid } from "@gerarden-cad/geom";
 import type { Copies, Feature, PlaneSpec, Profile, Region, Replay } from "./features.ts";
@@ -80,9 +80,8 @@ const sameSurface = (a: Surface, b: Surface): boolean => {
 };
 
 const flag = (loose: boolean | undefined) => (loose ? { loose: true as const } : {});
-/** An id or a step's name as it goes into a longer name: in quotes if it holds, or is, a word or mark that names are made of. */
+/** An id as it goes into a longer name: in quotes if it holds, or is, a word or mark that names are made of. A step's name is core's stepInName. */
 const plain = (id: string) => (/^[\w.-]+$/.test(id) && !/^(near|far|start|finish|hole|round|bevel|bottom|right|top|left)$/.test(id) ? id : JSON.stringify(id));
-const plainStep = (name: string) => (/[>+#"]|\b(beside|and)\b/.test(name) ? JSON.stringify(name) : name);
 
 /**
  * Names for things some of which share one: a shared one is told apart by what is beside it, the first made that no other of them
@@ -374,7 +373,7 @@ function bentSurfaces(p: SheetPart, drawn: readonly DrawnStep[]): Made[] {
   // Edge by edge, so the order of the steps in the design changes no name.
   const lips = EDGES.flatMap((edge) => g.flanges.filter((f) => f.flange.edge === edge)).map((f) => {
     const { edge } = f.flange, step = drawn.find((d) => d.kind === "flange" && !d.off && d.plate === p.where && d.edge === edge);
-    return { f, step, who: `${step ? plainStep(step.name) : `${edge} lip`} > ` };
+    return { f, step, who: `${step ? stepInName(step.name) : `${edge} lip`} > ` };
   });
   for (const edge of EDGES) {
     const long = edgeLength(g.plate, edge), lip = lips.find((l) => l.f.flange.edge === edge), notches = (g.notches ?? []).filter((n) => n.edge === edge);
@@ -441,14 +440,15 @@ function between(own: Made[], s: Surface, size: number, places: Vec3[]): boolean
 }
 
 /** Every surface the steps make, first made first, and the steps that dress edges, whose faces have no outline of their own. */
-function surfacesOf(part: BuiltSolid, drawn: readonly DrawnStep[]): { made: Made[]; dress: Dress[]; unknown: boolean } {
+function surfacesOf(part: BuiltSolid, given: readonly DrawnStep[]): { made: Made[]; dress: Dress[]; unknown: boolean } {
+  const { drawn } = standing(given); // as replayDrawn took it
   const made: Made[] = [], dress: Dress[] = [], used = new Map((part.consumed ?? []).map((c) => [c.name, c.steps]));
   const sketchOf = (step: string) => { const s = drawn.find((d) => d.name === step); return s && "sketch" in s ? drawn.find((d): d is DrawnSketch => d.kind === "sketch" && d.name === s.sketch) : undefined; };
   let order = 0, unknown = false;
   const turnedIn = (m: Bare, cut: boolean): Bare => (cut ? { ...m, off: (p) => -m.off(p), out: (p) => by(m.out(p), -1) } : m);
   const walk = (steps: Replay["steps"], cut: boolean) => { const from = made.length, dressed = dress.length; steps.forEach(({ feature: f, status }, i) => {
     if (status !== "ok") return;
-    const loose = !("sourceName" in f), step = "sourceName" in f ? plainStep(String(f.sourceName)) : `Step ${i + 1}`, own = made.length;
+    const loose = !("sourceName" in f), step = "sourceName" in f ? stepInName(String(f.sourceName)) : `Step ${i + 1}`, own = made.length;
     // A step dresses only its own part as it was then. An edge an earlier one had dressed has no surface here to try, so then it may always fit.
     const fits = (size: number) => { const sides = made.slice(from, own), any = unknown || dress.length > dressed; return (s: Surface, places: Vec3[]) => any || between(sides, s, size, places); };
     if (f.op === "combine") return walk(used.get(f.tool) ?? [], cut !== (f.mode === "cut"));
