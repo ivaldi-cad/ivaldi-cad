@@ -101,19 +101,19 @@ function Invoke-Screen([string]$Phase, [string[]]$More = @()) {
     Assert-True ($LASTEXITCODE -eq 0) "The installed app failed its '$Phase' check"
 }
 # All that Windows lets a person set without a download or a restart: the words of Windows itself in another language are a
-# download, and the code page of programs that know no Unicode is the whole computer's and needs a restart. New programs
-# have it from their start. The last line says what one sees.
+# download, and the code page of programs that know no Unicode is the whole computer's and needs a restart. The code page of
+# the black window is given to smoke-app.mjs, which opens it. New programs have the rest from their start; the last line says what one sees.
 function Set-Language([string]$Language, [int]$Country, [int]$CodePage) {
-    Set-Culture $Language
-    Set-WinHomeLocation $Country
+    # Otherwise dates and numbers follow the words of Windows, which stay English: that undid them once (run 51898232932).
+    Set-WinCultureFromLanguageListOptOut $true
     Set-WinUserLanguageList $Language -Force
     Set-WinUILanguageOverride $Language
-    if (-not (Test-Path "HKCU:\Console")) { New-Item "HKCU:\Console" | Out-Null }
-    Set-ItemProperty "HKCU:\Console" CodePage $CodePage -Type DWord
+    Set-WinHomeLocation $Country
+    Set-Culture $Language
+    $env:SMOKE_CODE_PAGE = $CodePage
     $said = Join-Path $PSScriptRoot "language.txt"
-    $ask = "'{0}; one and a half is {1}; today is {2}; words in {3}; input {4}; country {5}; ' -f (Get-Culture), 1.5, (Get-Date).ToString('d'), (Get-UICulture), (((Get-WinUserLanguageList) | ForEach-Object { `$_.LanguageTag + ' ' + `$_.InputMethodTips }) -join ' '), (Get-WinHomeLocation).HomeLocation; 'the console has code page ' + [Console]::OutputEncoding.CodePage + ', old programs ' + [Text.Encoding]::Default.CodePage + '; Windows has words in ' + (Get-CimInstance Win32_OperatingSystem).MUILanguages"
-    # In a window of its own, which is hidden: the code page is read when a window opens.
-    Start-Process powershell.exe -WindowStyle Hidden -Wait -ArgumentList "-NoProfile", "-NonInteractive", "-Command", ('"& {{ {0} }} | Out-File -LiteralPath ''{1}'' -Encoding utf8"' -f $ask, $said)
+    $ask = "'{0}; one and a half is {1}; today is {2}; words in {3}; input {4}; country {5}; ' -f (Get-Culture), 1.5, (Get-Date).ToString('d'), (Get-UICulture), (((Get-WinUserLanguageList) | ForEach-Object { `$_.LanguageTag + ' ' + `$_.InputMethodTips }) -join ' '), (Get-WinHomeLocation).HomeLocation; 'old programs have code page ' + [Text.Encoding]::Default.CodePage + '; Windows has words in ' + (Get-CimInstance Win32_OperatingSystem).MUILanguages"
+    & powershell.exe -NoProfile -NonInteractive -Command "& { $ask } | Out-File -LiteralPath '$said' -Encoding utf8"
     $now = (Get-Content -LiteralPath $said -Encoding utf8) -join ""
     Say "Windows for this user is now ${now}."
     Assert-True ($now -like "$Language;*") "Windows did not take $Language"

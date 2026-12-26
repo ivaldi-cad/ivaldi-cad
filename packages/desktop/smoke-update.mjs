@@ -43,7 +43,13 @@ if (phase === "missing") {
   process.exit();
 }
 
-const edge = await chromium.launchPersistentContext(path.join(import.meta.dirname, "edge"), { ...EDGE, serviceWorkers: "block", viewport: { width: 1400, height: 900 } });
+if (phase === "draw") {
+  // What Edge makes of Windows' settings by itself is only said: the page below is told the language, as a German Windows would.
+  const asIs = await chromium.launch(EDGE), page = await asIs.newPage();
+  console.log(`${more}: with these settings Edge by itself has ${await page.evaluate(() => `${navigator.languages}, and writes ${(1234.5).toLocaleString()} and ${new Date(0).toLocaleDateString()}`)}.`);
+  await asIs.close();
+}
+const edge = await chromium.launchPersistentContext(path.join(import.meta.dirname, "edge"), { ...EDGE, ...(phase === "draw" && { locale: more }), serviceWorkers: "block", viewport: { width: 1400, height: 900 } });
 
 /** Opens the copy on its own port, from its own .env, and gives its page to `use`. `outside` is a PORT set for the whole computer. */
 async function open(copy, use, outside) {
@@ -187,8 +193,7 @@ try {
   if (phase === "draw") {
     const design = DRAWN[LANGUAGES.indexOf(more)], [plate] = design.drawn;
     await open(launcher, async (page) => {
-      console.log(`${more}: the page's language is ${await page.evaluate(() => `${navigator.languages}, and it writes ${(1234.5).toLocaleString()} and ${new Date(0).toLocaleDateString()}`)}; Node's is ${Intl.DateTimeFormat().resolvedOptions().locale}.`);
-      assert.equal(Intl.DateTimeFormat().resolvedOptions().locale, more, "the program does not run in this language");
+      assert.deepEqual([Intl.DateTimeFormat().resolvedOptions().locale, await page.evaluate(() => navigator.language)], [more, more], "the program, or its page, does not run in this language");
       await page.locator("[data-new-scratch]").click();
       for (const key of ["customer", "job", "item"]) await page.locator(`#new-${key}`).fill(design[key]);
       await page.getByRole("button", { name: "Start drawing" }).click();

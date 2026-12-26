@@ -145,10 +145,11 @@ const programs = (launcher, since, each, signal) => promisify(execFile)("powersh
  * With no port it takes the one the installed copy would. The launcher says nothing until the app answers, and on a busy
  * computer that takes more than half a minute (step 4.17b). So as long as it runs it is waited for, up to `limit` ms, and
  * the log says how long it took. At a quarter of that the log also says which programs are at it: still starting, or stuck.
+ * With SMOKE_CODE_PAGE its black window has that code page, as in another language's Windows. One that Windows does not have starts nothing.
  */
 export function start(launcher, port, limit = 120000) {
   const since = Date.now(), began = performance.now(), seconds = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
-  const child = spawn(process.env.ComSpec, ["/d", "/s", "/c", `""${launcher}" --no-browser <nul"`], {
+  const page = process.env.SMOKE_CODE_PAGE, child = spawn(process.env.ComSpec, ["/d", "/s", "/c", `"${page ? `chcp ${page} >nul && ` : ""}"${launcher}" --no-browser <nul"`], {
     cwd: path.resolve(path.dirname(launcher), "../.."), env: port === undefined ? process.env : { ...process.env, PORT: String(port) }, windowsVerbatimArguments: true, windowsHide: true,
   });
   const closed = once(child, "close");
