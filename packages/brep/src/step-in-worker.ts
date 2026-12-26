@@ -3,7 +3,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { cast, getOC, importSTEP, makeCompound, type Shape3D } from "replicad";
 import { boxOf, initKernel, volumeOf } from "./solid.ts";
-import type { STEP_MOST, StepRead } from "./step-in.ts";
+import { cornersMeet, type STEP_MOST, type StepRead } from "./step-in.ts";
 
 const { bytes, scale, solids, shells, most } = workerData as { bytes: Uint8Array<ArrayBuffer>; scale: number; solids: number; shells: number; most: typeof STEP_MOST };
 
@@ -27,10 +27,11 @@ async function read(): Promise<StepRead | string> {
   const open = Math.max(0, loose.length - shells), missing = solids - found.length - open;
   const inches = [...found, ...(shells ? [] : loose)].map((s) => s.scale(scale, [0, 0, 0]) as Shape3D);
   if (!inches.length) return "holds no solid the modeller can read";
-  const unsound = found.length && !new oc.BRepCheck_Analyzer(whole.wrapped).IsValid();
+  const unsound = found.length && !new oc.BRepCheck_Analyzer(whole.wrapped).IsValid(), off = inches.filter((s) => !cornersMeet(s)).length;
   const bad = open ? (solids === 1 ? "its surface is open" : `${open} of its ${solids} solids ${open === 1 ? "has" : "have"} an open surface`)
     : missing > 0 ? `${missing} of its ${solids} solids could not be read`
-    : unsound ? "its surface is bad: faces that cross or do not meet" : undefined;
+    : unsound ? "its surface is bad: faces that cross or do not meet"
+    : off ? (solids === 1 ? "its corners and edges do not lie on its faces" : `${off} of its ${solids} solids ${off === 1 ? "has" : "have"} corners and edges that do not lie on ${off === 1 ? "its" : "their"} faces`) : undefined;
   const bodies = inches.map((s) => s.serialize()), volume = found.reduce((n, _, i) => n + volumeOf(inches[i]!), 0);
   return { bodies, box: boxOf(makeCompound(inches) as Shape3D), volume, ...(bad ? { bad } : {}), // the compound takes the shapes for itself, so it is made last
     surfaces: shells ? loose.length : 0, lines: pieces(kind.TopAbs_EDGE, kind.TopAbs_FACE, most.faces).length };

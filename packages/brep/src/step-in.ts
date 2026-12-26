@@ -3,7 +3,7 @@
 // its own that is stopped at the time limit. A file that breaks or holds the modeller takes that thread with it and nothing
 // else. A name or a path in the file is never opened: the modeller has no disk here.
 import { Worker } from "node:worker_threads";
-import { deserializeShape, type Shape3D } from "replicad";
+import { deserializeShape, getOC, type Shape3D } from "replicad";
 import { decimal, FILE_MOST_MB, FILE_UNITS, isFileUnit, Refusal, UNIT_WORDS, type FileUnit } from "@gerarden-cad/core";
 import { boxOf } from "./solid.ts";
 
@@ -141,6 +141,21 @@ export async function openStep(bytes: Uint8Array, name: string, typed?: FileUnit
     ...(read.surfaces ? [counted(read.surfaces, "loose surface")] : []), ...(read.lines ? [counted(read.lines, "loose line")] : []),
     ...(meshes ? [counted(meshes, "mesh", "meshes")] : []), ...(notes ? [counted(notes, "note")] : []), ...(others ? [`${counted(others, "other file")} it points to`] : []),
   ] };
+}
+
+/** How far the corners and edges of a body may be off its faces. Sound files are under 0.00001; two corners a few thousandths off, one each way, are 0.006 apart. */
+const LOOSEST = 0.01; // CAD: inches
+
+/** Whether the corners and edges of a body in inches lie on its faces. The modeller takes a file where they do not, makes them as loose as they are wrong, and calls it sound. */
+export function cornersMeet({ wrapped }: Shape3D): boolean {
+  const { TopExp_Explorer, TopAbs_ShapeEnum: kind, TopoDS, BRep_Tool } = getOC();
+  let most = 0;
+  for (const [what, read] of [[kind.TopAbs_VERTEX, (s: Shape3D["wrapped"]) => BRep_Tool.Tolerance(TopoDS.Vertex(s))], [kind.TopAbs_EDGE, (s: Shape3D["wrapped"]) => BRep_Tool.Tolerance(TopoDS.Edge(s))]] as const) {
+    const at = new TopExp_Explorer(wrapped, what, kind.TopAbs_SHAPE);
+    for (; at.More(); at.Next()) most = Math.max(most, read(at.Current())); // no number stays no number
+    at.delete();
+  }
+  return most <= LOOSEST;
 }
 
 /**

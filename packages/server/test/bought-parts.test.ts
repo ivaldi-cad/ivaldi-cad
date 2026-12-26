@@ -13,7 +13,8 @@ import { buildDesign, cutList, SCHEMA, sketchTools as T, stockWeight, v, type De
 import { initKernel, runFeatures } from "@gerarden-cad/brep";
 import type { Check } from "@gerarden-cad/geom";
 import { priceDesign } from "@gerarden-cad/pricing";
-import { block, open, stepBytes, UP, type Bodies } from "../../brep/test/outside-files.ts";
+import { barSeamOff, bothWays, bytesOf, cornerOff, holeSeamOff, plain } from "../../brep/test/moved-corners.ts";
+import { block, open, stepBytes, stepText, UP, type Bodies } from "../../brep/test/outside-files.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-")), data = path.join(root, "data");
 fs.mkdirSync(data);
@@ -30,7 +31,9 @@ type Vec = [number, number, number];
 const design = (drawn: unknown[], more: object = {}) => ({ schema: SCHEMA, customer: "Shop Stock", job: "Bought parts", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn, ...more }) as unknown as Design;
 /** A STEP of these bodies in inches, its copy kept, and the step that names it. */
 async function bought(name: string, bodies: Bodies, more: Partial<DrawnBought> = {}, file = "caster.step"): Promise<DrawnBought> {
-  const bytes = await stepBytes(bodies);
+  return kept(name, await stepBytes(bodies), more, file);
+}
+function kept(name: string, bytes: Uint8Array, more: Partial<DrawnBought> = {}, file = "caster.step"): DrawnBought {
   keep(bytes, "step");
   return { kind: "bought", name, file: { name: file, sha256: fingerprint(bytes) }, ...more };
 }
@@ -91,6 +94,56 @@ test("E04: a bad surface in a supplier's file reads as not checked, with the rea
   assert.match(r.text, /1 bought part not weighed \(Caster: weight not known: its surface is open\)/);
   // A solid beside it cannot be told about either.
   assert.match((await look(design([part, ...bar("Post", [2, 2, 2], 3, 1)]))).solids.find((s) => s.name === "Post")!.notChecked!, /^the modeller cannot tell how it meets Caster$/);
+});
+
+const OFF = "its corners and edges do not lie on its faces";
+/** 6 x 4 x 1, its corner at 0, 0, 0, with a 1/2 in hole down through it at 1, 1. */
+const drilled = () => runFeatures([{ op: "extrude", plane: UP, region: { outer: { rect: [0, 0, 6, 4] }, holes: [{ circle: { x: 1, y: 1, r: 0.25 } }] }, depth: 1, mode: "new" }]);
+
+test("E04: a supplier's file with a corner, the seam of a hole or the seam of a round bar 1/2 in off its faces reads as not checked, with the reason: no weight, and never a pass", async () => {
+  // The first is a 4 x 4 x 2 block, 32 cu in: it was taken for 32 x 0.2836 = 9.08 lb of steel.
+  for (const [what, text] of [["a corner", cornerOff(await plain())], ["a hole", await holeSeamOff(drilled())], ["a round bar", await barSeamOff()]] as const) {
+    const part = kept("Caster", bytesOf(text), { material: "steel" }), d = design([part], { item: `Off ${what}` }), { solids: [s], checks } = await look(d);
+    assert.deepEqual([s!.notChecked, s!.weightLb, s!.why, s!.volume, s!.unbuilt], [OFF, null, `weight not known: ${OFF}`, 0, undefined], what);
+    assert.ok(s!.mesh.indices.length, `${what}: it still shows`);
+    // The rows that are of the solids each say it was not looked at, and the one on sound solids does not come.
+    for (const name of [OVERLAP, FLOATS]) assert.match(checks!.find((c) => c.name === name)!.measured, /1 solid not checked yet \(Caster\)/, `${what}: ${name}`);
+    assert.equal(checks!.some((c) => c.name === SOUND), false);
+    const file = write(d), was = fs.readFileSync(file), r = await command("check", d);
+    assert.deepEqual([r.exit, r.json.result, r.json.notChecked, r.json.whyNotChecked], [1, "incomplete", ["Caster"], { Caster: OFF }], what);
+    assert.match(r.text, new RegExp(`NOT ALL CHECKED: 1 solid not checked yet \\(Caster: ${OFF}\\)`));
+    const list = await command("parts", d), cut = await command("cutlist", d);
+    assert.match(list.text, new RegExp(`bought Caster .*not weighed \\(weight not known: ${OFF}\\)`));
+    assert.match(cut.text, /caster\.step, steel, weight not known/);
+    assert.deepEqual([cut.json.cutList.weightLb, cut.json.cutList.notWeighed], [null, [{ name: "Caster", why: `weight not known: ${OFF}` }]]);
+    assert.ok(fs.readFileSync(file).equals(was), `${what}: the saved design is not changed`);
+  }
+});
+
+test("E04: opened by the command, a file with a corner off its faces says so at once, and one 0.009 in off does not", async () => {
+  const who = ["--by", "Test", "--why", "Step check"], opened = async (name: string, text: string) => {
+    const from = path.join(root, `${name}.step`);
+    fs.writeFileSync(from, text, "latin1");
+    const blank = await run(["new", "blank@1", "--customer", "Shop Stock", "--job", "Bought parts", "--item", name, ...who]), r = await run(["open", blank.json.file as string, from, "material=steel", ...who]);
+    assert.equal(r.json.ok, true, r.text);
+    return { text: r.text, ...(r.json.opened as { notChecked?: string; weightLb: number | null }) };
+  };
+  const off = await opened("Off", cornerOff(await plain()));
+  assert.deepEqual([off.notChecked, off.weightLb], [OFF, null]);
+  assert.match(off.text, new RegExp(`Not checked: ${OFF}\\. Ask the supplier for a sound one\\.\n +Weight not known: ${OFF}\\.`));
+  assert.doesNotMatch(off.text, /\d lb/);
+  const near = await opened("Near", cornerOff(await plain(), 0.009));
+  assert.equal(near.notChecked, undefined);
+  assert.ok(Math.abs(near.weightLb! - 32 * v("STEEL_DENSITY")) <= 0.072 * v("STEEL_DENSITY"), String(near.weightLb)); // its 4 x 2 side moved 0.009 at most
+});
+
+test("corners 0.003 in off, one each way, and a sound part 140000.007 in away: checked, and weighed as the plain block", async () => {
+  const far = await stepText([{ shape: block(0, 0, 0, 4, 4, 2).translate(140000.007, 0, 0) }]);
+  for (const [what, text, by] of [["one each way", await bothWays(), 0.024], ["far", far, 1e-5]] as const) { // the 4 x 2 side moved 0.003 at most is 0.024 cu in
+    const { solids: [s], says } = await look(design([kept("Caster", bytesOf(text), { material: "steel" })]));
+    assert.deepEqual([s!.notChecked, s!.why, says(SOUND)], [undefined, undefined, ["PASS"]], what);
+    assert.ok(Math.abs(s!.weightLb! / v("STEEL_DENSITY") - 32) <= by, `${what}: ${s!.weightLb} lb`);
+  }
 });
 
 test("on the cut list it is a bought line with its count: one line for two alike, two for two weights, never cut, never a laser part", async (t) => {

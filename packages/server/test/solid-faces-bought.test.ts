@@ -12,6 +12,7 @@ import type { Vec3 } from "@gerarden-cad/core";
 import { assembleWire, genericSweep, getOC, loft, makeBSplineApproximation, makeCircle, makeCylinder, makePolygon, type Shape3D } from "replicad";
 import { initKernel, openStep, placeStep } from "@gerarden-cad/brep";
 import * as drawn from "../../brep/test/skin.ts";
+import { barSeamOff, bothWays, bytesOf, changed, cornerOff, cornerOffMm, holeSeamOff, plain } from "../../brep/test/moved-corners.ts";
 import { block, open, roundParts, stepBytes, stepText } from "../../brep/test/outside-files.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-faces-"));
@@ -98,8 +99,6 @@ test("E04: a file with a loose surface beside a sound body: the body's faces are
   assert.equal(Object.keys(whole(s!)).length, 6);
 });
 
-/** The text of a file with some of its numbers changed: what each line of text was, and is. */
-const changed = (text: string, ...swaps: [RegExp | string, string][]) => swaps.reduce((t, [was, is]) => { const now = t.replaceAll(was, is); assert.notEqual(now, t, `${was} is in the file`); return now; }, text);
 /** How far off its faces the modeller says the loosest corner or edge of a file's bodies is, in inches, where the design puts them. */
 async function looseness(bytes: Uint8Array, to: Parameters<typeof placeStep>[1]): Promise<number> {
   const { TopExp_Explorer, TopAbs_ShapeEnum: kind, TopoDS, BRep_Tool } = getOC();
@@ -110,40 +109,37 @@ async function looseness(bytes: Uint8Array, to: Parameters<typeof placeStep>[1])
   }
   return most;
 }
-const point = (x: number, y: number, z: number) => `CARTESIAN_POINT('',(${[x, y, z].map((v) => (Number.isInteger(v) ? `${v}.` : v)).join(",")}))`;
-const plain = () => stepText([{ shape: block(0, 0, 0, 4, 4, 2) }]);
 
 test("E04: corners, edges or faces that do not meet by over 0.01 in, on a flat face or a round one: no face is sent, and the reason is", async () => {
   // How loose each is, by hand: how far the one place, circle or face was moved from where the others still have it.
   const files: [string, string, number][] = [
-    ["a corner of a block, 1/2 in along", changed(await plain(), [point(4, 4, 2), point(4.5, 4, 2)]), 0.5],
-    ["the same in millimetres", changed(await stepText([{ shape: block(0, 0, 0, 4, 4, 2) }], "mm"), [/\(101\.6,101\.6,50\.8\)/g, "(114.3,101.6,50.8)"]), 0.5],
-    ["the seam of a hole, 1/2 in out along the top", changed(await stepText([{ shape: drilled() }]), [point(1.25, 1, 1), point(1.75, 1, 1)]), 0.5],
-    ["the seam of a round bar 2 in across, 1/2 in out along its end", changed(await stepText([{ shape: makeCylinder(1, 2) }]), [/\(1\.,[^,()]*,2\.\)/g, "(1.5,0.,2.)"]), 0.5],
+    ["a corner of a block, 1/2 in along", cornerOff(await plain()), 0.5],
+    ["the same in millimetres", await cornerOffMm(), 0.5],
+    ["the seam of a hole, 1/2 in out along the top", await holeSeamOff(drilled()), 0.5],
+    ["the seam of a round bar 2 in across, 1/2 in out along its end", await barSeamOff(), 0.5],
     ["the wall of a round bar, 2.6 in across between ends of 2", changed(await stepText([{ shape: makeCylinder(1, 2) }]), [/(?<=CYLINDRICAL_SURFACE\('',#\d+,)1\.\)/g, "1.3)"]), 0.3],
-    ["one body of two", changed(await stepText([{ shape: block(9, 0, 0, 1, 1, 1) }, { shape: block(0, 0, 0, 4, 4, 2) }]), [point(4, 4, 2), point(4.5, 4, 2)]), 0.5],
-    ["a corner 0.011 in off", changed(await plain(), [point(4, 4, 2), point(4.011, 4, 2)]), 0.011]];
+    ["one body of two", cornerOff(await stepText([{ shape: block(9, 0, 0, 1, 1, 1) }, { shape: block(0, 0, 0, 4, 4, 2) }])), 0.5],
+    ["a corner 0.011 in off", cornerOff(await plain(), 0.011), 0.011]];
   const said: [string, string | undefined][] = [];
   for (const [what, text, off] of files) {
-    const bytes = new Uint8Array(Buffer.from(text, "latin1")), place = { turn: [10, 20, 30], at: [100, -5, 5] } as { turn: Vec3; at: Vec3 };
+    const bytes = bytesOf(text), place = { turn: [10, 20, 30], at: [100, -5, 5] } as { turn: Vec3; at: Vec3 };
     close(await looseness(bytes, place), off, `${what}: how loose,`);
     const { solids: [s] } = await faced(base, [written("Caster", bytes, place)]);
     assert.ok(s!.mesh.indices.length && !s!.unbuilt, what);
     if (s!.noFaces) none(s!, s!.noFaces);
     said.push([what, s!.noFaces]);
   }
-  assert.deepEqual(said, files.map(([what]) => [what, "The file of Caster has a fault (its corners and edges do not lie on its faces), so its faces cannot be trusted and none of them can be picked."]));
+  const why = (what: string) => (what === "one body of two" ? "1 of its 2 solids has corners and edges that do not lie on its faces" : "its corners and edges do not lie on its faces");
+  assert.deepEqual(said, files.map(([what]) => [what, `The file of Caster has a fault (${why(what)}), so its faces cannot be trusted and none of them can be picked.`]));
 });
 
 test("E04: a file a few thousandths off, or a sound one far from everything, keeps its faces", async () => {
-  const both = (z: number): [string, string][] => [[point(4, 4, z), point(4.003, 4, z)], [point(4, 0, z), point(3.997, 0, z)]];
   const far = block(0, 0, 0, 4, 4, 2).translate(140000.007, 0, 0);
-  // Two corners of one side 0.003 out and two 0.003 in are 0.006 from each other, which is how loose the modeller makes them.
-  const files: [string, string, number][] = [["0.009 in off", changed(await plain(), [point(4, 4, 2), point(4.009, 4, 2)]), 0.009],
-    ["0.003 in out and 0.003 in", changed(await plain(), ...both(0), ...both(2)), 0.006], ["at its own place, 140000.007 along", await stepText([{ shape: far }]), 0]];
+  const files: [string, string, number][] = [["0.009 in off", cornerOff(await plain(), 0.009), 0.009],
+    ["0.003 in out and 0.003 in", await bothWays(), 0.006], ["at its own place, 140000.007 along", await stepText([{ shape: far }]), 0]];
   const said: unknown[] = [];
   for (const [what, text, off] of files) {
-    const bytes = new Uint8Array(Buffer.from(text, "latin1"));
+    const bytes = bytesOf(text);
     close(await looseness(bytes, {}), off, `${what}: how loose,`);
     const { solids: [s] } = await faced(base, [written("Caster", bytes)]);
     said.push([what, s!.noFaces, s!.faces?.length, s!.edges?.length]);
