@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Refusal } from "@gerarden-cad/core";
-import { rulesOn } from "@gerarden-cad/core/rules/store";
+import { readDraft, rulesOn } from "@gerarden-cad/core/rules/store";
 import { run as runs } from "../src/index.ts";
 import { TOOLS } from "../../mcp/src/tools.ts";
 import { rulesCommand, type Person } from "../src/rules-commands.ts";
@@ -79,6 +79,11 @@ test("a sheet the shop has no row for is refused by its thickness, writes nothin
     assert.notEqual(r.exit, 0, r.text); assert.match(r.text, words); assert.doesNotMatch(r.text, /7\.89/);
   }
   assert.equal(fs.existsSync(path.join(dir, "shop")) && fs.readdirSync(path.join(dir, "shop"), { recursive: true }).some((x) => String(x).endsWith(".dxf")), false);
+  // The refusal says what to type: with its places filled in it is a draft, and as it stands it is none.
+  const say = /ivaldi rules draft "(BENDS[^"]*)"/.exec(no.text)![1]!;
+  assert.match((await draft(say)).text, /is not a bend row for BENDS\.steel\.0\.0598/);
+  for (const factor of ["K 0.42", "90 degree deduction 0.11"]) assert.equal((await draft(say.replace("<inches>", "0.0625").replace("K <factor>", factor).replace("<YYYY-MM-DD>", "2026-12-21").replace("<who gave it>", "Pat"))).exit, 0, factor);
+  for (const n of ["1", "2"]) fs.rmSync(path.join(data, "rules/drafts", `${n}.json`));
   // The row given, with no restart, the same design is made: approved by a person, as any number.
   assert.equal((await draft("BENDS.steel.0.0598=inside radius 1/16, K 0.42, given 2026-12-21 by Pat")).exit, 0);
   assert.match((await run(["cutlist", old])).text, words);
@@ -115,6 +120,22 @@ test("a bend row is drafted, shown beside what is on, approved by a person and k
   assert.ok((await rules(["history"])).text.includes(`\n  ${NAME}  ${to} to waiting`));
 });
 
+test("a table that is waiting takes its first row by draft, and a table with a code is approved by that code", async () => {
+  await load(shop(undefined, (s) => { s.tables = { BENDS: { rule: "B9", status: "waiting", rows: [] } }; }));
+  assert.equal((await draft(`${NAME}=${ROW_WORDS}`)).exit, 0);
+  assert.match((await approve(1)).text, /That is not B9\. Nothing was approved/);
+  assert.equal((await approve(1, "B9")).exit, 0); assert.match(shown, /Type B9 to approve it/);
+  assert.equal(rulesOn(data).bends.rows.length, 1);
+});
+
+test("a draft whose sheet was written another way by hand is damaged, not a second name for the same row", async () => {
+  await load(shop([{ ...ROW, t: 0.12 }]));
+  await draft("BENDS.steel.0.12=waiting");
+  const f = path.join(data, "rules/drafts/1.json");
+  fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("BENDS.steel.0.12", "BENDS.steel.0.1200"));
+  assert.throws(() => readDraft(data, 1), /Draft 1 is damaged/);
+});
+
 test("E40: a drafted row that is half typed, zero, minus or silly is refused by its name and nothing is written down", async () => {
   await load(shop([ROW]));
   const row = (r = "0.125", k = "K 0.42", rest = "given 2026-12-20 by Pat") => `inside radius ${r}, ${k}, ${rest}`;
@@ -139,9 +160,15 @@ test("E50, E38: a bad row in the file is refused by its row and its line and cha
     const r = await rules(["check", path.join(dir, "shop.json")]);
     assert.equal(r.exit, 2); assert.match(r.text, new RegExp(`tables\\.BENDS row 2 .*${field} must be`)); assert.ok(r.text.includes(`That is line ${line} of `), `${field}, line ${line}: ${r.text}`);
   }
+  // What a row has not got is on no line of its own, so the line is the row's.
+  for (const [change, words] of [[{ by: undefined }, /by must say/], [{ date: undefined }, /date must be/], [{ k: undefined }, /needs k/], [{ deduction: 0.1 }, /has both/]] as const) {
+    const t = text([ROW, { ...second, ...change }]), line = t.slice(0, t.lastIndexOf('"material"')).split("\n").length - 1, r = await rules(["check", path.join(dir, "shop.json")]);
+    assert.match(r.text, words); assert.ok(r.text.includes(`That is line ${line} of `), `line ${line}: ${r.text}`);
+  }
+  text([ROW, { ...second, by: "Bob Price" }]); assert.match((await rules(["check", path.join(dir, "shop.json")])).text, /tables\.BENDS row 2 by .*reads as money.* That is line \d+ of /);
   const good = text([ROW, second]), at = good.indexOf('"BENDS"');
   for (let i = 1; i < 40; i++) assert.match((await rules(["check", file(good.slice(0, at + i * 9))])).text, /cut short|not a rule file/);
-  assert.match((await rules(["check", file(good.replace('"inside_r"', '"inside_r": 0.5,\n "inside_r"'))])).text, /tables\.BENDS\.rows\.0\.inside_r is written twice/);
+  assert.match((await rules(["check", file(good.replace('"inside_r"', '"inside_r": 0.5,\n "inside_r"'))])).text, /tables\.BENDS row 1 inside_r is written twice/);
   assert.equal(rulesOn(data).version, 1);
 });
 

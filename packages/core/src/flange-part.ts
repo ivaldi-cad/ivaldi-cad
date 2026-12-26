@@ -7,7 +7,7 @@ import { flatPattern, type CutSheet, type SheetCutout } from "./flat.ts";
 import type { Part } from "./part.ts";
 import { Refusal } from "./refusal.ts";
 import { activeRules, bendsAsPublished } from "./rules/active.ts";
-import { bendName, bendWords } from "./rules/bends.ts";
+import { askForBend, bendName, bendWords } from "./rules/bends.ts";
 import { Waiting, type RuleSet } from "./rules/load.ts";
 import { growth, sheetGeom, type Edge, type Flange } from "./sheet.ts";
 import { STOCK } from "./stock.ts";
@@ -93,7 +93,7 @@ export function bendClearanceNotes(parts: readonly Part[]) {
 function rowOf(who: string, t: number, table: BendTable, rules: RuleSet): { row: BendRow; note: string; min?: number | undefined } {
   if (bendsAsPublished(rules)) return { row: bendRow(table, "steel", t), note: bendNote(table) };
   const own = fittingRow(rules.bends.rows, "steel", t);
-  if (!own) { const name = bendName({ material: "steel", t }); throw new Waiting(`${who}: ${rules.name} has not given ${name} yet (its own bend row for steel ${t} in thick), and this needs it.`, name); }
+  if (!own) { const name = bendName({ material: "steel", t }); throw new Waiting(`${who}: ${rules.name} has not given ${name} yet (its own bend row for steel ${t} in thick), and this needs it. ${askForBend(name)}`, name); }
   const { min_flange, ...bent } = own, { material, inside_r, k } = own;
   return { row: { material, t: own.t, inside_r, k }, min: min_flange, note: `Bend row of ${rules.name} (${rules.id}@${rules.version}), ${material} ${own.t} in thick: ${bendWords(bent)}.` };
 }

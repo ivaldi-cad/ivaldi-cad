@@ -51,9 +51,14 @@ export function loadBendTable(raw: unknown): BendTable {
   return Object.freeze({ ...(o as unknown as BendTable), rows: Object.freeze(rows) });
 }
 
+/** Two thicknesses closer than this, in inches, are one sheet. */
+export const SHEET_APART = 0.001; // CAD: a thousandth of an inch
+/** Are these two thicknesses one sheet? Exactly SHEET_APART is two: the hair keeps 0.051 less 0.05, which a computer makes a little under 0.001, from counting as closer. */
+export const sameSheet = (a: number, b: number): boolean => Math.abs(a - b) < SHEET_APART - 1e-9; // CAD: far under the fourth decimal
+
 /** The row for a material and thickness (within a thousandth of an inch), or none. Where two rows fit, neither is picked. */
 export function fittingRow<T extends BendRow>(rows: readonly T[], material: string, t: number): T | undefined {
-  const fit = rows.filter((r) => r.material === material && Math.abs(r.t - t) < 0.001); // CAD: a thousandth of an inch, how close two thicknesses must be to be one row
+  const fit = rows.filter((r) => r.material === material && sameSheet(r.t, t));
   if (fit.length > 1) throw new Refusal(`The bend table has two rows that fit ${material} ${t} in thick, ${fit.map((r) => r.t).join(" and ")}, so its flat size would be a guess. Take out one of them.`);
   return fit[0];
 }

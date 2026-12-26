@@ -13,7 +13,7 @@ import { loadBendTable } from "../bend.ts";
 import published from "../bends.json" with { type: "json" };
 import { Refusal } from "../refusal.ts";
 import { bendsAsPublished } from "./active.ts";
-import { bendName, bendNamed, bendWords, isBendWords, readBendWords, type BendWords } from "./bends.ts";
+import { bendName, bendNamed, bendWords, isBendWords, placeOf, readBendWords, type BendWords } from "./bends.ts";
 import builtIn from "./gerarden.json" with { type: "json" };
 import { GERARDEN } from "./gerarden.ts";
 import { HIDDEN, loadRuleSet, type RuleSet } from "./load.ts";
@@ -77,7 +77,7 @@ function linesOf(text: string): Map<string, number> {
     const top = open.at(-1);
     if (colon) {
       path = top!.path + JSON.parse(name!) as string;
-      if (at.has(path)) throw new Refusal(`Rule set: ${path.replaceAll(HIDDEN_ALL, "?")} is written twice, on lines ${at.get(path)} and ${line}; take out one of them.`);
+      if (at.has(path)) throw new Refusal(`Rule set: ${placeOf(path.replaceAll(HIDDEN_ALL, "?"))} is written twice, on lines ${at.get(path)} and ${line}; take out one of them.`);
       at.set(path, line);
     } else if (t === "{" || t === "[") {
       if (open.length > 9) return at; // CAD: deeper than any rule file, which the loader refuses

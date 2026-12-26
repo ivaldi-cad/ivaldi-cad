@@ -23,6 +23,7 @@ const loads = (change: (s: J) => void) => { const s = set(); change(s); return l
 test("Gerarden's set loads, with R32 on two checks (legs.floor and carcass.toe)", () => {
   const g = loadRuleSet(gerarden, sources);
   assert.deepEqual([g.id, g.version, g.date, g.name, g.keys().length], ["gerarden", 4, "2026-12-24", "Gerarden Fabrication", 148]);
+  assert.equal(g.key, "gerarden@4 1cxhvbasq2mam"); // what is kept from a build is found by it: it changes with the rules and with nothing else
   assert.deepEqual(g.rule("legs.floor"), { check: "legs.floor", code: "R32", name: "Legs to the floor", on: true });
   assert.equal(g.rule("carcass.toe")!.code, "R32");
   assert.deepEqual([g.num("TOE"), g.num("SAW_KERF"), g.machine("saw").STICK_LENGTH!.value, g.entry("CASTER_H").status], [2, 0.125, 288, "to-confirm"]);

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import bends from "../src/bends.json" with { type: "json" };
 import gerarden from "../src/rules/gerarden.json" with { type: "json" };
 import sources from "../src/rules/gerarden.sources.json" with { type: "json" };
-import { bendDeduction, buildDesign, checkDesign, GERARDEN, loadRuleSet, Refusal, SCHEMA, stepList, type Design, type RuleSet, type SheetPart } from "../src/index.ts";
+import { bendDeduction, buildDesign, fittingRow, checkDesign, GERARDEN, loadRuleSet, Refusal, SCHEMA, stepList, type Design, type RuleSet, type SheetPart } from "../src/index.ts";
 import { withRules } from "../src/rules/scope.ts";
 import { Waiting } from "../src/rules/load.ts";
 
@@ -49,11 +49,33 @@ test("the 90 degree deduction in place of K gives that deduction back, at 90 and
   near(bendDeduction(geom.row, 90), 0.26);
   // K by hand: ((0.7392 - 0.26) / (pi/2) - 0.25) / 0.1196 = (0.3050682 - 0.25) / 0.1196 = 0.4604363
   near(geom.row.k, 0.4604363);
-  near(metal(shop([{ ...rest, deduction: 0.26 }])).flat.h, 7.74);
+  const at = (angle: number) => metal(shop([{ ...rest, deduction: 0.26 }]), bent("sheet 11ga", 2, angle)).flat.h;
+  near(at(90), 7.74);
+  // At 45 by hand, R + K x T = 0.25 + 0.0550682 = 0.3050682:
+  //   setback    0.3696 x tan 22.5     = 0.3696 x 0.4142136       = 0.1530933, twice = 0.3061866
+  //   allowance  pi/4 x 0.3050682      = 0.7853982 x 0.3050682    = 0.2396000
+  //   deduction  0.3061866 - 0.2396000 = 0.0665866, flat 8 - 0.0665866 = 7.9334134 (half of 0.26 would give 7.87)
+  near(at(45), 7.9334134);
+  // At 120: twice 0.3696 x 1.7320508 = 1.2803320, less 2.0943951 x 0.3050682 = 0.6389333, is 0.6413987 off.
+  near(at(120), 7.3586013);
+});
+
+test("two sheets exactly 0.001 apart are two sheets and any closer pair is one, for every thickness of four decimals from 0.0010 to 2.0000", () => {
+  const at = (n: number) => n / 10_000, row = (t: number) => ({ material: "steel", t, inside_r: t, k: 0.4 }), wrong: string[] = [];
+  for (let n = 10; n <= 20_000; n++) for (const [apart, same] of [[9, true], [10, false], [11, false]] as const) for (const other of [n - apart, n + apart]) {
+    if (other < 10 || other > 20_000) continue;
+    if ((fittingRow([row(at(other))], "steel", at(n)) !== undefined) !== same) wrong.push(`${at(n)} and ${at(other)}`);
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} pairs`);
+  // The file and the part agree, at pairs whose difference comes out under 0.001 in the computer's own sums.
+  for (const [a, b] of [[0.05, 0.051], [0.07, 0.071], [0.14, 0.141], [0.1196, 0.1206]] as const) {
+    assert.equal(shop([{ ...ROW, t: a, inside_r: a }, { ...ROW, t: b, inside_r: b }]).bends.rows.length, 2);
+    refused(() => metal(shop([{ ...ROW, t: b }], (s) => { s.numbers.WALL_11GA.value = a; })), /has not given BENDS\.steel/);
+  }
 });
 
 test("a sheet the shop has no row for is refused by its thickness, also one that is ours to the letter or within 0.001 of ours; ours never steps in", () => {
-  const words = /"Base 12 x 6": Test Shop has not given BENDS\.steel\.(\S+) yet \(its own bend row for steel \1 in thick\), and this needs it\./;
+  const words = /"Base 12 x 6": Test Shop has not given BENDS\.steel\.(\S+) yet \(its own bend row for steel \1 in thick\), and this needs it\. Ask for it with: ivaldi rules draft "BENDS\.steel\.\1=inside radius <inches>, K <factor>, given <YYYY-MM-DD> by <who gave it>" --by "<you>" --why "<why>"\. In place of K <factor> it may say 90 degree deduction <inches>\.$/;
   for (const [rows, wall] of [[undefined, OURS], [[], OURS], [[ROW], 0.0598], [[{ ...ROW, t: 0.0598 }], OURS], [[{ ...ROW, t: 0.0598 }], 0.1200], [[{ ...ROW, material: "stainless" }], OURS], [[{ ...ROW, t: 0.1206 }], OURS - 0.0002]] as const) {
     const set = shop(rows, (s) => { s.numbers.WALL_11GA.value = wall; });
     refused(() => metal(set), words, new RegExp(`steel ${String(wall).replace(".", "\\.")} in thick`));
@@ -64,7 +86,8 @@ test("a sheet the shop has no row for is refused by its thickness, also one that
   const steps = withRules(waits, () => stepList(bent()));
   assert.deepEqual(steps.map((s) => s.state), ["built", "broken"]);
   // The shop's own row, within the same thousandth as before, is that sheet's.
-  assert.equal(metal(shop([{ ...ROW, t: 0.12 }])).geom.row.inside_r, 0.25);
+  // The flat is worked out for the thickness the row was given for: 2 x 0.37 - 1.5707963 x (0.25 + 0.45 x 0.12) = 0.74 - 0.4775221 = 0.2624779.
+  near(metal(shop([{ ...ROW, t: 0.12 }])).flat.h, 7.7375221);
 });
 
 test("two rows that both fit one sheet are never picked between: too close is refused as the file loads, and in between as the part is made", () => {
@@ -95,11 +118,17 @@ test("E40: a row with a missing, zero, minus or silly number is refused by its p
   for (const row of [null, 7, "steel", []]) refused(() => shop([ROW, row]), /tables\.BENDS row 2 must be an object/);
 });
 
+test("a row refused for a letter that does not print, a long dash or a money word is named by its number from 1, as any other is", () => {
+  for (const [by, words] of [["Pat\nSmith", /does not print/], [`Pat${String.fromCharCode(0x2014)}Smith`, /em dash/], ["Bob Price", /reads as money/]] as const) refused(() => shop([ROW, { ...ROW, t: 0.0598, by }]), /^Rule set test-shop: tables\.BENDS row 2 by /, words);
+  refused(() => shop([{ ...ROW, price: 1 }]), /: tables\.BENDS row 1 price reads as money/);
+});
+
 test("the table itself: another table, a status that is not waiting, waiting with rows, rows that are no list, no rule", () => {
   const bad = (tables: unknown, words: RegExp) => refused(() => shop(undefined, (s) => { s.tables = tables; }), words);
   bad([], /tables must be an object/); bad({ SLIDE_BLANKS: {} }, /tables\.SLIDE_BLANKS is a table this version of Ivaldi CAD does not read yet/); bad({ BENDS: [] }, /tables\.BENDS must be an object/);
   bad({ BENDS: { rule: "", rows: {} } }, /tables\.BENDS\.rows must be a list/); bad({ BENDS: { rows: [] } }, /tables\.BENDS needs its rule/);
   bad({ BENDS: { rule: "", rows: [], status: "estimate" } }, /status "estimate".*waiting/); bad({ BENDS: { rule: "", rows: [ROW], status: "waiting" } }, /is waiting and has rows/);
+  for (const rule of ["   ", " B9", "B9 "]) bad({ BENDS: { rule, rows: [ROW] } }, new RegExp(`tables\\.BENDS\\.rule is "${rule}"; .*no spaces round it, or "" for none`));
   bad({ BENDS: { rule: "", rows: [], unit: "in" } }, /field "unit"/);
   assert.deepEqual(shop(undefined, (s) => { s.tables = {}; }).bends.rows, []);
 });
@@ -115,6 +144,9 @@ test("E15, E16: two shops with one changed row each keep their own flat, whichev
   assert.notEqual(one.key, two.key);
   // K 0.3: allowance 1.5707963 x (0.25 + 0.03588) = 0.4490593, deduction 0.2901407
   for (const [set, h] of [[one, 7.7380393], [two, 7.7098593], [GERARDEN, 7.7846141], [one, 7.7380393]] as const) near(metal(set).flat.h, h);
+  // No rule and no row says nothing new, so the key is as it was before there were rows; a code alone does.
+  const none = shop(), empty = shop([]);
+  assert.equal(empty.key, none.key); assert.notEqual(shop(undefined, (s) => { s.tables = { BENDS: { rule: "B9", rows: [] } }; }).key, none.key);
   assert.throws(() => { (one.bends.rows[0] as J).k = 0.1; }, TypeError);
 });
 
@@ -133,4 +165,8 @@ test("with our own rules on the published rows are used as they were, note and a
     assert.deepEqual(geom.row, bends.rows.find((r) => r.material === "steel" && r.t === t));
     assert.equal(bendNote, 'Bend table "Published bend defaults", 2026-12-14: published-default, published numbers, not calibrated. Check the first part against a test bend.');
   }
+  // Once our own file has a row, the published ones are done with, for every sheet: never a mix of the two.
+  const given = structuredClone(gerarden) as J; given.tables = { BENDS: { rule: "", rows: [ROW] } };
+  near(metal(loadRuleSet(given)).flat.h, 7.7380393);
+  refused(() => metal(loadRuleSet(given), bent("sheet 16ga")), /has not given BENDS\.steel\.0\.0598 yet/);
 });

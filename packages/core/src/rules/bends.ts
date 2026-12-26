@@ -1,7 +1,7 @@
 // A shop's own bend rows (step AI3c; docs/rule-sets.md section 13): tables.BENDS of its rule file. Each row is one sheet of one
 // material on the shop's own press, with who gave it and when. A wrong row makes a part the wrong size, so what is missing,
 // zero, silly or not clear is refused in words, and nothing is filled in. Pure: safe in a browser.
-import { bendDeduction, deductionK, type BendRow } from "../bend.ts";
+import { bendDeduction, deductionK, sameSheet, SHEET_APART, type BendRow } from "../bend.ts";
 import { Refusal } from "../refusal.ts";
 import { parseInches } from "../units.ts";
 import { BEND_MATERIALS } from "./schema.ts";
@@ -18,7 +18,6 @@ interface Ways { refuse: (msg: string) => never; shown: (x: unknown) => string; 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const TABLE_FIELDS = ["rule", "status", "rows"], ROW_FIELDS = ["material", "t", "inside_r", "k", "deduction", "min_flange", "tool", "by", "date"];
 const LEAST = 0.001, MOST = 2, FLANGE_MOST = 12, R_MOST = 10, K_LEAST = 0.1, K_MOST = 0.5, LETTERS = 40; // CAD: sanity bounds, never a shop rule: inches, thicknesses, a K no chart goes under, the middle of the steel, and a name short enough for a DXF's one line
-const SAME = 0.001; // CAD: a thousandth of an inch, how close two thicknesses are one sheet (bend.ts)
 const isK = (x: unknown): x is number => typeof x === "number" && x >= K_LEAST && x <= K_MOST;
 const within = (x: unknown, most: number): x is number => typeof x === "number" && x >= LEAST && x <= most; // no NaN and no text gets through
 
@@ -30,6 +29,7 @@ export function checkBends(table: unknown, { shown, not, isDay, ...ways }: Ways)
   for (const f of Object.keys(table)) if (!TABLE_FIELDS.includes(f)) refuse(`tables.BENDS has a field "${f}" the engine does not read.`);
   const { rule, status, rows } = table;
   if (typeof rule !== "string") refuse(`tables.BENDS needs its rule, a rule code or "" for none${not(rule)}.`);
+  if (rule !== rule.trim()) refuse(`tables.BENDS.rule is ${shown(rule)}; write the rule code with no spaces round it, or "" for none.`); // it is typed to approve a row
   if (status !== undefined && status !== "waiting") refuse(`tables.BENDS has status ${shown(status)}; it is waiting, with no rows, or it has no status.`);
   if (!Array.isArray(rows)) refuse(`tables.BENDS.rows must be a list of bend rows${not(rows)}.`);
   if (status === "waiting" && rows.length) refuse("tables.BENDS is waiting and has rows; take out one of them.");
@@ -58,12 +58,15 @@ export function checkBends(table: unknown, { shown, not, isDay, ...ways }: Ways)
     if (tool !== undefined && (!isName(tool) || tool.includes(","))) refuse(`${who} tool must be the shop's name for the tool, at most ${LETTERS} letters and no comma${not(tool)}.`);
     if (!isName(by)) refuse(`${who} by must say who gave the row, in at most ${LETTERS} letters${not(by)}.`);
     if (!isDay(date)) refuse(`${who} date must be the day the row was given, a real day written YYYY-MM-DD${not(date)}.`);
-    const twin = read.findIndex((x) => x.material === material && Math.abs(x.t - t) < SAME);
-    if (twin >= 0) refuse(`${who} is for the same sheet as row ${twin + 1} (${material} ${read[twin]!.t}): they are less than ${SAME} in apart. Take out one of them.`);
+    const twin = read.findIndex((x) => x.material === material && sameSheet(x.t, t));
+    if (twin >= 0) refuse(`${who} is for the same sheet as row ${twin + 1} (${material} ${read[twin]!.t}): they are less than ${SHEET_APART} in apart. Take out one of them.`);
     read.push(Object.freeze({ ...(r as unknown as FileRow), k: factor }));
   }
   return Object.freeze({ rule, rows: Object.freeze(read) });
 }
+
+/** A path in a rule file as a refusal says it: a bend row by its number from 1, as checkBends does. */
+export const placeOf = (path: string): string => path.replace(/^tables\.BENDS\.rows\.(\d+)\.?/, (_, n) => `tables.BENDS row ${Number(n) + 1} `).trimEnd();
 
 /** What a row is called in a draft and in the history: BENDS.steel.0.1196. */
 export const bendName = (r: { readonly material: string; readonly t: number }): string => `BENDS.${r.material}.${r.t}`;
@@ -76,6 +79,8 @@ export function bendNamed(name: string): { material: string; t: number } | undef
 export const bendWords = (r: Readonly<FileRow>): BendWords =>
   `inside radius ${r.inside_r} in, ${r.deduction === undefined ? `K ${r.k}` : `90 degree deduction ${r.deduction} in`}${r.min_flange === undefined ? "" : `, shortest flange ${r.min_flange} in`}${r.tool === undefined ? "" : `, tool ${r.tool.trim()}`}, given ${r.date} by ${r.by.trim()}`;
 const WORDS = /^inside radius ([^,]+), (K|(?:90 degree )?deduction) ([^,]+)(?:, shortest flange ([^,]+))?(?:, tool ([^,]+))?, given (\S+) by (.+)$/i;
+/** What to type for a sheet that has no row, with places to fill in: a number of ours here could end up in a part. */
+export const askForBend = (name: string): string => `Ask for it with: ivaldi rules draft "${name}=inside radius <inches>, K <factor>, given <YYYY-MM-DD> by <who gave it>" --by "<you>" --why "<why>". In place of K <factor> it may say 90 degree deduction <inches>.`;
 export const isBendWords = (x: unknown): x is BendWords => typeof x === "string" && WORDS.test(x);
 /** Reads the words of a row back. Only the shape is read here: the loader checks the numbers and the names, as it does a file's. */
 export function readBendWords(name: string, words: string): FileRow {

@@ -141,7 +141,7 @@ function value(what: string, text: string): Value {
 const about = (s: RuleSet) => ({ rules: `${s.id}@${s.version}`, id: s.id, version: s.version, date: s.date, name: s.name });
 function counts(s: RuleSet) {
   const is = (v: Value) => CHECK_IDS.filter((id) => valueOf(s, id) === v), off = is("off"), leftOut = is("left out");
-  return { bends: s === GERARDEN ? undefined : s.bends.rows.map((r) => `${r.material} ${r.t}`), on: is("on").length, off, leftOut, waiting: s.keys().filter((k) => valueOf(s, k) === "waiting") };
+  return { ...(s === GERARDEN ? {} : { bends: s.bends.rows.map((r) => `${r.material} ${r.t}`) }), on: is("on").length, off, leftOut, waiting: s.keys().filter((k) => valueOf(s, k) === "waiting") };
 }
 const some = (n: number, list: string[], words: string) => (n ? `, ${n} ${words} (${list.join(", ")})` : "");
 const countWords = (c: ReturnType<typeof counts>) => `${c.on} rules on, ${c.off.length} off${c.off.length ? ` (${c.off.join(", ")})` : ""}${some(c.leftOut.length, c.leftOut, "not in the file")}. ${c.waiting.length} number${c.waiting.length === 1 ? "" : "s"} waiting${c.waiting.length ? ` (${c.waiting.join(", ")})` : ""}.${c.bends ? `\n${c.bends.length ? `Bend rows for ${c.bends.join(", ")}.` : "No bend row of its own, so a bent part is refused."}` : ""}`;

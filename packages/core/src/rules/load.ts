@@ -12,7 +12,7 @@
 // visited before a missing one is named, so a number under the wrong section is called misplaced,
 // not missing.
 import { Refusal } from "../refusal.ts";
-import { checkBends, type ShopBends } from "./bends.ts";
+import { checkBends, placeOf, type ShopBends } from "./bends.ts";
 import { ALWAYS_RUN, CHECK_IDS, MONEY, NUMBER_SCHEMA, PLACE_FORMATS, RULE_FORMAT, RULE_STATUSES, RULE_UNITS, STOCK_NUMBERS, type KeySpec, type RuleStatus, type RuleUnit } from "./schema.ts";
 
 /** A number the shop has not given yet was asked for. What needs it stops in words; a check says it is not covered. */
@@ -120,7 +120,7 @@ function named(path: Path, root: Obj): string {
     const r: unknown = root.rules[i];
     return [isObj(r) && typeof r.check === "string" ? `rule "${r.check}"` : `rules entry ${i + 1}`, ...rest].join(" ");
   }
-  return path.join(".");
+  return placeOf(path.join("."));
 }
 
 const texts = new WeakMap<RuleSet, string>();
@@ -244,7 +244,7 @@ function read(json: unknown, sources: unknown): RuleSet {
   };
   return Object.freeze({
     format: RULE_FORMAT, id, version, date, name,
-    key: `${id}@${version} ${fingerprint(JSON.stringify([name, date, entries, rules, bends]))}`,
+    key: `${id}@${version} ${fingerprint(JSON.stringify([name, date, entries, rules, ...(bends.rule || bends.rows.length ? [bends] : [])]))}`, // no rows, no difference: the built-in set's key is as it was
     keys: () => frozenKeys,
     entry,
     num: (key: string) => entry(key).value,
