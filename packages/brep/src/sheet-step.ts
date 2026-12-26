@@ -7,11 +7,12 @@
 // inside that notch the shape is over the part, never under it: the safe side, at worst a clash that is not there. On 3/16
 // plate it is up to 0.05 in over with bends to 90 degrees, and up to 0.6 in with one past that (135 beside a shallow one). Cut
 // the relief into the bend when a part has to sit in that notch.
-import { CompoundSketch, makeCompound, Plane, draw, type Sketch, type Drawing, type Shape3D } from "replicad";
+import { CompoundSketch, getOC, makeCompound, Plane, draw, type Compound, type Sketch, type Drawing, type Shape3D } from "replicad";
 import { EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type FlatPattern, type SheetGeom, type CutSheet } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 import { stepOfBodies } from "./solid.ts";
 
+const HAIR = 1e-6; // CAD: in, the modeller loses a strip under 0.0000005 in wide and keeps every wider one (step 2.9j)
 const rad = (d: number) => (d * Math.PI) / 180; // CAD: degrees to radians
 
 /** All the interior loops in one face. Recutting a growing solid for each hole is quadratic. */
@@ -50,7 +51,20 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
   }
   if (!whole && !partWay && !g.cuts && !g.notches) throw new Refusal("A folded STEP of a flange that does not run the whole edge is not built yet.");
   const flat = () => {
-    const pts = foldedSteel(g).flat.filter((p, i, all) => Math.hypot(p[0] - all.at(i - 1)![0], p[1] - all.at(i - 1)![1]) > 1e-9); // CAD: 1e-9 in, a line of no length
+    // A slot's wall a hair from where a bend starts is moved onto it: the strip of plate between them is too thin for the
+    // modeller, which drops it and with it the join of the plate and that lip.
+    const pts = foldedSteel(g).flat.map((p): [number, number] => [p[0], p[1]]);
+    for (const f of g.flanges) {
+      const k = f.flange.edge === "bottom" || f.flange.edge === "top" ? 1 : 0, start = edgePoint(g.plate, f.flange.edge, 0, -f.setback)[k];
+      for (const p of pts) if (Math.abs(p[k] - start) < HAIR) p[k] = start;
+    }
+    // That leaves an edge that runs out and back over itself: take out a point the outline turns back at, or stays at.
+    for (let i = 0; i < pts.length;) {
+      const a = pts.at(i - 1)!, b = pts[i]!, c = pts[(i + 1) % pts.length]!;
+      const back = [0, 1].some((k) => a[k] === b[k] && b[k] === c[k] && (a[1 - k]! - b[1 - k]!) * (c[1 - k]! - b[1 - k]!) > 0);
+      if (back || Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-9) { pts.splice(i, 1); i = Math.max(0, i - 1); } // CAD: 1e-9 in, a line of no length
+      else i++;
+    }
     return loop(pts.map((a, i) => ({ kind: "line" as const, a, b: pts[(i + 1) % pts.length]! })));
   };
   const cuts = (g.cuts ?? []).filter(c => !c.edge).map(c => roundRect(c.w, c.h, c.r).translate(c.x, c.y));
@@ -99,7 +113,16 @@ export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
   return body;
 }
 
-/** The STEP the forming shop gets: the folded part and, beside it, the flat pattern, one named product each. */
+/** Whether the modeller made one valid solid of it. */
+function onePiece(s: Shape3D): boolean {
+  if (((s as Partial<Compound>).solids?.length ?? 1) !== 1) return false; // a lone solid has no list of its own
+  const check = new (getOC().BRepCheck_Analyzer)(s.wrapped);
+  try { return check.IsValid(); } finally { check.delete(); }
+}
+
+/** The STEP the forming shop gets: the folded part and, beside it, the flat pattern, one named product each. Refused if the fold is not one valid solid. */
 export function sheetStep(g: SheetGeom, f: FlatPattern, name: string): Blob {
-  return stepOfBodies([{ name: `${name} / folded`, shape: foldedSolid(g) }, { name: `${name} / flat`, shape: flatSolid(f, g.row.t) }]);
+  const folded = foldedSolid(g);
+  if (!onePiece(folded)) throw new Refusal(`"${name}" did not fold into one sound piece, so no STEP file was written. Change where one of its flanges stops, or its angle, by a little and try again.`);
+  return stepOfBodies([{ name: `${name} / folded`, shape: folded }, { name: `${name} / flat`, shape: flatSolid(f, g.row.t) }]);
 }
