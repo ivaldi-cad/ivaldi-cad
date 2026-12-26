@@ -9,7 +9,7 @@ import path from "node:path";
 import { initKernel } from "@gerarden-cad/brep";
 import { glbBounds, readGlbJson } from "@gerarden-cad/render";
 import { block, stepBytes } from "../../brep/test/outside-files.ts";
-import { fixedWork, middle } from "../../solver/test/fixed-work.ts";
+import { fixedWork } from "../../solver/test/fixed-work.ts";
 import { design, left, ownTmp, PICKET, PLATFORM, serve, SOLID } from "./endpoint-ask.ts";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-endpoint-test-")));
@@ -181,20 +181,23 @@ test("a design the commands refuse is refused in the same words, for every quest
 // design takes. Each round is a new server, warmed on two beds that are not in the list, and asks every design in it once.
 const WORKS = 250 / 16;
 test(`a template never asked before answers in under 0.25 s on a warm thread: ${WORKS} times a fixed piece of work timed beside it`, { timeout: 180000 }, async (t) => {
-  const took = new Map<string, { ms: number[]; works: number[] }>();
+  const took = new Map<string, number>();
+  let least = Infinity;
   const work = () => { const t0 = performance.now(); fixedWork(); return performance.now() - t0; };
-  const lines = () => [...took].map(([name, x]) => ({ works: middle(x.works), line: `${name}: ${middle(x.ms).toFixed(0)} ms, ${middle(x.works).toFixed(1)} fixed works` }));
+  const lines = () => [...took].map(([name, ms]) => ({ works: ms / least, line: `${name}: ${ms.toFixed(0)} ms, ${(ms / least).toFixed(1)} fixed works` }));
   const slow = () => lines().filter((x) => x.works >= WORKS).map((x) => x.line);
-  // The middle of three rounds counts, or of five when three leave one over, so a slow moment does not fail the run.
+  // The quickest of three rounds counts, or of five when three leave one over, against the quickest fixed work of them all. A slow
+  // moment of the machine is not in every round, and a slow way of working is. One answer against the work of the moment before it
+  // gave 7 to 17 for the same code.
   for (let round = 0; round < 3 || (round < 5 && slow().length); round++) {
     const own = await serve();
     try {
       for (const d of [PICKET, PLATFORM, SOLID, PICKET]) assert.equal((await own.ask("design", { design: d })).status, 200);
       for (const d of designs()) {
-        const w = middle([work(), work(), work()]), t0 = performance.now(), r = await own.ask("design", { design: d.design }), ms = performance.now() - t0;
+        least = Math.min(least, work(), work(), work());
+        const t0 = performance.now(), r = await own.ask("design", { design: d.design }), ms = performance.now() - t0;
         assert.equal(r.status, 200);
-        const x = took.get(d.name) ?? { ms: [], works: [] };
-        x.ms.push(ms); x.works.push(ms / w); took.set(d.name, x);
+        took.set(d.name, Math.min(ms, took.get(d.name) ?? Infinity));
       }
     } finally { own.server.close(); }
   }
