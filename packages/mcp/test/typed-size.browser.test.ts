@@ -104,7 +104,7 @@ test("Named formulas survive plate and template saves by command and connector",
     const item = "Formula " + via;
     const made = await run(["new", "bed.picket@1", "--param", "size=king", "--param", "finish=gold-satin", "--customer", "Shop Stock", "--job", "Precision", "--item", item, ...who]);
     assert.equal(made.json.ok, true, made.text);
-    const design = path.join(data, item + " v1.json");
+    const design = path.join(path.dirname(made.json.file as string), item + " copy v1.json");
     const source = JSON.parse(fs.readFileSync(made.json.file as string, "utf8"));
     fs.writeFileSync(design, JSON.stringify({ ...source, item: item + " copy", sizes: [{ name: "Span", value: 24.123456 }] }));
     const stock = "plate 1/4", name = "Top";

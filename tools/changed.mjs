@@ -1,5 +1,5 @@
 // What a GitHub run has to test, from the files it changes (steps GP3a, GP3 and GP3c, 24 and 25 Dec 2026).
-//   node tools/changed.mjs        decides: writes run=all, part, docs, quick or passed for test.yml, with the files of a part, and windows=yes or no for windows-desktop.yml
+//   node tools/changed.mjs        decides: writes run=all, part, docs, quick or passed for test.yml, with the files of a part, and windows=yes, no, passed or save for windows-desktop.yml
 //   node tools/changed.mjs light  lists the light test files, which docs and quick run
 //   node tools/changed.mjs ran    a test job that ended well: hands on the test files node finished in it (IVALDI_FINISHED)
 //   node tools/changed.mjs lost   after a red test job: writes the jobs to do once more, or fails when one was not a lost machine
@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { UNKNOWN_WEIGHT, machineLost, ranOnce } from "./test-run.mjs";
+import { QUIET_GAIN, UNKNOWN_WEIGHT, isQuiet, machineLost, ranOnce } from "./test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -99,18 +99,34 @@ export function touched(files, heavy, weights, read, room = 600) {
 // of packages, so a break in it can show there first. packages/server starts, saves and locks files there, so it counts.
 // A file not named here runs them.
 const FAR = /^(packages\/(app|brep|cli|core|drawings|geom|mcp|pricing|render|shop|solver)\/(src|test)\/.+\.(tsx?|css)|packages\/server\/test\/.+\.ts|tests\/(?!desktop-)[\w.-]+\.test\.(ts|mjs))$/;
-// What they build from, change or import by its own path: packages/app/build.mjs, package-installer.mjs, edge.mjs, desktop-launch.
-const NEAR = ["packages/app/src/main.tsx", "packages/app/src/worker.ts", "packages/app/src/style.css", "packages/drawings/src/render.ts", "packages/core/src/index.ts"];
+// What they build from, change or import by its own path: packages/app/build.mjs, package-installer.mjs, desktop-launch. render.ts picks the installed program's browser, and png.ts reads its picture for shop-set.mjs.
+const NEAR = ["packages/app/src/main.tsx", "packages/app/src/worker.ts", "packages/app/src/style.css", "packages/drawings/src/render.ts", "packages/render/src/png.ts", "packages/core/src/index.ts"];
 export const isFeltOnWindows = (file) => NEAR.includes(file) || !(isDocument(file) || LISTS.includes(file) || FAR.test(file));
 /** Whether the Windows jobs run: always in the line, on main, by hand and for the label `full`. */
 export const needsWindows = ({ event, full = false, files }) => event !== "pull_request" || full || !files?.length || files.some(isFeltOnWindows);
 
-/** The id of the merge run in which every test passed on this exact commit, if there is one. `api` reads a GitHub address of this repo. */
-export function mergeRunOf(sha, api) {
-  const { workflow_runs } = api(`actions/workflows/test.yml/runs?event=merge_group&head_sha=${sha}`);
-  return workflow_runs.find((r) => r.event === "merge_group" && r.head_sha === sha
-    && api(`actions/runs/${r.id}/jobs?per_page=100`).jobs.some((j) => j.name === "every test" && j.conclusion === "success"))?.id;
+/**
+ * The id of the merge run in which every test passed on this exact commit, if there is one; or another workflow's, in which these jobs all did.
+ * Of two the newest decides, and while one is going there is none. A run whose jobs have all ended is done: GitHub says so
+ * of the run itself a second later. `api` reads a GitHub address of this repo.
+ */
+export function mergeRunOf(sha, api, workflow = "test.yml", names = ["every test"]) {
+  const runs = api(`actions/workflows/${workflow}/runs?event=merge_group&head_sha=${sha}`).workflow_runs.filter((r) => r.event === "merge_group" && r.head_sha === sha)
+    .sort((a, b) => Date.parse(b.run_started_at) - Date.parse(a.run_started_at))
+    .map((r) => { const { jobs } = api(`actions/runs/${r.id}/jobs?per_page=100`); return { ...r, own: names.map((name) => jobs.filter((j) => j.name === name)) }; });
+  const is = (r, good) => r.own.every((l) => l.length > 0 && l.every(good));
+  if (!runs.length || runs.some((r) => r.status !== "completed" && !is(r, (j) => j.conclusion))) return undefined;
+  return is(runs[0], (j) => j.conclusion === "success") ? runs[0].id : undefined;
 }
+
+/** The jobs of windows-desktop.yml that run on Windows. It is not a required check, so a commit can land with one of them red. */
+export const WINDOWS_JOBS = ["package", "update-build", "update"];
+/**
+ * Whether main has its own copy of the installer people have: what a merge run saves only that run can see (step GP3f).
+ * GitHub's list, and not actions/cache with lookup-only: a cache saved on Windows is not found from Linux.
+ * shortcut: a cache is found by its key and its path, and the list tells only the key; change the key when the path changes.
+ */
+const mainHas = (key, api) => api(`actions/caches?ref=refs/heads/main&key=${key}`).actions_caches.some((c) => c.key === key && c.ref === "refs/heads/main");
 
 /**
  * The test jobs to do once more: those GitHub took the machine from (tools/test-run.mjs machineLost). `wrong` names every
@@ -183,21 +199,25 @@ export function changedFiles(event, cwd = ROOT) {
   return git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean);
 }
 
-// Heavy: the browser and render tests, any file of 10 s or more (tools/test-weights.json), and these, which start a
+// Heavy: the browser and render tests, any file of 10 s or more by the clock (tools/test-weights.json; a quiet one goes beside others), and these, which start a
 // browser or build the app under another name. A new one not listed fails the quick job, which has no browser.
 const HEAVY = new Set([
   "packages/app/test/build.test.ts", "packages/app/test/preview.test.ts", "packages/app/test/tools.test.ts",
-  "packages/cli/test/errors.outputs.test.ts", "packages/cli/test/shop-run.test.ts", "packages/cli/test/table-leg.test.ts", "packages/cli/test/walk-faults.test.ts",
-  "packages/drawings/test/cover.test.ts", "packages/server/test/server.test.ts",
-  "tests/desktop-launch.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
+  "packages/cli/test/cli.test.ts", "packages/cli/test/drawn-changes.test.ts", "packages/cli/test/errors.outputs.test.ts", "packages/cli/test/hardening.test.ts", "packages/cli/test/rules-held.test.ts", "packages/cli/test/shop-async.test.ts",
+  "packages/cli/test/shop-run.test.ts", "packages/cli/test/solid-files.test.ts", "packages/cli/test/stuck-doors.test.ts", "packages/cli/test/table-leg.test.ts", "packages/cli/test/walk-faults.test.ts",
+  "packages/drawings/test/cover.test.ts", "packages/drawings/test/long-notes.test.ts", "packages/mcp/test/solid-tools.test.ts", "packages/server/test/server.test.ts", "packages/server/test/shop.test.ts",
+  "tests/compare-renders.test.mjs", "tests/desktop-launch.test.mjs", "tests/desktop-shop-set.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
 ]);
-export const isHeavy = (file, weights) => /\.browser\.test\.ts$|^packages\/render\//.test(file) || HEAVY.has(file) || (weights[file] ?? UNKNOWN_WEIGHT) >= 10;
+// Light whatever they weigh: a change to documents only runs just the light tests, and these read a document (step GP3f). None may open a browser or build the app.
+export const READERS = new Set(["packages/cli/test/phase6.test.ts"]);
+export const isHeavy = (file, weights, source) => /\.browser\.test\.ts$|^packages\/render\//.test(file) || HEAVY.has(file) || (!READERS.has(file) && (weights[file] ?? UNKNOWN_WEIGHT) / (isQuiet(file, source) ? QUIET_GAIN : 1) >= 10);
 
 /** Every tracked test file, light and heavy. */
 export function testFiles() {
   const weights = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8"));
   const files = execFileSync("git", ["ls-files", "-z", "tests", "packages"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter((f) => /\.test\.(mjs|ts)$/.test(f));
-  return { light: files.filter((f) => !isHeavy(f, weights)), heavy: files.filter((f) => isHeavy(f, weights)) };
+  const heavy = files.filter((f) => isHeavy(f, weights, fs.readFileSync(path.join(ROOT, f), "utf8")));
+  return { light: files.filter((f) => !heavy.includes(f)), heavy };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -240,9 +260,20 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     let files, merged;
     // The queue and main run everything whatever changed.
     if (!event || event === "pull_request") try { files = changedFiles(event); } catch (e) { console.log(`The changed files could not be worked out: ${e.message}`); }
-    // Only test.yml gives a token: the Windows run on main always runs, and keeps the installer others start from.
-    if (event === "push" && process.env.GH_TOKEN) try {
-      merged = mergeRunOf(process.env.GITHUB_SHA, (at) => JSON.parse(github(at)));
+    const api = (at) => JSON.parse(github(at)), installer = process.env.INSTALLER;
+    let windows = needsWindows({ event, full, files }) ? "yes" : "no";
+    // windows-desktop.yml gives the key of the installer people have, and asks about its own three jobs, not about the tests.
+    if (event === "push" && !full && process.env.GH_TOKEN && installer) try {
+      const id = mergeRunOf(process.env.GITHUB_SHA, api, "windows-desktop.yml", WINDOWS_JOBS);
+      if (!id) console.log("no merge run passed the Windows jobs on this commit");
+      else {
+        const kept = mainHas(installer, api);
+        summary(`The Windows jobs passed on this very commit in the merge line. That run keeps the installers ivaldi-cad-windows-x64-setup and ivaldi-cad-test-windows-x64-setup for 7 days: ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${id}${kept ? "" : "\nMain's copy of the installer people have is gone, so the update is built and tried again here, which saves it."}`);
+        windows = kept ? "passed" : "save";
+      }
+    } catch (e) { console.log(`The Windows merge run could not be looked up: ${e.message}`); }
+    else if (event === "push" && process.env.GH_TOKEN) try {
+      merged = mergeRunOf(process.env.GITHUB_SHA, api);
       // tools/roadmap.mjs reads this line to find the log with the tests in it.
       console.log(merged ? `every test passed on this commit in merge run ${merged}` : "no merge run passed this commit");
     } catch (e) { console.log(`The merge run could not be looked up: ${e.message}`); }
@@ -255,6 +286,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } catch (e) { console.log(`The heavy tests it touches could not be worked out: ${e.message}`); run = "all"; }
     console.log(`${event ?? "by hand"}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
     say("run", run);
-    say("windows", needsWindows({ event, full, files }) ? "yes" : "no");
+    say("windows", windows);
   }
 }

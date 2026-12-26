@@ -275,12 +275,15 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
     res.on("close", () => { if (!res.writableEnded) gone.abort(); });
     const send = (status: number, out: object | Uint8Array) => {
       if (res.destroyed) return;
-      res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" }).end(out instanceof Uint8Array ? out : JSON.stringify(out));
-      if (req.complete) return;
-      // Answered before all of it came: the rest is dropped for a while so the answer is read, then the line is cut.
+      const body = out instanceof Uint8Array ? out : JSON.stringify(out);
+      res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body), "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      if (req.complete) return void res.end(body);
+      // Answered before all of it came: the rest is dropped for a while so the answer is read, then the line is cut. The answer is ended
+      // only then: Node closes a "Connection: close" line at the end of its answer, and one closed with more coming is reset and loses it.
+      res.write(body);
       req.resume();
       const cut = setTimeout(() => req.destroy(), readMs);
-      req.on("close", () => clearTimeout(cut));
+      req.on("close", () => { clearTimeout(cut); res.end(); });
     };
     answer(req, gone.signal).then((out) => send(200, out), (e: unknown) => { // CAD: HTTP status
       if (e instanceof Said) return send(e.status, { ok: false, refusal: e.message, ...e.more });

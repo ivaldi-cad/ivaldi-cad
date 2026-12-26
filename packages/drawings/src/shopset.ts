@@ -3,7 +3,7 @@
 // cut list (a console: 2 the front, 3 the side and the back, as Client D's r7). ASME B landscape with the title block on every sheet. SCALE is
 // filled on the view sheets and WEIGHT on all (DECISIONS 2026-12-08, Q4). Every
 // sheet carries the small Ivaldi CAD by Ergane Group mark (mark.ts); the approval set does not.
-import { activeBought, activeSolids, buildDesign, cutList, fractionWithDecimal, isFromSketch, nothingToMake, platesOf, Refusal, safeName, solidsNotInText, stockWeight, type Design, type Part } from "@gerarden-cad/core";
+import { activeBought, activeSolids, buildDesign, cutList, fractionWithDecimal, isFromSketch, nothingToMake, platesOf, Refusal, solidsNotInText, stockWeight, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids, type Built } from "@gerarden-cad/brep";
 import { exportName, PaperDocument, solidWeight, type ShopSolid } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
@@ -36,9 +36,6 @@ export interface SetOptions {
   /** The solids and bought parts, each with its shape: in the picture and the views (step 2.8f), and on the shop set a sheet for each we make (step 2.8d). */
   modelled?: readonly ShopSolid[];
 }
-
-/** The set's file name as the shop names them: "<customer> - <item> <version> - Shop Drawing (QTY n).pdf". */
-export const setName = (d: Design) => safeName(exportName(d), ` - Shop Drawing (QTY ${d.qty}).pdf`);
 
 /** The console's notes that go on sheet 3, with the side and back views (Client D's r7). */
 const BACK_NOTES = /^(Interior|Shelves|Shelf ledgers|Back|Floor|Finish)\b/;

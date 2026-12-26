@@ -183,6 +183,9 @@ export const STOCK_NUMBERS: readonly string[] = Object.freeze([
   "WHITE_OAK_DENSITY", "MAPLE_DENSITY", "STRAP_W", "PANEL_T", "BOARD_W", "TOP_T", "BUTCHER_STAVE_W", "MESH_T", "MESH_LB_SQFT", "SLIDE_PLATE_T", "SLIDE_PLATE_H",
 ]);
 
+/** The materials a bend row may be for (tables.BENDS), as bends.json has them. */
+export const BEND_MATERIALS: readonly string[] = Object.freeze(["steel", "stainless", "aluminum"]);
+
 /** The engine's check ids, in the order of Gerarden's rules list (docs/rules-map.md section 5.0). */
 export const CHECK_IDS: readonly string[] = Object.freeze([
   "base.z0", "legs.floor", "parts.named", "parts.finish", "stock.length", "cutlist.sixteenths", "sheet.off_floor",
