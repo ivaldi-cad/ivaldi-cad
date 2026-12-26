@@ -6,6 +6,7 @@ import fs from "node:fs";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { buildAround, solidsWith, type Design } from "@gerarden-cad/core";
 import type { SolidOut } from "../src/solids.ts";
 import type { PartFace } from "../../brep/src/faces.ts";
 import { block, circles, drill, outline } from "../../brep/test/skin.ts";
@@ -118,6 +119,25 @@ test("a step that does not build: the faces are those of the shape that is shown
   areas(s!, { "Block > near": less(24, 0.5), "Block > far": less(24, 0.5), "Block > l1": 6, "Block > l2": 4, "Block > l3": 6, "Block > l4": 4, "Drill > o1": wall(0.5, 1) });
 });
 
+test("a step that waits on one that does not build: the faces are still those of the shape that is shown", async () => {
+  const { solids: [s] } = await faced([...block(), { kind: "fillet", name: "Too big", into: "Block", edges: { straightAxis: "Z" }, r: 5 }, ...drill]);
+  assert.deepEqual(s!.steps.map((x) => [x.sourceName, x.status]), [["Block", "ok"], ["Too big", "broken"], ["Drill", "skipped"]]);
+  areas(s!, { "Block > near": 24, "Block > far": 24, "Block > l1": 6, "Block > l2": 4, "Block > l3": 6, "Block > l4": 4 });
+});
+
+test("a round hole across a round bar: where they cross is sent as a curve, with its ends and no centre", async () => {
+  // The bar is 2 in across and 4 long about Z, the hole 1 in across along Y at Z 2. So the curves are on x^2 + y^2 = 1 and x^2 + (z - 2)^2 = 1/4, one in front and one behind.
+  const { solids: [s] } = await faced([circles("Plan", [0, 0, 0], [0, 0, 2]), { kind: "extrude", name: "Bar", sketch: "Plan", distance: 4, way: "toward" },
+    { ...circles("Dot", [0, 0, 0], [0, 2, 1]), plane: "front" }, { kind: "hole", name: "Drill", sketch: "Dot", into: "Bar", depth: "through" }]);
+  look(s!);
+  assert.deepEqual(s!.edges!.map((e) => e.name).sort(), ["Bar > far + Bar > o1", "Bar > near + Bar > o1"]);
+  assert.ok(s!.curves!.some((c) => c.a[1] < 0) && s!.curves!.some((c) => c.a[1] > 0), "one in front and one behind");
+  for (const c of s!.curves!) {
+    assert.deepEqual([c.faces, Object.hasOwn(c, "round")], [["Bar > o1", "Drill > o1"], false]);
+    for (const [x, y, z] of [c.a, c.b]) { close(Math.hypot(x, y), 1, "on the bar"); close(Math.hypot(x, z - 2), 0.5, "on the hole"); }
+  }
+});
+
 test("rolled back with the marker: the faces of the solid as it is there", async () => {
   const drawn = [...block(), ...drill], plain = { "Block > near": 24, "Block > far": 24, "Block > l1": 6, "Block > l2": 4, "Block > l3": 6, "Block > l4": 4 };
   areas((await faced(drawn, { marker: 3 })).solids[0]!, plain);
@@ -176,4 +196,14 @@ test("200 holes in one block: 206 faces, each hole where it is drawn", async () 
   const { solids: [s] } = await faced(drawn), top = less(231, ...spots.map(([, , d]) => d));
   areas(s!, { "Block > near": top, "Block > far": top, "Block > l1": 21, "Block > l2": 11, "Block > l3": 21, "Block > l4": 11, ...Object.fromEntries(spots.map((_, i) => [`Drill > o${i + 1}`, wall(0.25, 1)])) });
   spots.forEach(([x, y], i) => at(named(s!.edges, `Block > near + Drill > o${i + 1}`).round!.centre, [x, y, 1], `hole ${i + 1}`));
+});
+
+test("a wrong value in the field: what is known of the design stays as it was", async () => {
+  // 7 wide, which no other test here asks for: 28 cu in less the hole.
+  const d = design([...block(7), ...drill]) as unknown as Design, known = () => solidsWith(buildAround(d).parts)[0]!.volume;
+  assert.equal(known(), null);
+  await post(base, { design: d });
+  close(known()!, 28 - Math.PI / 16, "the block's volume");
+  assert.equal((await post(base, { design: d, faces: "yes" })).status, 400);
+  close(known()!, 28 - Math.PI / 16, "the block's volume after it");
 });

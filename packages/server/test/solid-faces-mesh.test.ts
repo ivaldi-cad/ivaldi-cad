@@ -92,7 +92,8 @@ test("a sliver of 1e-12 in with no triangles keeps its name and its place, and t
 test("a group with a number no face has, or two faces with one number: the solid says its faces could not be read", async (t) => {
   t.mock.method(console, "error", () => {});
   unread(await shown((b) => b, (m) => { m.faceGroups[2]!.faceId++; }));
-  unread(await shown((b) => b, () => {}, (list) => list.map((f, i) => (i === 1 ? Object.create(f, { hashCode: { value: list[0]!.hashCode } }) as typeof f : f))));
+  // Two that really share one: in the list of faces and in the mesh both.
+  unread(await shown((b) => b, (m) => { m.faceGroups[1]!.faceId = m.faceGroups[0]!.faceId; }, (list) => list.map((f, i) => (i === 1 ? Object.create(f, { hashCode: { value: list[0]!.hashCode } }) as typeof f : f))));
 });
 
 test("groups that miss a triangle, have one twice, cut one or run past the end: the solid says its faces could not be read", async (t) => {

@@ -44,6 +44,19 @@ test("every sample design: without the field nothing new is in the answer, and w
   assert.ok(faced >= 14 && bought >= 1, `${faced} solids with faces, ${bought} bought`);
 });
 
+test("five samples rolled back to a step: without the field nothing new is in the answer, and with it nothing old is changed", async () => {
+  // Each back to before its last step: a cut, a part turn, a bevel, a mirrored hole, a Combine.
+  for (const n of [18, 19, 22, 25, 26]) {
+    const [name, d] = samples.find(([f]) => f.startsWith(`${n}-`))! as [string, { drawn: unknown[] }], marker = d.drawn.length - 1;
+    const plain = await post(base, { design: d, marker }), asked = await post(base, { design: d, marker, faces: true });
+    assert.equal(plain.status, 200, name);
+    assert.notEqual(plain.text, (await post(base, { design: d })).text, `${name}: the last step is left out`);
+    for (const s of plain.json.solids) assert.deepEqual(Object.keys(s).filter((k) => !OLD.includes(k)), [], `${name}: ${s.name}`);
+    assert.equal(JSON.stringify(without(asked.json)), plain.text, name);
+    for (const s of asked.json.solids) look(s);
+  }
+});
+
 test("asked with and without, one after the other and at the same time, on one thread and on two: each gets what it asked for", async (t) => {
   const d = design([...block(), ...drill]), plain = (await post(base, { design: d })).text, full = (await post(base, { design: d, faces: true })).text;
   assert.notEqual(full, plain);
