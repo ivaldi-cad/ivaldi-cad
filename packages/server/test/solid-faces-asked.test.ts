@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { SCHEMA } from "@gerarden-cad/core";
 import type { SolidOut } from "../src/solids.ts";
 import { block, circles, drill } from "../../brep/test/skin.ts";
-import { design, post, type Reply } from "./ask-faces.ts";
+import { design, look, post, type Reply } from "./ask-faces.ts";
 
 process.env.IVALDI_BACKUP = "off";
 const { designs, start } = await import("../src/server.ts");
@@ -39,7 +39,7 @@ test("every sample design: without the field nothing new is in the answer, and w
     for (const s of plain.json.solids) assert.deepEqual(Object.keys(s.mesh).sort(), ["id", "indices", "positions"]);
     assert.equal(JSON.stringify(without(asked.json)), plain.text, name);
     assert.equal((await post(base, { design: d, faces: false })).text, plain.text, name);
-    for (const s of asked.json.solids) if (s.made === "bought") { bought++; assert.ok(s.noFaces); } else { faced++; assert.ok(s.faces?.length, `${name}: ${s.name}: ${s.noFaces}`); }
+    for (const s of asked.json.solids) if (s.made === "bought") { bought++; assert.ok(s.noFaces); } else { faced++; look(s); }
   }
   assert.ok(faced >= 14 && bought >= 1, `${faced} solids with faces, ${bought} bought`);
 });

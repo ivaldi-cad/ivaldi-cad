@@ -3,6 +3,7 @@
 // Step 2.8c: and with every check of the design, the solids in them, so the page shows the rows the commands give.
 // Step 2.4a: and the bought parts, each from the kept copy of its supplier's file.
 // Step 2.37: in the server this runs on threads beside the program (modeller.ts), so nobody waits behind a long check.
+// Step 2.9g: and, only when asked, the faces, edges and corners of each with the triangles of each face.
 import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, resolveSizes, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, waitsWords, walk, type Box, type Design, type DrawnStep, type SolidMeasure, type StepInfo } from "@gerarden-cad/core";
 import type { Shape3D } from "replicad";
 import type { BuiltSolid, PartFace, Skin } from "@gerarden-cad/brep/faces";

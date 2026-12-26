@@ -7,12 +7,12 @@ import type http from "node:http";
 import type { AddressInfo } from "node:net";
 import { design, named, post } from "./ask-faces.ts";
 
-const fault: { of?: string | undefined; met: number } = (globalThis as { facesFault?: { of?: string; met: number } }).facesFault = { met: 0 };
+const fault: { of?: string | undefined; extra?: boolean; met: number } = (globalThis as { facesFault?: { of?: string; extra?: boolean; met: number } }).facesFault = { met: 0 };
 registerHooks({
   load(url, context, next) {
     const r = next(url, context);
     if (!url.endsWith("/packages/brep/src/faces.ts")) return r;
-    const was = String(r.source), now = was.replace("export function facesOf(", `export function facesOf(...a) { const f = globalThis.facesFault, p = a[0]; if (f.of && (p.bent?.where ?? p.steps[0].feature.sourceName) === f.of) { f.met++; throw new Error("made up failure"); } return facesOfReal(...a); }\nfunction facesOfReal(`);
+    const was = String(r.source), now = was.replace("export function facesOf(", `export function facesOf(...a) { const f = globalThis.facesFault, p = a[0]; if (f.of && (p.bent?.where ?? p.steps[0].feature.sourceName) === f.of) { f.met++; if (f.extra) { const s = facesOfReal(...a); return { ...s, own: [...s.own, 0] }; } throw new Error("made up failure"); } return facesOfReal(...a); }\nfunction facesOfReal(`);
     assert.notEqual(now, was, "facesOf is not in faces.ts any more");
     return { ...r, source: now };
   },
@@ -43,4 +43,13 @@ test("the naming fails for one solid or one bent plate: it is sent as it was, sa
     for (const s of json.solids) if (s.name !== one) assert.equal(s.faces!.length, s.name === "Base" ? 10 : 6, s.name);
     assert.match(String(said.mock.calls.at(-1)?.arguments[0]), new RegExp(`the faces of ${one} could not be read: made up failure`));
   }
+});
+
+test("the mesh and the body do not have the same faces: the triangles are not given to the wrong ones, and the solid says so", async (t) => {
+  t.mock.method(console, "error", () => {});
+  Object.assign(fault, { of: "Block", extra: true, met: 0 });
+  const { solids: [s] } = (await post(base, { design: design(block()), faces: true })).json;
+  assert.equal(fault.met, 1);
+  assert.match(s!.noFaces!, /^The faces of Block could not be read/);
+  assert.equal(s!.faces, undefined);
 });

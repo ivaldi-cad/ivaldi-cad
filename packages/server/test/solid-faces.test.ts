@@ -161,6 +161,14 @@ test("a place below zero with more than two decimals, and a name of 300 letters,
   [-1.90703, 2.00001, -0.00001].forEach((x, i) => close(base[i]!, x, `the hole's centre at the base [${i}]`, 1e-9));
 });
 
+test("a sketch drawn roughly and sized by its locks: the names are the sketch's, on the shape as sized", async () => {
+  // Drawn 5 x 3, locked to 6 x 4.
+  const rough = { ...outline("Plan", [[0, 0], [5, 0], [5, 3], [0, 3]]), locks: { k1: { horizontal: "l1" }, k2: { vertical: "l2" }, k3: { horizontal: "l3" }, k4: { vertical: "l4" }, k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } } };
+  const dot = { ...circles("Dot", [0, 0, 1], [1, 1, 0.5]), locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } } };
+  const { solids: [s] } = await faced([rough, block()[1]!, dot, drill[1]!]);
+  areas(s!, { "Block > near": less(24, 0.5), "Block > far": less(24, 0.5), "Block > l1": 6, "Block > l2": 4, "Block > l3": 6, "Block > l4": 4, "Drill > o1": wall(0.5, 1) });
+});
+
 test("200 holes in one block: 206 faces, each hole where it is drawn", async () => {
   // 21 x 11 x 1, 20 across by 10 deep, 1 in apart, 1/4 in each.
   const spots = Array.from({ length: 200 }, (_, i): [number, number, number] => [1 + (i % 20), 1 + Math.floor(i / 20), 0.25]);
